@@ -48,11 +48,21 @@ same message, as in EIP-8450, and one proof registers the key for both.
 | --- | --- | --- |
 | `contracts/test/vectors/ethlib/xmss/` | EthLib's `verify` and `signature_index` cases | `./sync-vectors.sh <ethlib-commit>` |
 | `contracts/test/vectors/leanxmss_pop.json` | Proofs of possession for the contract tests, here and in sys-asm | `cargo run --release` |
+| `contracts/test/vectors/leaf0/verify/` | `verify` cases at leaf 0, in EthLib's format, for the tests of the verifier in sys-asm | A test in `contracts/` |
 
 ```sh
 ./sync-vectors.sh <ethlib-commit>   # copies EthLib's cases at that commit and records it
 ./sync-vectors.sh --check           # checks the copy against the commit recorded (CI runs it)
 cargo run --release                 # ~30 s on 16 cores
+```
+
+The cases at leaf 0 are built in Solidity, without a secret key, and
+[`contracts/README.md`](../contracts/README.md) says how to write them again. Their outputs are
+what the Solidity verifiers answer, and the generator checks them against leanVM's `verify`. Run
+this after writing them:
+
+```sh
+cargo run --release -- --check ../contracts/test/vectors/leaf0/verify
 ```
 
 The generator (`src/main.rs`) signs with leanVM's Rust implementation of leanXMSS, at the commit

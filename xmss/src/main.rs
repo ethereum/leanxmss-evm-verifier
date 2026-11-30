@@ -8,6 +8,11 @@
 //!
 //! A proof signs the chain ID, so tests that run on another chain, such as the execution-specs
 //! tests on chain 1, need vectors of their own. `--proofs` sets how many valid proofs they get.
+//!
+//! With `--check` it writes nothing. It reads the `verify` cases of a directory, which are in
+//! EthLib's format, and fails unless leanVM's `verify` gives the output of each one:
+//!
+//!     cargo run --release -- --check ../contracts/test/vectors/leaf0/verify
 
 use std::collections::HashMap;
 use std::env;
@@ -40,6 +45,9 @@ type BlsPubkey = [u8; 48];
 
 fn main() {
     let args = Args::parse();
+    if let Some(dir) = &args.check {
+        return check(dir);
+    }
     fs::create_dir_all(args.out.parent().unwrap()).unwrap();
     fs::write(&args.out, vectors(args.chain_id, args.proofs)).unwrap();
     println!("wrote {}", args.out.canonicalize().unwrap().display());
@@ -49,6 +57,7 @@ struct Args {
     chain_id: u64,
     proofs: usize,
     out: PathBuf,
+    check: Option<PathBuf>,
 }
 
 impl Args {
@@ -57,6 +66,7 @@ impl Args {
             chain_id: FORGE_CHAIN_ID,
             proofs: CONTRACT_PROOFS,
             out: Path::new(env!("CARGO_MANIFEST_DIR")).join(CONTRACT_VECTORS),
+            check: None,
         };
         let mut words = env::args().skip(1);
         while let Some(flag) = words.next() {
@@ -69,6 +79,7 @@ impl Args {
                 }
                 "--proofs" => args.proofs = value.parse().unwrap_or_else(|_| usage("bad --proofs")),
                 "--out" => args.out = PathBuf::from(value),
+                "--check" => args.check = Some(PathBuf::from(value)),
                 _ => usage(&format!("unknown argument {flag}")),
             }
         }
@@ -83,7 +94,77 @@ impl Args {
 fn usage(error: &str) -> ! {
     eprintln!("error: {error}");
     eprintln!("usage: cargo run --release -- [--chain-id <id>] [--proofs <n>] [--out <path>]");
+    eprintln!("       cargo run --release -- --check <directory of verify cases>");
     process::exit(2);
+}
+
+/// Checks the `verify` cases of `dir` against leanVM's `verify`, and exits with an error unless
+/// it gives the output of every case. A case is a directory with a `data.yaml` in the flat form
+/// of EthLib's cases: the public key, the message and the signature in single quotes, and then
+/// the output. The cases at leaf 0 are built in Solidity without a secret key, and their outputs
+/// are what the verifier with loops answers, so this checks them with code that shares none
+/// with it.
+fn check(dir: &Path) {
+    let entries = fs::read_dir(dir).unwrap_or_else(|e| usage(&format!("{}: {e}", dir.display())));
+    let mut cases: Vec<_> = entries
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    cases.sort();
+
+    let mut wrong = 0;
+    for case in &cases {
+        let name = case.file_name().unwrap().to_string_lossy();
+        let text = fs::read_to_string(case.join("data.yaml")).unwrap();
+        let parts: Vec<_> = text.split('\'').collect();
+        let [a, key, b, message, c, signature, output] = parts[..] else {
+            panic!("{name}: unexpected data.yaml")
+        };
+        assert_eq!(
+            [a, b, c],
+            ["input:\n  public_key: ", "\n  message: ", "\n  signature: "],
+            "{name}: unexpected data.yaml"
+        );
+        let expected = output.trim().strip_prefix("output: ").unwrap();
+        let (answer, why) = answer(&unhex(key), &unhex(message), &unhex(signature));
+        if answer == expected {
+            println!("{name}: {answer}{why}");
+        } else {
+            wrong += 1;
+            println!("{name}: {answer}{why} <- the case says {expected}");
+        }
+    }
+    if wrong != 0 {
+        eprintln!("error: {wrong} of {} cases differ from leanVM", cases.len());
+        process::exit(1);
+    }
+    println!("leanVM gives the output of the {} cases", cases.len());
+}
+
+/// What leanVM answers for an input, as the output of a case: null for a field of the wrong
+/// length, true, or false with the check that failed.
+fn answer(key: &[u8], message: &[u8], signature: &[u8]) -> (&'static str, String) {
+    let (Ok(key), Ok(message), Ok(signature)) = (
+        <&[u8; PUB_KEY_SIZE]>::try_from(key),
+        <&Message>::try_from(message),
+        <&[u8; SIG_SIZE]>::try_from(signature),
+    ) else {
+        return ("null", String::new());
+    };
+    let key = LeanXmssPublicKey::from_bytes(key);
+    match verify(&key, message, &LeanXmssSignature::from_bytes(signature)) {
+        Ok(()) => ("true", String::new()),
+        Err(e) => ("false", format!(" ({e})")),
+    }
+}
+
+/// The bytes of a `0x` hex string.
+fn unhex(text: &str) -> Vec<u8> {
+    let digits = text.strip_prefix("0x").expect("a 0x prefix");
+    (0..digits.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).expect("hex digits"))
+        .collect()
 }
 
 /// The letters of the keys that sign valid proofs, in order.
