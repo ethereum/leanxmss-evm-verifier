@@ -72,8 +72,9 @@ chain values and siblings, under the root the reference reaches:
   them have each digit at the last two chains.
 - Signatures that only the codeword check rejects, where one digest is off by a single bit past
   its 58th digit, or by one in its sum.
-- Changed bits in EthLib's valid cases, and memory that the caller allocated, which `verify` has
-  to leave as it was.
+- Changed bits in valid cases: EthLib's, the proofs of possession from [`xmss/`](../xmss/) and the
+  fixed signatures at leaf 0.
+- Memory that the caller allocated, which `verify` has to leave as it was.
 
 The fixed cases at leaf 0 are also files, in `test/vectors/leaf0/verify`: one `data.yaml` per
 case in the format of EthLib's `verify` cases, with a `format.md` that says what each kind
@@ -92,6 +93,19 @@ minutes:
 
 ```sh
 FOUNDRY_PROFILE=deep forge test --match-contract LeanXmssReferenceTest --fuzz-seed 1
+```
+
+`test/LeanXmssWrapper.t.sol` runs the same tests on the verifier of sys-asm, which is written in
+geas and only verifies at leaf 0. The tests of sys-asm only replay fixed cases, so this is where
+its bytecode runs on random signatures. The bytecode is the test wrapper that sys-asm assembles
+around the verifier, in `test/vectors/sys-asm/leanxmss_test/main.hex`, and
+`test/vectors/sys-asm/COMMIT` has the commit it was copied from. The tests say nothing about a
+later commit. After any change to `src/common/leanxmss.eas` in sys-asm, copy the wrapper again
+and run the long profile on it:
+
+```sh
+./scripts/copy-wrapper.sh <path to sys-asm>
+FOUNDRY_PROFILE=deep forge test --match-contract LeanXmssWrapperTest --fuzz-seed 1
 ```
 
 ## Gas of the proof of possession
