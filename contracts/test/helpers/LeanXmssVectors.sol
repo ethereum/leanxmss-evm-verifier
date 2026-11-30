@@ -3,12 +3,15 @@ pragma solidity 0.8.38;
 
 import {Vm} from "forge-std/Vm.sol";
 
-/// EthLib's leanXMSS vectors, copied by `xmss/sync-vectors.sh`.
+/// The leanXMSS vectors: EthLib's, copied by `xmss/sync-vectors.sh`, and the cases at leaf zero
+/// that `LeanXmssReferenceTest` builds and writes, which are in the format of EthLib's.
 library LeanXmssVectors {
     // forge-lint: disable-next-line(screaming-snake-case-const)
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     string internal constant DIR = "test/vectors/ethlib/xmss/";
+    /// The `verify` cases at leaf zero.
+    string internal constant LEAF_ZERO = "test/vectors/leaf0/verify";
 
     struct VerifyCase {
         string name;
@@ -27,8 +30,19 @@ library LeanXmssVectors {
         uint256 index;
     }
 
-    function loadVerify() internal view returns (VerifyCase[] memory cases) {
-        string[] memory dirs = caseDirs("verify");
+    /// EthLib's `verify` cases.
+    function loadVerify() internal view returns (VerifyCase[] memory) {
+        return loadVerify(string.concat(DIR, "verify"));
+    }
+
+    /// The `verify` cases at leaf zero.
+    function loadLeafZero() internal view returns (VerifyCase[] memory) {
+        return loadVerify(LEAF_ZERO);
+    }
+
+    /// The `verify` cases of `dir`, one directory per case.
+    function loadVerify(string memory dir) internal view returns (VerifyCase[] memory cases) {
+        string[] memory dirs = caseDirs(dir);
         cases = new VerifyCase[](dirs.length);
         for (uint256 i; i < dirs.length; i++) {
             VerifyCase memory c = cases[i];
@@ -50,7 +64,7 @@ library LeanXmssVectors {
     }
 
     function loadSignatureIndex() internal view returns (SignatureIndexCase[] memory cases) {
-        string[] memory dirs = caseDirs("signature_index");
+        string[] memory dirs = caseDirs(string.concat(DIR, "signature_index"));
         cases = new SignatureIndexCase[](dirs.length);
         for (uint256 i; i < dirs.length; i++) {
             SignatureIndexCase memory c = cases[i];
@@ -76,9 +90,17 @@ library LeanXmssVectors {
         return keccak256(bytes(a)) == keccak256(bytes(b));
     }
 
-    /// The directories of the cases of one operation.
-    function caseDirs(string memory operation) private view returns (string[] memory dirs) {
-        Vm.DirEntry[] memory entries = vm.readDir(string.concat(DIR, operation));
+    function startsWith(string memory s, string memory prefix) internal pure returns (bool) {
+        if (bytes(s).length < bytes(prefix).length) return false;
+        for (uint256 i; i < bytes(prefix).length; i++) {
+            if (bytes(s)[i] != bytes(prefix)[i]) return false;
+        }
+        return true;
+    }
+
+    /// The directories of the cases in `dir`.
+    function caseDirs(string memory dir) private view returns (string[] memory dirs) {
+        Vm.DirEntry[] memory entries = vm.readDir(dir);
         dirs = new string[](entries.length);
         uint256 n;
         for (uint256 i; i < entries.length; i++) {

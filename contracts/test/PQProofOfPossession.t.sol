@@ -2,7 +2,7 @@
 pragma solidity 0.8.38;
 
 import {Test} from "forge-std/Test.sol";
-import {LeanXmssHarness} from "./LeanXmss.t.sol";
+import {LeanXmssHarness, LeanXmssReferenceHarness} from "./LeanXmss.t.sol";
 import {PQProofOfPossession} from "../src/PQProofOfPossession.sol";
 
 /// Tests what a proof of possession binds. A proof is a signature at leaf 0, by the XMSS key, of
@@ -22,11 +22,13 @@ contract PQProofOfPossessionTest is Test {
 
     address internal verifier;
     LeanXmssHarness internal harness;
+    LeanXmssReferenceHarness internal referenceHarness;
     string internal vectors;
 
     function setUp() public {
         verifier = address(new PQProofOfPossession());
         harness = new LeanXmssHarness();
+        referenceHarness = new LeanXmssReferenceHarness();
         vectors = vm.readFile("test/vectors/leanxmss_pop.json");
         assertEq(block.chainid, vm.parseJsonUint(vectors, ".chainId"));
     }
@@ -71,6 +73,55 @@ contract PQProofOfPossessionTest is Test {
             assertEq(harness.signatureIndex(p.signature), 0);
             assertTrue(harness.verify(p.xmssPubkey, p.message, p.signature));
         }
+    }
+
+    /// One changed bit of a proof reaches each of the four checks of a verifier that only
+    /// verifies at leaf 0, in the order it makes them: the leaf index, the bottom layer's
+    /// codeword, the top layer's codeword and the root. The registration contracts of sys-asm
+    /// have a test with one request for each check, which changes bit 0 of these bytes of the
+    /// signature. `roots` shows what each change does:
+    /// - Byte 0, of the leaf index. The signature is no longer at leaf 0.
+    /// - Byte 4, of the bottom randomizer. The bottom layer's digest isn't a codeword.
+    /// - Byte 20, of the first bottom chain value. The bottom digest is the same codeword and
+    ///   the bottom tree has another root, so the top layer's digest isn't a codeword.
+    /// - Byte 2148, of the first top sibling. Both digests are codewords and the root isn't the
+    ///   key's.
+    /// A changed digest is a codeword about once in a million, so bytes 4 and 20 are checked on
+    /// these proofs and say nothing about other ones.
+    function test_ChangedBitReachesEachCheck() public view {
+        for (uint256 i; i < 3; i++) {
+            Proof memory p = proof(i);
+            (bool bottomValid, bytes16 bottom, bool topValid, bytes16 top) = roots(p);
+            assertTrue(bottomValid && topValid && top == bytes16(p.xmssPubkey));
+            bytes16 signed = bottom;
+
+            p.signature[0] ^= 0x01;
+            assertEq(harness.signatureIndex(p.signature), 1);
+            assertFalse(harness.verify(p.xmssPubkey, p.message, p.signature));
+            p.signature[0] ^= 0x01;
+
+            p.signature[4] ^= 0x01;
+            (bottomValid,,,) = roots(p);
+            assertFalse(bottomValid);
+            p.signature[4] ^= 0x01;
+
+            p.signature[20] ^= 0x01;
+            (bottomValid, bottom, topValid,) = roots(p);
+            assertTrue(bottomValid && bottom != signed);
+            assertFalse(topValid);
+            p.signature[20] ^= 0x01;
+
+            p.signature[2148] ^= 0x01;
+            (bottomValid, bottom, topValid, top) = roots(p);
+            assertTrue(bottomValid && bottom == signed && topValid);
+            assertTrue(top != bytes16(p.xmssPubkey));
+        }
+    }
+
+    /// What the verifier with loops computes for each layer of `p`, without stopping at a digest
+    /// that isn't a codeword.
+    function roots(Proof memory p) internal view returns (bool, bytes16, bool, bytes16) {
+        return referenceHarness.roots(p.xmssPubkey, p.message, p.signature);
     }
 
     function test_AcceptsProofs() public view {
