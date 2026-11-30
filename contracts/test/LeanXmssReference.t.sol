@@ -15,8 +15,8 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 /// reaches. What costs is the randomizers. A layer's digest has to be a codeword, about one
 /// digest in a million is one, and so finding a randomizer takes about 150M gas. The tests on
 /// fixed cases have the randomizers they found before, as the counters in `validCounters`,
-/// `leafZeroCounters` and `closeCounters`. The fuzz tests search for theirs, so they run twice by
-/// default and 250 times with `FOUNDRY_PROFILE=deep`.
+/// `leafZeroCounters`, `lastChainsCounters` and `closeCounters`. The fuzz tests search for theirs,
+/// so they run twice by default and 250 times with `FOUNDRY_PROFILE=deep`.
 ///
 /// The fixed cases at leaf zero are also `verify` cases in EthLib's format, in
 /// `test/vectors/leaf0`. The registration contracts of ethereum/sys-asm include a verifier that
@@ -31,8 +31,12 @@ contract LeanXmssReferenceTest is Test {
     uint256 internal constant VALID = 48;
     /// How many signatures `test_VerifiesAtLeafZero` builds.
     uint256 internal constant LEAF_ZERO_VALID = 4;
+    /// How many signatures `test_VerifiesTheLastChainsAtEachDigit` builds.
+    uint256 internal constant LAST_CHAINS = 4;
     /// How many cases `closeCase` has, half of them in each layer.
     uint256 internal constant CLOSE = 56;
+    /// For `Wanted.last`: the digits of the last two chains are the ones in its low four bits.
+    uint256 internal constant PINNED = 0x10;
 
     /// How many randomizers a search tries. A try takes about 160 gas, so the two searches of a
     /// signature take at most 800M of the 1,073M a test has. One search in ten gives up.
@@ -43,6 +47,10 @@ contract LeanXmssReferenceTest is Test {
     /// in the twelve bits past its 58th digit, read as a big-endian number, or `ANY_BIT`. Its 64
     /// digits sum to `sum`, or to anything else when `equal` is false. With `past` zero and a sum
     /// of 106 it is a codeword. A randomizer is the twelve bytes of `high` and then its counter.
+    ///
+    /// `mask` has the bits that `past` is compared on. They are the twelve past the 58th digit,
+    /// and for a search that also asks for the digits of the last two chains, 56 and 57, the
+    /// four bits before them too.
     struct Search {
         bytes32 first;
         bytes32 signed;
@@ -53,6 +61,16 @@ contract LeanXmssReferenceTest is Test {
         uint256 from;
         uint256 to;
         bytes32 high;
+        uint256 mask;
+    }
+
+    /// What the two searches of a signature look for, besides a codeword. `high` has the twelve
+    /// bytes before the counter of each randomizer, the bottom layer's first. `last` is zero,
+    /// or `PINNED` plus the digits that the last two chains have in both layers: the digit of
+    /// chain 56 plus four times the one of chain 57.
+    struct Wanted {
+        bytes32[2] high;
+        uint256 last;
     }
 
     /// A `verify` case: the name of its directory after `verify_leaf0_`, the three fields of
@@ -115,7 +133,7 @@ contract LeanXmssReferenceTest is Test {
     function test_VerifiesWhatTheReferenceDoes() public view {
         uint32[16] memory indices = leaves();
         uint32[2][VALID] memory counters = validCounters();
-        bytes32[2] memory zeros;
+        Wanted memory plain;
         bool[4][58][2] memory taken;
         for (uint256 i; i < VALID; i++) {
             (
@@ -124,7 +142,7 @@ contract LeanXmssReferenceTest is Test {
                 bytes32 message,
                 bytes memory sig,
                 uint256[2] memory digests
-            ) = signatureAt(indices[i % indices.length], i, counters[i], zeros);
+            ) = signatureAt(indices[i % indices.length], i, counters[i], plain);
             assertEq(used[1], counters[i][1]);
             check(key, message, sig, i);
             take(taken, digests);
@@ -159,6 +177,29 @@ contract LeanXmssReferenceTest is Test {
         assertEveryLoopArm(taken);
     }
 
+    /// Both verifiers accept four signatures at leaf zero in which the last two chains, 56 and
+    /// 57, have each of the four digits, in both layers. A verifier whose chains run in a loop
+    /// over the bytes of the digest, four chains in a pass, leaves the loop in the middle of
+    /// its last pass, after those two chains. These signatures take that way out after each
+    /// digit.
+    function test_VerifiesTheLastChainsAtEachDigit() public view {
+        uint32[2][LAST_CHAINS] memory counters = lastChainsCounters();
+        bool[4][58][2] memory taken;
+        for (uint256 i; i < LAST_CHAINS; i++) {
+            (
+                uint32[2] memory used,
+                bytes32 key,
+                bytes32 message,
+                bytes memory sig,
+                uint256[2] memory digests
+            ) = lastChains(i, counters[i]);
+            assertEq(used[1], counters[i][1]);
+            check(key, message, sig, i);
+            take(taken, digests);
+        }
+        assertLastChains(taken);
+    }
+
     /// forge-config: default.fuzz.runs = 2
     /// forge-config: deep.fuzz.runs = 250
     /// The same at a random leaf index and with random contents, so with other digits in every
@@ -172,7 +213,7 @@ contract LeanXmssReferenceTest is Test {
         if (shape % 4 == 1) leaf &= 0xffff;
         if (shape % 4 == 2) leaf &= 0xffff0000;
         (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig,) =
-            signatureAt(leaf, salt, [uint32(0), 0], highBytes(salt));
+            signatureAt(leaf, salt, [uint32(0), 0], Wanted(highBytes(salt), 0));
         vm.assume(used[1] != 0);
         check(key, message, sig, salt);
     }
@@ -423,10 +464,11 @@ contract LeanXmssReferenceTest is Test {
     }
 
     /// The `verify` cases at leaf zero, after checking that both verifiers give the output of
-    /// each one. First the signatures of `test_VerifiesAtLeafZero`, which verify. Then the two
-    /// cases of `otherTop`. Then the cases of `closeCase`, which only the codeword check rejects.
+    /// each one. First the signatures of `test_VerifiesAtLeafZero` and the ones of
+    /// `test_VerifiesTheLastChainsAtEachDigit`, which verify. Then the two cases of `otherTop`.
+    /// Then the cases of `closeCase`, which only the codeword check rejects.
     function leafZeroCases() internal view returns (Case[] memory cases) {
-        cases = new Case[](LEAF_ZERO_VALID + 2 + CLOSE);
+        cases = new Case[](LEAF_ZERO_VALID + LAST_CHAINS + 2 + CLOSE);
         uint256 n;
         uint32[2][LEAF_ZERO_VALID] memory valid = leafZeroCounters();
         for (uint256 i; i < LEAF_ZERO_VALID; i++) {
@@ -434,6 +476,14 @@ contract LeanXmssReferenceTest is Test {
                 leafZeroValid(i, valid[i]);
             assertTrue(valid[i][1] != 0 && used[1] == valid[i][1]);
             cases[n++] = Case(string.concat("valid_", vm.toString(i)), key, message, sig, true);
+        }
+        uint32[2][LAST_CHAINS] memory last = lastChainsCounters();
+        for (uint256 i; i < LAST_CHAINS; i++) {
+            (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig,) =
+                lastChains(i, last[i]);
+            assertTrue(last[i][1] != 0 && used[1] == last[i][1]);
+            string memory name = string.concat("last_chains_", vm.toString(i));
+            cases[n++] = Case(name, key, message, sig, true);
         }
         (cases[n], cases[n + 1]) = otherTop(cases[0]);
         n += 2;
@@ -488,15 +538,10 @@ contract LeanXmssReferenceTest is Test {
     // --- Building signatures -----------------------------------------------------------------
 
     /// A public key, a message and a signature at `leaf` that verifies, from `salt`. `counters`
-    /// has its two randomizers, or zeros to search for them, and `high` the twelve bytes before
-    /// each. Returns the counters used, the second one zero when a search gave up, and the
+    /// has its two randomizers, or zeros to search for them, and `wanted` what the searches
+    /// look for. Returns the counters used, the second one zero when a search gave up, and the
     /// digests of the bottom and of the top layer.
-    function signatureAt(
-        uint32 leaf,
-        uint256 salt,
-        uint32[2] memory counters,
-        bytes32[2] memory high
-    )
+    function signatureAt(uint32 leaf, uint256 salt, uint32[2] memory counters, Wanted memory wanted)
         internal
         view
         returns (
@@ -513,14 +558,14 @@ contract LeanXmssReferenceTest is Test {
         key = keccak256(abi.encode(salt, "key"));
         message = keccak256(abi.encode(salt, "message"));
 
-        (used[0], digests[0]) = find(digestOf(key, 0, leaf, message, 32, high[0]), counters[0]);
+        (used[0], digests[0]) = find(searchOf(key, 0, leaf, message, wanted), counters[0]);
         if (used[0] == 0) return (used, key, message, sig, digests);
-        write16(sig, 4, randomizer(high[0], used[0]));
+        write16(sig, 4, randomizer(wanted.high[0], used[0]));
         (bool valid, bytes16 bottom) = referenceHarness.bottomRoot(key, message, sig);
         assertTrue(valid);
-        (used[1], digests[1]) = find(digestOf(key, 1, leaf >> 16, bottom, 16, high[1]), counters[1]);
+        (used[1], digests[1]) = find(searchOf(key, 1, leaf, bottom, wanted), counters[1]);
         if (used[1] == 0) return (used, key, message, sig, digests);
-        write16(sig, TOP_LAYER, randomizer(high[1], used[1]));
+        write16(sig, TOP_LAYER, randomizer(wanted.high[1], used[1]));
         bytes16 top;
         (valid, top) = referenceHarness.root(key, message, sig);
         assertTrue(valid);
@@ -541,9 +586,43 @@ contract LeanXmssReferenceTest is Test {
         )
     {
         uint256 salt = uint256(keccak256("valid at leaf zero")) + i;
-        (used, key, message, sig, digests) = signatureAt(0, salt, counters, highBytes(salt));
+        (used, key, message, sig, digests) =
+            signatureAt(0, salt, counters, Wanted(highBytes(salt), 0));
         if (used[1] == 0) return (used, key, message, sig, digests);
         assertTrue(sig[4] != 0 && sig[TOP_LAYER] != 0);
+    }
+
+    /// Signature `i` of `test_VerifiesTheLastChainsAtEachDigit`, as `signatureAt` returns it. In
+    /// both layers chain 56 has the digit `i` and chain 57 the digit `3 - i`.
+    function lastChains(uint256 i, uint32[2] memory counters)
+        internal
+        view
+        returns (
+            uint32[2] memory used,
+            bytes32 key,
+            bytes32 message,
+            bytes memory sig,
+            uint256[2] memory digests
+        )
+    {
+        uint256 salt = uint256(keccak256("last chains at leaf zero")) + i;
+        Wanted memory wanted = Wanted(highBytes(salt), PINNED | i | ((3 - i) << 2));
+        return signatureAt(0, salt, counters, wanted);
+    }
+
+    /// The search for the codeword of layer `layer` of a signature at `leaf`, with what `wanted`
+    /// asks for. The bottom layer signs the 32 bytes of the message with the key of the leaf, and
+    /// the top one the 16 of the bottom root with the key of the tree. Chain 56 has its digit at
+    /// bit 8 of the digest and chain 57 at bit 10.
+    function searchOf(bytes32 key, uint256 layer, uint32 leaf, bytes32 signed, Wanted memory wanted)
+        internal
+        pure
+        returns (Search memory s)
+    {
+        s = layer == 0
+            ? digestOf(key, 0, leaf, signed, 32, wanted.high[0])
+            : digestOf(key, 1, leaf >> 16, signed, 16, wanted.high[1]);
+        if (wanted.last & PINNED != 0) (s.mask, s.past) = (0xffff, (wanted.last & 0xf) << 8);
     }
 
     /// The twelve bytes before the counter in each randomizer of a signature built from `salt`,
@@ -598,7 +677,7 @@ contract LeanXmssReferenceTest is Test {
         uint256 lo = index;
         lo = ((lo & 0xff) << 24) | ((lo & 0xff00) << 8) | ((lo >> 8) & 0xff00) | (lo >> 24);
         s.first = bytes32((uint256(key) << 128) | (lo << 96) | (layer << 79) | (12 << 64));
-        (s.signed, s.len, s.sum, s.equal, s.high) = (signed, len, 106, true, high);
+        (s.signed, s.len, s.sum, s.equal, s.high, s.mask) = (signed, len, 106, true, high, 0xf0ff);
     }
 
     /// Marks in `taken` the digit that each chain has in the digest of each layer. A digest is
@@ -658,6 +737,18 @@ contract LeanXmssReferenceTest is Test {
         }
     }
 
+    /// Fails unless `taken` has each of the four digits at each of the last two chains, in each
+    /// layer.
+    function assertLastChains(bool[4][58][2] memory taken) internal pure {
+        for (uint256 layer; layer < 2; layer++) {
+            for (uint256 chain = 56; chain < 58; chain++) {
+                for (uint256 digit; digit < 4; digit++) {
+                    assertTrue(taken[layer][chain][digit]);
+                }
+            }
+        }
+    }
+
     /// The counter of a randomizer that gives the digest `s` asks for, and that digest. The
     /// counter is `known` when that isn't zero, after checking that it does. Otherwise it's the
     /// first one found, or zero.
@@ -686,7 +777,7 @@ contract LeanXmssReferenceTest is Test {
             let high := mload(add(s, 0x100))
             // The digits past the 58th are the last twelve bits of the digest as a little-endian
             // integer: the high half of its 15th byte and its 16th.
-            let mask := 0xf0ff
+            let mask := mload(add(s, 0x120))
             let past := mload(add(s, 0x60))
             let any := eq(past, ANY_BIT)
             if any {
@@ -736,9 +827,9 @@ contract LeanXmssReferenceTest is Test {
         ];
     }
 
-    /// Prints `validCounters`, `leafZeroCounters` and `closeCounters`, after a change to how the
-    /// signatures are built, and fails if the signatures it printed leave an arm out. It takes
-    /// two and a half minutes and about 37B gas, which is more than a test has:
+    /// Prints `validCounters`, `leafZeroCounters`, `lastChainsCounters` and `closeCounters`, after
+    /// a change to how the signatures are built, and fails if the signatures it printed leave an
+    /// arm out. It takes four minutes and about 55B gas, which is more than a test has:
     ///   LEANXMSS_COUNTERS=true FOUNDRY_GAS_LIMIT=100000000000 \
     ///     forge test --match-test test_PrintCounters -vv
     /// After pasting the counters, write the cases of `leafZeroCases` again.
@@ -746,11 +837,11 @@ contract LeanXmssReferenceTest is Test {
         vm.skip(!vm.envOr("LEANXMSS_COUNTERS", false));
         tries = type(uint32).max;
         uint32[16] memory indices = leaves();
-        bytes32[2] memory zeros;
+        Wanted memory plain;
         bool[4][58][2] memory taken;
         for (uint256 i; i < VALID; i++) {
             (uint32[2] memory used,,,, uint256[2] memory digests) =
-                signatureAt(indices[i % indices.length], i, [uint32(0), 0], zeros);
+                signatureAt(indices[i % indices.length], i, [uint32(0), 0], plain);
             emit log_string(row("valid", used));
             take(taken, digests);
         }
@@ -762,6 +853,13 @@ contract LeanXmssReferenceTest is Test {
             take(takenAtZero, digests);
         }
         assertEveryLoopArm(takenAtZero);
+        bool[4][58][2] memory takenLast;
+        for (uint256 i; i < LAST_CHAINS; i++) {
+            (uint32[2] memory used,,,, uint256[2] memory digests) = lastChains(i, [uint32(0), 0]);
+            emit log_string(row("last chains", used));
+            take(takenLast, digests);
+        }
+        assertLastChains(takenLast);
         for (uint256 i; i < CLOSE; i++) {
             (uint32[2] memory used,,,) = checkClose(closeCase(i), i, [uint32(0), 0]);
             emit log_string(row("close", used));
@@ -837,6 +935,16 @@ contract LeanXmssReferenceTest is Test {
             [uint32(1252103), 662079],
             [uint32(689844), 484548],
             [uint32(2618772), 40197]
+        ];
+    }
+
+    /// The same for each signature of `test_VerifiesTheLastChainsAtEachDigit`.
+    function lastChainsCounters() internal pure returns (uint32[2][LAST_CHAINS] memory) {
+        return [
+            [uint32(15651318), 34922898],
+            [uint32(16472717), 2757303],
+            [uint32(6218621), 7366175],
+            [uint32(2837731), 23605014]
         ];
     }
 

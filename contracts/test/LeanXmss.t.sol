@@ -129,10 +129,10 @@ contract LeanXmssTest is Test {
     /// name after `verify_leaf0_`. `format.md`, next to the cases, says what each kind covers.
     function test_LeafZeroVerifyVectors() public view {
         LeanXmssVectors.VerifyCase[] memory cases = LeanXmssVectors.loadLeafZero();
-        string[5] memory kinds =
-            ["valid_", "other_top_", "past_all_106_", "past_first_106_", "sum_"];
-        uint8[5] memory expected = [4, 2, 26, 24, 6];
-        uint256[5] memory counted;
+        string[6] memory kinds =
+            ["valid_", "last_chains_", "other_top_", "past_all_106_", "past_first_106_", "sum_"];
+        uint8[6] memory expected = [4, 4, 2, 26, 24, 6];
+        uint256[6] memory counted;
         uint256 valid;
         for (uint256 i; i < cases.length; i++) {
             LeanXmssVectors.VerifyCase memory c = cases[i];
@@ -154,8 +154,8 @@ contract LeanXmssTest is Test {
                 if (LeanXmssVectors.startsWith(c.name, prefix)) counted[k]++;
             }
         }
-        assertEq(cases.length, 62);
-        assertEq(valid, 5);
+        assertEq(cases.length, 66);
+        assertEq(valid, 9);
         for (uint256 k; k < kinds.length; k++) {
             assertEq(counted[k], expected[k], kinds[k]);
         }

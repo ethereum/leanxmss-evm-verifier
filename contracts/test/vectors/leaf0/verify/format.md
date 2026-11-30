@@ -47,12 +47,13 @@ In the bottom randomizer that is the byte after the leaf index, so a verifier th
 
 ## Cases
 
-There are 62 cases, and 5 of them verify.
+There are 66 cases, and 9 of them verify.
 Every name starts with `verify_leaf0_`, followed by the prefix of its kind:
 
 | Prefix | Cases | Output |
 | --- | --- | --- |
 | `valid_` | 4 | true |
+| `last_chains_` | 4 | true |
 | `other_top_` | 2 | true for `other_top_new_root`, false for `other_top_old_root` |
 | `past_all_106_` | 26 | false |
 | `past_first_106_` | 24 | false |
@@ -67,6 +68,16 @@ A verifier whose chains run in a loop over the bytes of the digest has code for 
 In each layer, the four signatures have each of the four digits at each of the four positions, so they run all of that code.
 
 They don't have each of the 58 chains at each digit, which a verifier with its own code for each chain needs.
+
+### The last two chains
+
+The cases `last_chains_0` to `last_chains_3` verify too.
+In `last_chains_<i>`, chain 56 has the digit `i` and chain 57 the digit `3 - i`, in both layers.
+So each of the last two chains has each of the four digits, in each layer.
+
+The 58 chains take 14 bytes of the digest and half of the next one.
+A verifier whose loop runs the four chains of a byte in a pass leaves the loop in the middle of its last pass, after chains 56 and 57.
+With these cases it leaves after each digit.
 
 ### Another top layer
 

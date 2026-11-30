@@ -68,7 +68,8 @@ chain values and siblings, under the root the reference reaches:
   time. The fixed ones go over those indices more than once, and together they take every chain
   at each of its four digits, in both layers, so every branch of the unrolled chains runs on a
   signature that verifies.
-- Signatures at leaf 0 that verify, with random bytes in the whole of their randomizers.
+- Signatures at leaf 0 that verify, with random bytes in the whole of their randomizers. Four of
+  them have each digit at the last two chains.
 - Signatures that only the codeword check rejects, where one digest is off by a single bit past
   its 58th digit, or by one in its sum.
 - Changed bits in EthLib's valid cases, and memory that the caller allocated, which `verify` has
