@@ -19,7 +19,9 @@ open EthLib.Base (Fork U256)
 open EthLib.Execution.Evm
 open EthLib.Execution.Evm.Logic
 
-/-- The verifier, in any code that holds it from `base`, is the function of `VerifierAt`.
+/-- **The verifier is proved once, for any code that holds it from `base`.**
+
+The contract and the harness are then instances of this one proof, by a single kernel check each.
 
 Its caller's memory has 288 bytes, as in the contract, or 96, as in the harness. -/
 theorem verifierAtCode {code : ByteArray} {base : Nat} [VerifierCode code base] {size : Nat}

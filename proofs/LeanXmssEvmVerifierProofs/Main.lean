@@ -6,8 +6,7 @@ public import EthLib.Execution.Proofs.Blocks.SystemCall.Contract
 /-!
 # `PQProofOfPossession` answers exactly the proofs of possession
 
-A call to the code returns the word 1 when its calldata is a proof of possession and it carries
-no value.
+A call returns the word 1 when its calldata is a proof of possession sent with no value.
 
 Any other call reverts with no output.
 
@@ -24,20 +23,34 @@ open EthLib.Execution.Evm.Logic
 open EthLib.Execution.State (TransactionState)
 open EthLib.Execution.Blocks.SystemContract (Answer)
 
+/-- Storing the initial free-memory pointer at the start of the frame. -/
+def FREE_POINTER_GAS : Nat := 18
+
+/-- Rejecting a call that carries value or whose calldata is not the fixed proof length. -/
+def GUARD_GAS : Nat := 203
+
+/-- Walking from the size guard to the leaf-index check, across five straight-line segments. -/
+def TO_LEAF_GAS : Nat := 167 + 163 + 165 + 154 + 12
+
+/-- Taking the leaf-0 branch and reaching the start of the message hash. -/
+def TO_HASH_GAS : Nat := 11 + 15
+
+/-- Hashing the message that the signature must sign. -/
+def HASH_MESSAGE_GAS : Nat := 149
+
 /-- The gas of the dispatcher on a proof of possession, from the first byte to the call site: 1,057.
 
-It is the sum of the steps it is proved in: the free memory pointer, the checks of the value and
-the size, the steps to the leaf check, the leaf check, the steps to the hash, and the hash of `M`.
--/
+Each summand is the gas of one proved step, in the order the dispatcher runs them. -/
 def DISPATCH_GAS : Nat :=
-  18 + 203 + 167 + 163 + 165 + 154 + 12 + 11 + 15 + 149
+  FREE_POINTER_GAS + GUARD_GAS + TO_LEAF_GAS + TO_HASH_GAS + HASH_MESSAGE_GAS
 
-/-- A bound on the gas of every path of the code: 39,879.
+/-- A sound upper bound on the gas of every path of the code: 39,879.
 
-The path of a proof of possession is the longest.
+- the dispatcher, from the first byte of the code to the call of the verifier;
+- the verifier, from its first byte to its jump back.
 
-The bound is loose, since each chain is charged its most expensive digit: the contract is measured
-to execute a valid proof in 20,867 gas. -/
+The bound is loose: each chain is charged its most expensive digit, and a valid proof runs in
+20,867 gas. -/
 def GAS_BOUND : Nat :=
   DISPATCH_GAS + VERIFY_GAS
 
@@ -60,8 +73,8 @@ theorem popAnswer_none {fork : Fork} {message : Message fork}
   · rfl
 
 open EthLib.Cryptography.Xmss EthLib.Cryptography.Hash.Keccak in
-/-- With no value and decoded keys, the answer is the word 1 exactly at leaf 0 and when leanXMSS
-accepts the signature of `M`. -/
+/-- With no value and decoded keys, the answer is the word 1 exactly at leaf 0 and when the
+signature of the message is accepted. -/
 theorem popAnswer_eq {fork : Fork} {message : Message fork} (hv : message.value = 0)
     (hs : message.data.size = CALLDATA_LENGTH) {pk : PublicKey} {sig : Signature}
     (hpk : decodePublicKey (xmssPubkeyOf message.data) = .ok pk)
@@ -87,29 +100,29 @@ theorem popAnswer_eq {fork : Fork} {message : Message fork} (hv : message.value 
   · rw [popAnswer_none fun h' => hc (h.mp h')]
     simp only [hc, ↓reduceIte]
 
-/-- A call to the code, from its first byte, answers whether its calldata is a proof of possession.
+/-- **The deployed code answers whether its calldata is a proof of possession.**
 
-It holds at every fork from Fusaka, whose execution layer is Osaka, the target of the compiler.
+It returns the word 1 for a valid proof sent with no value, and reverts with no output otherwise.
 
-From Glamsterdam, the result is about a one-counter model of the gas, not the meter of EIP-8037.
-
-It holds for every caller, every value, every calldata shorter than `2 ^ 256` bytes, and a static
-call as well.
-
-It holds whatever code the message names: the frame runs the code it is given. -/
-theorem answers {fork : Fork} (hfork : .fusaka ≤ fork) {message : Message fork} {gas : Nat}
+The gas is EthLib's one counter, not the two-dimensional meter of EIP-8037 from Glamsterdam. -/
+theorem answers {fork : Fork}
+    -- Every fork from Fusaka, whose execution layer is Osaka, the compiler's target.
+    (hfork : .fusaka ≤ fork)
+    -- The caller, the value, the calldata and the static flag are all left free here.
+    {message : Message fork} {gas : Nat}
     {state : TransactionState} {substate : Substate} {returnData : ByteArray}
-    -- CALLDATASIZE pushes the size modulo `2 ^ 256`, so a larger size would read as a smaller one.
-    --
-    -- No chain carries that much calldata: its price in gas exceeds any block.
-    (hdata : message.data.size < 2 ^ 256) (hgas : GAS_BOUND ≤ gas) :
+    -- CALLDATASIZE reads the size modulo `2 ^ 256`; no chain can pay for that much calldata anyway.
+    (hdata : message.data.size < 2 ^ 256)
+    -- Enough gas for the longest path through the code, the full run that a valid proof takes.
+    (hgas : GAS_BOUND ≤ gas) :
+    -- From the first byte of the given code, the frame runs to a stop, and:
     Spec fork (At CODE message 0 [] .empty gas state substate returnData) fun evm =>
-      -- The frame stops with the word 1, or reverts with no output, and keeps the state.
+      -- it halts with 1 for a proof, else reverts with no output, keeping the state;
       Answer state (popAnswer message) evm ∧
-      -- It keeps the substate: no log, no access, no refund.
+      -- it keeps the substate, so it writes no log, takes no access and claims no refund.
       evm.substate = substate := by
   have hg : DISPATCH_GAS + VERIFY_GAS ≤ gas := hgas
-  unfold DISPATCH_GAS at hg
+  unfold DISPATCH_GAS FREE_POINTER_GAS GUARD_GAS TO_LEAF_GAS TO_HASH_GAS HASH_MESSAGE_GAS at hg
   -- The free memory pointer.
   refine Spec.seq (setFree (by omega)) ?_
   by_cases hv : message.value = 0

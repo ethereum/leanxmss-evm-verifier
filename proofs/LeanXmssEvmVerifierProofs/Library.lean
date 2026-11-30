@@ -36,19 +36,29 @@ def verifyWords (pkWord messageWord : U256) (signature : ByteArray) : Bool :=
   | .ok pk, .ok sig => verify pk (Lanes4.read (wordBytes messageWord) 0) sig
   | _, _ => false
 
-/-- A bound on the gas of the verifier, from its first byte to the jump back: 38,751.
+/-- A sound upper bound on the gas of the verifier, from its first byte to the jump back: 38,751.
 
-It bounds the longest path, where both digests are codewords, when the caller's memory has 288
-bytes.
+The summands run the two layers of the signature in order:
 
-Each chain is charged its most expensive digit, so the bound is loose.
+- the entry that reads the message and the first layer;
+- the codeword test of the first digest;
+- the acceptance that walks the first digest to its node;
+- the first Merkle layer, up one level;
+- the entry that reads the second layer;
+- the codeword test of the second digest;
+- the acceptance of the second digest;
+- the second Merkle layer;
+- the compare of the recovered root with the public key.
 
-A valid signature takes 20,447 gas at leaf 0 and up to 22,865 at other leaves, as measured. -/
+It bounds the longest path, where both digests are codewords and the caller's memory has 288 bytes.
+
+The bound is loose: each chain is charged its most expensive digit, and a valid signature runs in
+20,447 gas at leaf 0 and up to 22,865 at other leaves. -/
 def VERIFY_FN_GAS : Nat :=
   ENTRY_GAS + CODEWORD_GAS + ACCEPT_GAS + LAYER_GAS + TOP_ENTRY_GAS + CODEWORD_GAS + ACCEPT_GAS +
     LAYER_GAS + COMPARE_GAS
 
-/-- The verifier starts at `entry` in `code`, and returns 1 exactly when leanXMSS accepts.
+/-- **The verifier at `entry` in `code` returns 1 exactly when the signature is accepted.**
 
 It takes a key and a message as words on the stack, and the signature from the calldata.
 

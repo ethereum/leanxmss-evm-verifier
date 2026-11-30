@@ -52,24 +52,26 @@ Its caller's memory has 96 bytes. -/
 theorem harnessVerifierAt : VerifierAt HARNESS_CODE 0x67 96 HARNESS_VERIFY_FN_GAS :=
   verifierAtCode (Or.inr rfl)
 
-/-- A call to the harness, from its first byte, answers whether leanXMSS accepts its calldata.
+/-- **The harness answers whether the signature in its calldata is accepted.**
 
-It holds at every fork from Fusaka, whose execution layer is Osaka, the target of the compiler.
+It returns the word 1 when the signature is accepted and the word 0 when it is not, and reverts on
+value or calldata shorter than the key and the message.
 
-From Glamsterdam, the result is about a one-counter model of the gas, not the meter of EIP-8037.
-
-It holds for every caller, every value, every calldata shorter than `2 ^ 256` bytes, and a static
-call as well. -/
-theorem harnessAnswers {fork : Fork} (hfork : .fusaka ≤ fork) {message : Message fork}
+The gas is EthLib's one counter, not the two-dimensional meter of EIP-8037 from Glamsterdam. -/
+theorem harnessAnswers {fork : Fork}
+    -- Every fork from Fusaka, whose execution layer is Osaka, the compiler's target.
+    (hfork : .fusaka ≤ fork) {message : Message fork}
+    -- The caller, the value, the calldata and the static flag are all left free here.
     {gas : Nat} {state : TransactionState} {substate : Substate} {returnData : ByteArray}
-    -- CALLDATASIZE pushes the size modulo `2 ^ 256`, so a larger size would read as a smaller one.
-    --
-    -- No chain carries that much calldata: its price in gas exceeds any block.
-    (hdata : message.data.size < 2 ^ 256) (hgas : HARNESS_GAS_BOUND ≤ gas) :
+    -- CALLDATASIZE reads the size modulo `2 ^ 256`; no chain can pay for that much calldata anyway.
+    (hdata : message.data.size < 2 ^ 256)
+    -- Enough gas for the longest path through the harness.
+    (hgas : HARNESS_GAS_BOUND ≤ gas) :
+    -- From the first byte of the harness code, the frame runs to a stop, and:
     Spec fork (At HARNESS_CODE message 0 [] .empty gas state substate returnData) fun evm =>
-      -- The frame stops with the word of the answer, or reverts with no output.
+      -- it stops with the word of the answer, or reverts with no output;
       Answer state (harnessAnswer message) evm ∧
-      -- It keeps the substate: no log, no access, no refund.
+      -- it keeps the substate, so it writes no log, takes no access and claims no refund.
       evm.substate = substate := by
   have hn : (BitVec.ofNat 256 message.data.size).toNat = message.data.size :=
     Nat.mod_eq_of_lt hdata

@@ -60,10 +60,13 @@ def xmssPubkeyOf (data : ByteArray) : ByteArray :=
 def signatureOf (data : ByteArray) : ByteArray :=
   data.extract (BLS_PUBKEY_LENGTH + Constants.PUB_KEY_SIZE) data.size
 
-/-- Whether the calldata is a proof of possession on the chain `chainId`.
+/-- Whether the calldata is a proof of possession for the chain `chainId`.
 
-It is when it has 2484 bytes, its signature is at leaf 0, and leanXMSS accepts that signature
-of `M` under its leanXMSS key. -/
+It holds exactly when:
+
+- the calldata is 2484 bytes, the two keys and the signature, with nothing around them;
+- the signature decodes and sits at leaf 0;
+- leanXMSS accepts the signature of the message under the public key. -/
 def IsProofOfPossession (chainId : Nat) (data : ByteArray) : Prop :=
   -- The calldata is the two keys and the signature, with nothing before or after.
   data.size = CALLDATA_LENGTH ∧

@@ -89,8 +89,7 @@ theorem toNat_shr_loadWord (data : ByteArray) :
   omega
 
 open EthLib.Cryptography.Xmss in
-/-- The leaf index of the signature of 2484 bytes of calldata is the little-endian number of its
-first four bytes. -/
+/-- The signature's leaf index is the little-endian number of its first four bytes. -/
 theorem toNat_leafIndex {data : ByteArray} (hsize : data.size = CALLDATA_LENGTH) {sig : Signature}
     (hdec : decodeSignature (signatureOf data) = .ok sig) :
     sig.leafIndex.toNat = (EthLib.Base.byteAtOrZero data 80).toNat +
