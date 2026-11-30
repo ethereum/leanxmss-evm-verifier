@@ -17,8 +17,12 @@ optimizer_runs = 1_000_000
 # compiler settings, not on comments, file paths, or source formatting.
 bytecode_hash = "none"
 cbor_metadata = false
-# Tests read the leanXMSS vectors: EthLib's cases and the proofs of possession from xmss/.
-fs_permissions = [{ access = "read", path = "./test/vectors" }]
+# Tests read the leanXMSS vectors: EthLib's cases, the proofs of possession from xmss/ and the
+# cases at leaf 0. One test writes the cases at leaf 0, with LEANXMSS_WRITE_VECTORS=true.
+fs_permissions = [
+    { access = "read", path = "./test/vectors" },
+    { access = "read-write", path = "./test/vectors/leaf0" },
+]
 
 # A long differential run of the verifier against its reference. A run builds a signature, which
 # takes about a second, and the two tests that do it set their own number of runs:

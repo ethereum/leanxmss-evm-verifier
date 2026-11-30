@@ -87,7 +87,7 @@ contract LeanXmssMemoryHarness {
 }
 
 /// The vectors are EthLib's, whose leanXMSS is the spec, so these tests check the Solidity code
-/// against the spec's own cases.
+/// against the spec's own cases. One test also replays the cases at leaf zero that are built here.
 contract LeanXmssTest is Test {
     LeanXmssHarness internal harness;
     LeanXmssReferenceHarness internal referenceHarness;
@@ -120,6 +120,45 @@ contract LeanXmssTest is Test {
         }
         assertEq(checked, 38);
         assertEq(valid, 4);
+    }
+
+    /// Every `verify` case at leaf zero gives its expected result. These cases aren't EthLib's:
+    /// `LeanXmssReferenceTest` builds them, and the tests of the verifier in sys-asm, which only
+    /// verifies at leaf zero, replay their files as this test does. It counts what those tests
+    /// count: the cases, the ones that verify, and the ones of each kind, by the prefix of the
+    /// name after `verify_leaf0_`. `format.md`, next to the cases, says what each kind covers.
+    function test_LeafZeroVerifyVectors() public view {
+        LeanXmssVectors.VerifyCase[] memory cases = LeanXmssVectors.loadLeafZero();
+        string[5] memory kinds =
+            ["valid_", "other_top_", "past_all_106_", "past_first_106_", "sum_"];
+        uint8[5] memory expected = [4, 2, 26, 24, 6];
+        uint256[5] memory counted;
+        uint256 valid;
+        for (uint256 i; i < cases.length; i++) {
+            LeanXmssVectors.VerifyCase memory c = cases[i];
+            assertTrue(LeanXmssVectors.representable(c), c.name);
+            assertEq(harness.signatureIndex(c.signature), 0, c.name);
+            assertEq(
+                harness.verify(bytes32(c.publicKey), bytes32(c.message), c.signature),
+                c.expected,
+                c.name
+            );
+            assertEq(
+                referenceHarness.verify(bytes32(c.publicKey), bytes32(c.message), c.signature),
+                c.expected,
+                c.name
+            );
+            if (c.expected) valid++;
+            for (uint256 k; k < kinds.length; k++) {
+                string memory prefix = string.concat("verify_leaf0_", kinds[k]);
+                if (LeanXmssVectors.startsWith(c.name, prefix)) counted[k]++;
+            }
+        }
+        assertEq(cases.length, 62);
+        assertEq(valid, 5);
+        for (uint256 k; k < kinds.length; k++) {
+            assertEq(counted[k], expected[k], kinds[k]);
+        }
     }
 
     /// The cases `verify(bytes32, bytes32, bytes)` cannot take are exactly the two whose key or

@@ -2,6 +2,7 @@
 pragma solidity 0.8.38;
 
 import {Test} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {LeanXmssHarness, LeanXmssMemoryHarness, LeanXmssReferenceHarness} from "./LeanXmss.t.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
@@ -13,19 +14,25 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 /// the chain values and the siblings are random, and the public key has the root the reference
 /// reaches. What costs is the randomizers. A layer's digest has to be a codeword, about one
 /// digest in a million is one, and so finding a randomizer takes about 150M gas. The tests on
-/// fixed cases have the randomizers they found before, as the counters in `validCounters` and
-/// `closeCounters`. The fuzz tests search for theirs, so they run twice by default and 250 times
-/// with `FOUNDRY_PROFILE=deep`.
+/// fixed cases have the randomizers they found before, as the counters in `validCounters`,
+/// `leafZeroCounters` and `closeCounters`. The fuzz tests search for theirs, so they run twice by
+/// default and 250 times with `FOUNDRY_PROFILE=deep`.
+///
+/// The fixed cases at leaf zero are also `verify` cases in EthLib's format, in
+/// `test/vectors/leaf0`. The registration contracts of ethereum/sys-asm include a verifier that
+/// only verifies at leaf zero, and its tests replay them. See `leafZeroCases`.
 contract LeanXmssReferenceTest is Test {
     uint256 internal constant SIGNATURE_LENGTH = 2404;
     uint256 internal constant TOP_LAYER = 1204;
     bytes32 internal constant LOW_HALF = bytes32(uint256(type(uint128).max));
     /// For `Search.past`: any of the twelve bits past the 58th digit is set.
     uint256 internal constant ANY_BIT = 0x10000;
-    /// The leaf index of the odd cases of `closeCase`.
-    uint32 internal constant SOME_LEAF = 0x9e3779b9;
     /// How many signatures `test_VerifiesWhatTheReferenceDoes` builds.
     uint256 internal constant VALID = 48;
+    /// How many signatures `test_VerifiesAtLeafZero` builds.
+    uint256 internal constant LEAF_ZERO_VALID = 4;
+    /// How many cases `closeCase` has, half of them in each layer.
+    uint256 internal constant CLOSE = 56;
 
     /// How many randomizers a search tries. A try takes about 160 gas, so the two searches of a
     /// signature take at most 800M of the 1,073M a test has. One search in ten gives up.
@@ -35,7 +42,7 @@ contract LeanXmssReferenceTest is Test {
     /// address word `first`, with the randomizers from `from` up to `to`. `past` is what it has
     /// in the twelve bits past its 58th digit, read as a big-endian number, or `ANY_BIT`. Its 64
     /// digits sum to `sum`, or to anything else when `equal` is false. With `past` zero and a sum
-    /// of 106 it is a codeword.
+    /// of 106 it is a codeword. A randomizer is the twelve bytes of `high` and then its counter.
     struct Search {
         bytes32 first;
         bytes32 signed;
@@ -45,6 +52,17 @@ contract LeanXmssReferenceTest is Test {
         bool equal;
         uint256 from;
         uint256 to;
+        bytes32 high;
+    }
+
+    /// A `verify` case: the name of its directory after `verify_leaf0_`, the three fields of
+    /// its input, and its output.
+    struct Case {
+        string name;
+        bytes32 key;
+        bytes32 message;
+        bytes signature;
+        bool output;
     }
 
     /// A digest that isn't a codeword and is close to one, in the layer `bottom` says, of a
@@ -92,9 +110,12 @@ contract LeanXmssReferenceTest is Test {
     /// digit, so every branch runs on a signature that verifies, whatever the other test vectors
     /// are. If a change to how the signatures are built leaves an arm out, raise `VALID` and
     /// print the counters again.
+    ///
+    /// The randomizers of these signatures are a counter alone, after twelve zero bytes.
     function test_VerifiesWhatTheReferenceDoes() public view {
         uint32[16] memory indices = leaves();
         uint32[2][VALID] memory counters = validCounters();
+        bytes32[2] memory zeros;
         bool[4][58][2] memory taken;
         for (uint256 i; i < VALID; i++) {
             (
@@ -103,12 +124,39 @@ contract LeanXmssReferenceTest is Test {
                 bytes32 message,
                 bytes memory sig,
                 uint256[2] memory digests
-            ) = signatureAt(indices[i % indices.length], i, counters[i]);
+            ) = signatureAt(indices[i % indices.length], i, counters[i], zeros);
             assertEq(used[1], counters[i][1]);
             check(key, message, sig, i);
             take(taken, digests);
         }
         assertEveryArm(taken);
+    }
+
+    /// Both verifiers accept each of the `LEAF_ZERO_VALID` signatures at leaf zero, and agree on
+    /// copies of them. Together they take every arm of a verifier whose chains run in a loop
+    /// over the bytes of the digest, which is how the one in sys-asm is written: each of the
+    /// four positions of a chain in its byte at each of the four digits, in each layer.
+    ///
+    /// The randomizers of these have random bytes before their counter, and the first byte isn't
+    /// zero. In the bottom one that is the byte after the leaf index, so a verifier that reads
+    /// more than four bytes as the index rejects these signatures. A verifier that hashes less
+    /// than the 16 bytes of a randomizer gets another digest.
+    function test_VerifiesAtLeafZero() public view {
+        uint32[2][LEAF_ZERO_VALID] memory counters = leafZeroCounters();
+        bool[4][58][2] memory taken;
+        for (uint256 i; i < LEAF_ZERO_VALID; i++) {
+            (
+                uint32[2] memory used,
+                bytes32 key,
+                bytes32 message,
+                bytes memory sig,
+                uint256[2] memory digests
+            ) = leafZeroValid(i, counters[i]);
+            assertEq(used[1], counters[i][1]);
+            check(key, message, sig, i);
+            take(taken, digests);
+        }
+        assertEveryLoopArm(taken);
     }
 
     /// forge-config: default.fuzz.runs = 2
@@ -124,7 +172,7 @@ contract LeanXmssReferenceTest is Test {
         if (shape % 4 == 1) leaf &= 0xffff;
         if (shape % 4 == 2) leaf &= 0xffff0000;
         (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig,) =
-            signatureAt(leaf, salt, [uint32(0), 0]);
+            signatureAt(leaf, salt, [uint32(0), 0], highBytes(salt));
         vm.assume(used[1] != 0);
         check(key, message, sig, salt);
     }
@@ -180,11 +228,11 @@ contract LeanXmssReferenceTest is Test {
     /// Both verifiers reject a signature that only the codeword check rejects. One layer's digest
     /// is a codeword and the other's is close to one, and the public key has the root that the
     /// chains and the paths reach anyway, so a verifier that let the digest through would accept.
-    /// See `closeCase` for the 32 cases.
+    /// See `closeCase` for the cases.
     function test_RejectsADigestThatIsNotACodeword() public view {
-        uint32[2][32] memory counters = closeCounters();
-        for (uint256 i; i < counters.length; i++) {
-            uint32[2] memory used = checkClose(closeCase(i), i, counters[i]);
+        uint32[2][CLOSE] memory counters = closeCounters();
+        for (uint256 i; i < CLOSE; i++) {
+            (uint32[2] memory used,,,) = checkClose(closeCase(i), i, counters[i]);
             assertEq(used[1], counters[i][1]);
         }
     }
@@ -192,66 +240,102 @@ contract LeanXmssReferenceTest is Test {
     /// forge-config: default.fuzz.runs = 2
     /// forge-config: deep.fuzz.runs = 250
     /// The same with random contents and at a random leaf index, or at leaf zero. The digest is
-    /// close to a codeword in one of five ways. Its digits past the 58th are zero and its sum is
+    /// close to a codeword in one of six ways. Its digits past the 58th are zero and its sum is
     /// 105, 107, or anything but 106. Or its 64 digits sum to 106 with some bit past the 58th set,
-    /// or with exactly one of the twelve.
+    /// or with exactly one of the twelve. Or exactly one of the twelve is set and its first 58
+    /// digits sum to 106.
     function testFuzz_RejectsADigestThatIsNotACodeword(uint8 kind, uint256 salt) public view {
         Close memory c = Close(kind & 4 == 0 ? 0 : uint32(salt), kind & 8 == 0, 0, 106, true);
-        if (kind % 5 == 0) c.sum = 105;
-        if (kind % 5 == 1) c.sum = 107;
-        if (kind % 5 == 2) c.equal = false;
-        if (kind % 5 == 3) c.past = ANY_BIT;
-        if (kind % 5 == 4) c.past = pastBit((salt >> 32) % 12);
-        uint32[2] memory used = checkClose(c, salt, [uint32(0), 0]);
+        uint256 bit = (salt >> 32) % 12;
+        if (kind % 6 == 0) c.sum = 105;
+        if (kind % 6 == 1) c.sum = 107;
+        if (kind % 6 == 2) c.equal = false;
+        if (kind % 6 == 3) c.past = ANY_BIT;
+        if (kind % 6 == 4) c.past = pastBit(bit);
+        if (kind % 6 == 5) (c.past, c.sum) = (pastBit(bit), 106 + pastValue(bit));
+        (uint32[2] memory used,,,) = checkClose(c, salt, [uint32(0), 0]);
         vm.assume(used[1] != 0);
     }
 
-    /// The cases of `test_RejectsADigestThatIsNotACodeword`: sixteen digests, in the bottom layer
-    /// and then in the top one, alternately at leaf zero and at another leaf. The first twelve
-    /// have one of the twelve bits past the 58th digit set, and the 64 digits sum to 106. The
-    /// thirteenth has any of those bits set. The last three have those bits zero and a sum of
-    /// 105, of 107, and of anything but 106.
+    /// The cases of `test_RejectsADigestThatIsNotACodeword`, all at leaf zero: 28 digests, in
+    /// the bottom layer and then in the top one. The first twelve have one of the twelve bits
+    /// past the 58th digit set, and the 64 digits sum to 106. The thirteenth has any of those
+    /// bits set. The next three have those bits zero and a sum of 105, of 107, and of anything
+    /// but 106. The last twelve have one of the twelve bits set again, and the first 58 digits
+    /// sum to 106.
+    ///
+    /// The two kinds with one bit set are for the two ways to write the check. In the first
+    /// kind the first 58 digits sum to 105 or 104, so a check that only sums those rejects the
+    /// digest whatever its test of the other digits does. The first kind catches a wrong test
+    /// in a check that sums the 64 digits, and the second kind in one that sums the first 58.
     function closeCase(uint256 i) internal pure returns (Close memory c) {
-        c = Close(i % 2 == 0 ? 0 : SOME_LEAF, i < 16, 0, 106, true);
-        uint256 kind = i % 16;
+        c = Close(0, i < CLOSE / 2, 0, 106, true);
+        uint256 kind = i % (CLOSE / 2);
         if (kind < 12) c.past = pastBit(kind);
         if (kind == 12) c.past = ANY_BIT;
         if (kind == 13) c.sum = 105;
         if (kind == 14) c.sum = 107;
         if (kind == 15) c.equal = false;
+        if (kind >= 16) (c.past, c.sum) = (pastBit(kind - 16), 106 + pastValue(kind - 16));
+    }
+
+    /// The name of case `i` of `closeCase` in `leafZeroCases`.
+    function closeName(uint256 i) internal pure returns (string memory) {
+        string memory layer = i < CLOSE / 2 ? "bottom_" : "top_";
+        uint256 kind = i % (CLOSE / 2);
+        if (kind < 12) return string.concat("past_all_106_", layer, pastName(kind));
+        if (kind == 12) return string.concat("past_all_106_", layer, "any");
+        if (kind == 13) return string.concat("sum_", layer, "105");
+        if (kind == 14) return string.concat("sum_", layer, "107");
+        if (kind == 15) return string.concat("sum_", layer, "not_106");
+        return string.concat("past_first_106_", layer, pastName(kind - 16));
     }
 
     /// One of the twelve bits past the 58th digit: of the last byte of the digest, then of the
-    /// high half of the one before.
+    /// high half of the one before. The first eight are the two bits of digits 60 to 63, and the
+    /// last four the two of digits 58 and 59.
     function pastBit(uint256 bit) internal pure returns (uint256) {
         return bit < 8 ? 1 << bit : 1 << (bit + 4);
     }
 
+    /// What the digit of `pastBit(bit)` is when only that bit is set: 1 or 2.
+    function pastValue(uint256 bit) internal pure returns (uint256) {
+        return 1 + bit % 2;
+    }
+
+    /// `digit_<n>_is_<v>`, for the digit that has `pastBit(bit)` and what that bit makes it.
+    function pastName(uint256 bit) internal pure returns (string memory) {
+        uint256 digit = bit < 8 ? 60 + bit / 2 : 58 + (bit - 8) / 2;
+        return string.concat("digit_", vm.toString(digit), "_is_", vm.toString(pastValue(bit)));
+    }
+
     /// Builds the signature of case `c` from `salt` and checks that both verifiers reject it.
     /// `counters` has its two randomizers, or zeros to search for them. Returns the ones used,
-    /// or zeros when a search gave up.
+    /// or zeros when a search gave up, and the case: the public key, the message and the
+    /// signature.
     function checkClose(Close memory c, uint256 salt, uint32[2] memory counters)
         internal
         view
-        returns (uint32[2] memory used)
+        returns (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig)
     {
-        bytes memory sig = new bytes(SIGNATURE_LENGTH);
+        sig = new bytes(SIGNATURE_LENGTH);
         fill(sig, 0, SIGNATURE_LENGTH, bytes32(salt));
         writeIndex(sig, c.leaf);
-        bytes32 key = keccak256(abi.encode(salt, "key"));
-        bytes32 message = keccak256(abi.encode(salt, "message"));
+        key = keccak256(abi.encode(salt, "key"));
+        message = keccak256(abi.encode(salt, "message"));
+        bytes32[2] memory high = highBytes(salt);
 
-        Search memory s = digestOf(key, 0, c.leaf, message, 32);
+        Search memory s = digestOf(key, 0, c.leaf, message, 32, high[0]);
         if (c.bottom) (s.past, s.sum, s.equal) = (c.past, c.sum, c.equal);
         (used[0],) = find(s, counters[0]);
-        if (used[0] == 0) return [uint32(0), 0];
-        write16(sig, 4, bytes16(uint128(used[0])));
+        if (used[0] == 0) return ([uint32(0), 0], key, message, sig);
+        write16(sig, 4, randomizer(high[0], used[0]));
         (, bytes16 bottom,,) = referenceHarness.roots(key, message, sig);
-        s = digestOf(key, 1, c.leaf >> 16, bottom, 16);
+        s = digestOf(key, 1, c.leaf >> 16, bottom, 16, high[1]);
         if (!c.bottom) (s.past, s.sum, s.equal) = (c.past, c.sum, c.equal);
         (used[1],) = find(s, counters[1]);
-        if (used[1] == 0) return [uint32(0), 0];
-        write16(sig, TOP_LAYER, bytes16(uint128(used[1])));
+        if (used[1] == 0) return ([uint32(0), 0], key, message, sig);
+        write16(sig, TOP_LAYER, randomizer(high[1], used[1]));
 
         (bool bottomValid,, bool topValid, bytes16 root) = referenceHarness.roots(key, message, sig);
         assertEq(bottomValid, !c.bottom);
@@ -299,12 +383,120 @@ contract LeanXmssReferenceTest is Test {
         assertFalse(memoryHarness.verify(keys[0], messages[0], sig, 0x100));
     }
 
+    // --- The cases at leaf zero --------------------------------------------------------------
+
+    /// The cases of `leafZeroCases` are the files of `test/vectors/leaf0/verify`, one directory
+    /// per case, which sys-asm copies for the tests of its verifier. A file that isn't the one
+    /// built here fails, and so does a directory that isn't a case. To write the files again,
+    /// after a change to the cases:
+    ///   LEANXMSS_WRITE_VECTORS=true forge test --match-test test_LeafZeroCasesAreCommitted
+    function test_LeafZeroCasesAreCommitted() public {
+        Case[] memory cases = leafZeroCases();
+        string memory root = LeanXmssVectors.LEAF_ZERO;
+        bool write = vm.envOr("LEANXMSS_WRITE_VECTORS", false);
+        if (write) {
+            vm.createDir(root, true);
+            Vm.DirEntry[] memory old = vm.readDir(root);
+            for (uint256 i; i < old.length; i++) {
+                if (old[i].isDir) vm.removeDir(old[i].path, true);
+            }
+        }
+        for (uint256 i; i < cases.length; i++) {
+            string memory dir = string.concat(root, "/verify_leaf0_", cases[i].name);
+            string memory file = string.concat(dir, "/data.yaml");
+            if (write) {
+                vm.createDir(dir, true);
+                vm.writeFile(file, yaml(cases[i]));
+            }
+            assertTrue(vm.exists(file), string.concat(file, " is missing"));
+            assertTrue(
+                LeanXmssVectors.eq(vm.readFile(file), yaml(cases[i])),
+                string.concat(file, " isn't the case built here")
+            );
+        }
+        Vm.DirEntry[] memory entries = vm.readDir(root);
+        uint256 dirs;
+        for (uint256 i; i < entries.length; i++) {
+            if (entries[i].isDir) dirs++;
+        }
+        assertEq(dirs, cases.length, "a directory isn't a case");
+    }
+
+    /// The `verify` cases at leaf zero, after checking that both verifiers give the output of
+    /// each one. First the signatures of `test_VerifiesAtLeafZero`, which verify. Then the two
+    /// cases of `otherTop`. Then the cases of `closeCase`, which only the codeword check rejects.
+    function leafZeroCases() internal view returns (Case[] memory cases) {
+        cases = new Case[](LEAF_ZERO_VALID + 2 + CLOSE);
+        uint256 n;
+        uint32[2][LEAF_ZERO_VALID] memory valid = leafZeroCounters();
+        for (uint256 i; i < LEAF_ZERO_VALID; i++) {
+            (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig,) =
+                leafZeroValid(i, valid[i]);
+            assertTrue(valid[i][1] != 0 && used[1] == valid[i][1]);
+            cases[n++] = Case(string.concat("valid_", vm.toString(i)), key, message, sig, true);
+        }
+        (cases[n], cases[n + 1]) = otherTop(cases[0]);
+        n += 2;
+        uint32[2][CLOSE] memory close = closeCounters();
+        for (uint256 i; i < CLOSE; i++) {
+            (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig) =
+                checkClose(closeCase(i), i, close[i]);
+            assertTrue(close[i][1] != 0 && used[1] == close[i][1]);
+            cases[n++] = Case(closeName(i), key, message, sig, false);
+        }
+        for (uint256 i; i < cases.length; i++) {
+            Case memory c = cases[i];
+            assertEq(bytes4(c.signature), bytes4(0), c.name);
+            assertEq(referenceHarness.verify(c.key, c.message, c.signature), c.output, c.name);
+            assertEq(harness.verify(c.key, c.message, c.signature), c.output, c.name);
+        }
+    }
+
+    /// Two cases from the valid case `first`, as in `testFuzz_ReachesTheReferenceRoot`. Its top
+    /// layer gets other chain values and siblings, which keep the layer's digest and reach
+    /// another root. The signature verifies under that root, and doesn't under the old one.
+    function otherTop(Case memory first)
+        internal
+        view
+        returns (Case memory newRoot, Case memory oldRoot)
+    {
+        bytes memory sig = bytes.concat(first.signature);
+        fill(sig, TOP_LAYER + 16, SIGNATURE_LENGTH, keccak256("other top layer"));
+        (bool valid, bytes16 top) = referenceHarness.root(first.key, first.message, sig);
+        assertTrue(valid);
+        bytes32 key = bytes32(top) | (first.key & LOW_HALF);
+        newRoot = Case("other_top_new_root", key, first.message, sig, true);
+        oldRoot = Case("other_top_old_root", first.key, first.message, sig, false);
+    }
+
+    /// The `data.yaml` of a case, in the flat form of EthLib's `verify` cases, which the loaders
+    /// here and in sys-asm split on its quotes.
+    function yaml(Case memory c) internal pure returns (string memory) {
+        return string.concat(
+            "input:\n  public_key: '",
+            vm.toString(c.key),
+            "'\n  message: '",
+            vm.toString(c.message),
+            "'\n  signature: '",
+            vm.toString(c.signature),
+            "'\noutput: ",
+            c.output ? "true" : "false",
+            "\n"
+        );
+    }
+
     // --- Building signatures -----------------------------------------------------------------
 
     /// A public key, a message and a signature at `leaf` that verifies, from `salt`. `counters`
-    /// has its two randomizers, or zeros to search for them. Returns the ones used, the second
-    /// one zero when a search gave up, and the digests of the bottom and of the top layer.
-    function signatureAt(uint32 leaf, uint256 salt, uint32[2] memory counters)
+    /// has its two randomizers, or zeros to search for them, and `high` the twelve bytes before
+    /// each. Returns the counters used, the second one zero when a search gave up, and the
+    /// digests of the bottom and of the top layer.
+    function signatureAt(
+        uint32 leaf,
+        uint256 salt,
+        uint32[2] memory counters,
+        bytes32[2] memory high
+    )
         internal
         view
         returns (
@@ -321,18 +513,52 @@ contract LeanXmssReferenceTest is Test {
         key = keccak256(abi.encode(salt, "key"));
         message = keccak256(abi.encode(salt, "message"));
 
-        (used[0], digests[0]) = find(digestOf(key, 0, leaf, message, 32), counters[0]);
+        (used[0], digests[0]) = find(digestOf(key, 0, leaf, message, 32, high[0]), counters[0]);
         if (used[0] == 0) return (used, key, message, sig, digests);
-        write16(sig, 4, bytes16(uint128(used[0])));
+        write16(sig, 4, randomizer(high[0], used[0]));
         (bool valid, bytes16 bottom) = referenceHarness.bottomRoot(key, message, sig);
         assertTrue(valid);
-        (used[1], digests[1]) = find(digestOf(key, 1, leaf >> 16, bottom, 16), counters[1]);
+        (used[1], digests[1]) = find(digestOf(key, 1, leaf >> 16, bottom, 16, high[1]), counters[1]);
         if (used[1] == 0) return (used, key, message, sig, digests);
-        write16(sig, TOP_LAYER, bytes16(uint128(used[1])));
+        write16(sig, TOP_LAYER, randomizer(high[1], used[1]));
         bytes16 top;
         (valid, top) = referenceHarness.root(key, message, sig);
         assertTrue(valid);
         key = bytes32(top) | (key & LOW_HALF);
+    }
+
+    /// Signature `i` of `test_VerifiesAtLeafZero`, as `signatureAt` returns it. Its randomizers
+    /// have the bytes of `highBytes` before their counters.
+    function leafZeroValid(uint256 i, uint32[2] memory counters)
+        internal
+        view
+        returns (
+            uint32[2] memory used,
+            bytes32 key,
+            bytes32 message,
+            bytes memory sig,
+            uint256[2] memory digests
+        )
+    {
+        uint256 salt = uint256(keccak256("valid at leaf zero")) + i;
+        (used, key, message, sig, digests) = signatureAt(0, salt, counters, highBytes(salt));
+        if (used[1] == 0) return (used, key, message, sig, digests);
+        assertTrue(sig[4] != 0 && sig[TOP_LAYER] != 0);
+    }
+
+    /// The twelve bytes before the counter in each randomizer of a signature built from `salt`,
+    /// the bottom layer's first. The first byte of each isn't zero.
+    function highBytes(uint256 salt) internal pure returns (bytes32[2] memory high) {
+        for (uint256 layer; layer < 2; layer++) {
+            bytes12 random = bytes12(keccak256(abi.encode(salt, "randomizer", layer)));
+            high[layer] = bytes32(random | bytes12(bytes1(0x01)));
+        }
+    }
+
+    /// The randomizer that `search` hashes for `counter`: the twelve bytes of `high` and then the
+    /// counter.
+    function randomizer(bytes32 high, uint32 counter) internal pure returns (bytes16) {
+        return bytes16(high) | bytes16(uint128(counter));
     }
 
     /// The leaf index, little-endian.
@@ -358,17 +584,21 @@ contract LeanXmssReferenceTest is Test {
         }
     }
 
-    /// The search for a codeword at key `index` of layer `layer`: the digest's address word has
-    /// the type 12, the layer's flag and the index, little-endian.
-    function digestOf(bytes32 key, uint256 layer, uint32 index, bytes32 signed, uint256 len)
-        internal
-        pure
-        returns (Search memory s)
-    {
+    /// The search for a codeword at key `index` of layer `layer`, with `high` before the counter
+    /// of a randomizer: the digest's address word has the type 12, the layer's flag and the
+    /// index, little-endian.
+    function digestOf(
+        bytes32 key,
+        uint256 layer,
+        uint32 index,
+        bytes32 signed,
+        uint256 len,
+        bytes32 high
+    ) internal pure returns (Search memory s) {
         uint256 lo = index;
         lo = ((lo & 0xff) << 24) | ((lo & 0xff00) << 8) | ((lo >> 8) & 0xff00) | (lo >> 24);
         s.first = bytes32((uint256(key) << 128) | (lo << 96) | (layer << 79) | (12 << 64));
-        (s.signed, s.len, s.sum, s.equal) = (signed, len, 106, true);
+        (s.signed, s.len, s.sum, s.equal, s.high) = (signed, len, 106, true, high);
     }
 
     /// Marks in `taken` the digit that each chain has in the digest of each layer. A digest is
@@ -402,6 +632,32 @@ contract LeanXmssReferenceTest is Test {
         }
     }
 
+    /// Fails unless `taken` has every arm of a verifier whose chains run in a loop over the bytes
+    /// of the digest: each of the four positions of a chain in its byte, which is the chain's
+    /// index modulo 4, at each of the four digits, in each layer.
+    function assertEveryLoopArm(bool[4][58][2] memory taken) internal pure {
+        for (uint256 layer; layer < 2; layer++) {
+            for (uint256 position; position < 4; position++) {
+                for (uint256 digit; digit < 4; digit++) {
+                    bool found;
+                    for (uint256 chain = position; chain < 58; chain += 4) {
+                        found = found || taken[layer][chain][digit];
+                    }
+                    if (found) continue;
+                    revert(
+                        string.concat(
+                            "no signature has digit ",
+                            vm.toString(digit),
+                            " at position ",
+                            vm.toString(position),
+                            layer == 0 ? " of the bottom layer" : " of the top layer"
+                        )
+                    );
+                }
+            }
+        }
+    }
+
     /// The counter of a randomizer that gives the digest `s` asks for, and that digest. The
     /// counter is `known` when that isn't zero, after checking that it does. Otherwise it's the
     /// first one found, or zero.
@@ -418,7 +674,7 @@ contract LeanXmssReferenceTest is Test {
 
     /// The first counter from `s.from` up to `s.to` that gives the digest `s` asks for, or zero,
     /// and that digest as the big-endian number its 16 bytes read as. The randomizer is the
-    /// counter as a 16-byte number.
+    /// counter as a 16-byte number, with the twelve bytes of `s.high` over its high ones.
     function search(Search memory s) internal pure returns (uint32 found, uint256 digest) {
         assembly ("memory-safe") {
             let mem := mload(0x40)
@@ -427,6 +683,7 @@ contract LeanXmssReferenceTest is Test {
             let len := mload(add(s, 0x40))
             let slot := add(mem, add(0x20, len))
             let size := add(0x30, len)
+            let high := mload(add(s, 0x100))
             // The digits past the 58th are the last twelve bits of the digest as a little-endian
             // integer: the high half of its 15th byte and its 16th.
             let mask := 0xf0ff
@@ -438,7 +695,7 @@ contract LeanXmssReferenceTest is Test {
             }
             let to := mload(add(s, 0xe0))
             for { let i := mload(add(s, 0xc0)) } lt(i, to) { i := add(i, 1) } {
-                mstore(slot, shl(128, i))
+                mstore(slot, or(high, shl(128, i)))
                 let d := shr(128, keccak256(mem, size))
                 if xor(and(d, mask), past) { continue }
                 if any { if iszero(and(d, 0xf0ff)) { continue } }
@@ -479,26 +736,36 @@ contract LeanXmssReferenceTest is Test {
         ];
     }
 
-    /// Prints `validCounters` and `closeCounters`, after a change to how the signatures are
-    /// built, and fails if the signatures it printed leave an arm out. It takes two minutes and
-    /// about 26B gas, which is more than a test has:
+    /// Prints `validCounters`, `leafZeroCounters` and `closeCounters`, after a change to how the
+    /// signatures are built, and fails if the signatures it printed leave an arm out. It takes
+    /// two and a half minutes and about 37B gas, which is more than a test has:
     ///   LEANXMSS_COUNTERS=true FOUNDRY_GAS_LIMIT=100000000000 \
     ///     forge test --match-test test_PrintCounters -vv
+    /// After pasting the counters, write the cases of `leafZeroCases` again.
     function test_PrintCounters() public {
         vm.skip(!vm.envOr("LEANXMSS_COUNTERS", false));
         tries = type(uint32).max;
         uint32[16] memory indices = leaves();
+        bytes32[2] memory zeros;
         bool[4][58][2] memory taken;
         for (uint256 i; i < VALID; i++) {
             (uint32[2] memory used,,,, uint256[2] memory digests) =
-                signatureAt(indices[i % indices.length], i, [uint32(0), 0]);
+                signatureAt(indices[i % indices.length], i, [uint32(0), 0], zeros);
             emit log_string(row("valid", used));
             take(taken, digests);
         }
-        for (uint256 i; i < 32; i++) {
-            emit log_string(row("close", checkClose(closeCase(i), i, [uint32(0), 0])));
-        }
         assertEveryArm(taken);
+        bool[4][58][2] memory takenAtZero;
+        for (uint256 i; i < LEAF_ZERO_VALID; i++) {
+            (uint32[2] memory used,,,, uint256[2] memory digests) = leafZeroValid(i, [uint32(0), 0]);
+            emit log_string(row("leaf zero", used));
+            take(takenAtZero, digests);
+        }
+        assertEveryLoopArm(takenAtZero);
+        for (uint256 i; i < CLOSE; i++) {
+            (uint32[2] memory used,,,) = checkClose(closeCase(i), i, [uint32(0), 0]);
+            emit log_string(row("close", used));
+        }
     }
 
     function row(string memory table, uint32[2] memory used) internal pure returns (string memory) {
@@ -563,41 +830,75 @@ contract LeanXmssReferenceTest is Test {
         ];
     }
 
-    /// The same for each case of `test_RejectsADigestThatIsNotACodeword`.
-    function closeCounters() internal pure returns (uint32[2][32] memory) {
+    /// The same for each signature of `test_VerifiesAtLeafZero`.
+    function leafZeroCounters() internal pure returns (uint32[2][LEAF_ZERO_VALID] memory) {
         return [
-            [uint32(318398), 39862],
-            [uint32(45923), 580490],
-            [uint32(649142), 589598],
-            [uint32(1099889), 2868395],
-            [uint32(927472), 52672],
-            [uint32(45687), 873106],
-            [uint32(406716), 643643],
-            [uint32(1699395), 307907],
-            [uint32(772117), 384351],
-            [uint32(146820), 504645],
-            [uint32(2920698), 144838],
-            [uint32(404962), 1262866],
-            [uint32(2), 27272],
-            [uint32(112785), 759947],
-            [uint32(3564402), 143733],
-            [uint32(7605), 360771],
-            [uint32(664093), 928983],
-            [uint32(112106), 622618],
-            [uint32(571395), 2560129],
-            [uint32(977420), 40737],
-            [uint32(57598), 553465],
-            [uint32(499987), 230183],
-            [uint32(613127), 1956246],
-            [uint32(429391), 1009179],
-            [uint32(241727), 509998],
-            [uint32(534441), 629527],
-            [uint32(1626827), 1306032],
-            [uint32(1084919), 1697129],
-            [uint32(2447312), 105],
-            [uint32(1140520), 720031],
-            [uint32(2489208), 1172890],
-            [uint32(3027151), 2069]
+            [uint32(209965), 300680],
+            [uint32(1252103), 662079],
+            [uint32(689844), 484548],
+            [uint32(2618772), 40197]
+        ];
+    }
+
+    /// The same for each case of `test_RejectsADigestThatIsNotACodeword`.
+    function closeCounters() internal pure returns (uint32[2][CLOSE] memory) {
+        return [
+            [uint32(1066788), 1368606],
+            [uint32(727453), 463494],
+            [uint32(383222), 2062000],
+            [uint32(401900), 1236317],
+            [uint32(415886), 1284757],
+            [uint32(183659), 368592],
+            [uint32(500269), 1819450],
+            [uint32(814492), 1842987],
+            [uint32(177978), 1073262],
+            [uint32(140614), 704790],
+            [uint32(225441), 1836822],
+            [uint32(59921), 526831],
+            [uint32(152), 690545],
+            [uint32(1091611), 15128],
+            [uint32(20097), 277544],
+            [uint32(7588), 183414],
+            [uint32(4984414), 1826891],
+            [uint32(4843072), 143000],
+            [uint32(426795), 279890],
+            [uint32(226171), 1422684],
+            [uint32(405295), 493273],
+            [uint32(2419661), 874505],
+            [uint32(783853), 694852],
+            [uint32(1603126), 1741489],
+            [uint32(521227), 318544],
+            [uint32(870893), 1171882],
+            [uint32(1507848), 1455729],
+            [uint32(195822), 2766511],
+            [uint32(805046), 940315],
+            [uint32(1813955), 957657],
+            [uint32(176019), 289588],
+            [uint32(182949), 164146],
+            [uint32(563128), 73990],
+            [uint32(428980), 802963],
+            [uint32(808124), 82905],
+            [uint32(419859), 388181],
+            [uint32(695240), 233740],
+            [uint32(75498), 40264],
+            [uint32(3989810), 87308],
+            [uint32(3466048), 23866],
+            [uint32(968642), 10],
+            [uint32(465069), 1450888],
+            [uint32(476972), 387576],
+            [uint32(816326), 1613],
+            [uint32(3457089), 1013142],
+            [uint32(532216), 2679043],
+            [uint32(37272), 3240978],
+            [uint32(555094), 2191037],
+            [uint32(2502897), 2717913],
+            [uint32(938158), 503701],
+            [uint32(681515), 3621324],
+            [uint32(583939), 47902],
+            [uint32(614526), 733188],
+            [uint32(635765), 808059],
+            [uint32(442349), 342127],
+            [uint32(2172917), 77822]
         ];
     }
 }

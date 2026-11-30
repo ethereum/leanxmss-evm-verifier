@@ -68,10 +68,22 @@ chain values and siblings, under the root the reference reaches:
   time. The fixed ones go over those indices more than once, and together they take every chain
   at each of its four digits, in both layers, so every branch of the unrolled chains runs on a
   signature that verifies.
+- Signatures at leaf 0 that verify, with random bytes in the whole of their randomizers.
 - Signatures that only the codeword check rejects, where one digest is off by a single bit past
   its 58th digit, or by one in its sum.
 - Changed bits in EthLib's valid cases, and memory that the caller allocated, which `verify` has
   to leave as it was.
+
+The fixed cases at leaf 0 are also files, in `test/vectors/leaf0/verify`: one `data.yaml` per
+case in the format of EthLib's `verify` cases, with a `format.md` that says what each kind
+covers. They are for a verifier that only verifies at leaf 0. Only two of EthLib's cases are at
+leaf 0, so such a verifier rejects the rest before most of its checks run. sys-asm copies the
+cases for the tests of the verifier that its registration contracts include. A test fails when
+a file isn't the one it builds, and writes them again with:
+
+```sh
+LEANXMSS_WRITE_VECTORS=true forge test --match-test test_LeafZeroCasesAreCommitted
+```
 
 A digest is a codeword about once in a million tries, so a random signature takes about 300M gas
 to build. `forge test` builds two per fuzz test, and the `deep` profile 250, which takes several
