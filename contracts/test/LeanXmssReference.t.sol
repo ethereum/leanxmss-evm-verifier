@@ -6,9 +6,11 @@ import {Vm} from "forge-std/Vm.sol";
 import {LeanXmssHarness, LeanXmssMemoryHarness, LeanXmssReferenceHarness} from "./LeanXmss.t.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
-/// Checks the unrolled verifier against the one written with loops, on signatures EthLib's cases
-/// don't have: other leaf indices and other digits, digests that are almost codewords, and with
-/// memory allocated by the caller.
+/// Checks a verifier against the one written with loops, on signatures EthLib's cases don't have:
+/// other leaf indices and other digits, and digests that are almost codewords. The verifier under
+/// test is the one behind `verifies`. `LeanXmssReferenceTest`, at the end of this file, runs these
+/// tests on the unrolled verifier, and `LeanXmssWrapperTest` on the one of sys-asm, which only
+/// verifies at leaf zero.
 ///
 /// The tests build their signatures without a secret key, since verifying only recomputes a root:
 /// the chain values and the siblings are random, and the public key has the root the reference
@@ -21,7 +23,7 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 /// The fixed cases at leaf zero are also `verify` cases in EthLib's format, in
 /// `test/vectors/leaf0`. The registration contracts of ethereum/sys-asm include a verifier that
 /// only verifies at leaf zero, and its tests replay them. See `leafZeroCases`.
-contract LeanXmssReferenceTest is Test {
+abstract contract AgainstReference is Test {
     uint256 internal constant SIGNATURE_LENGTH = 2404;
     uint256 internal constant TOP_LAYER = 1204;
     bytes32 internal constant LOW_HALF = bytes32(uint256(type(uint128).max));
@@ -93,28 +95,60 @@ contract LeanXmssReferenceTest is Test {
         bool equal;
     }
 
-    LeanXmssHarness internal harness;
     LeanXmssReferenceHarness internal referenceHarness;
-    LeanXmssMemoryHarness internal memoryHarness;
 
-    /// EthLib's valid cases.
+    /// Cases that verify, at the leaves where the verifier under test verifies: EthLib's, the
+    /// four at leaf zero of `leanxmss_pop.json`, which leanVM signed, and the signatures of
+    /// `test_VerifiesAtLeafZero`.
     bytes32[] internal keys;
     bytes32[] internal messages;
     bytes[] internal signatures;
 
-    function setUp() public {
-        harness = new LeanXmssHarness();
+    function setUp() public virtual {
         referenceHarness = new LeanXmssReferenceHarness();
-        memoryHarness = new LeanXmssMemoryHarness();
         LeanXmssVectors.VerifyCase[] memory cases = LeanXmssVectors.loadVerify();
         for (uint256 i; i < cases.length; i++) {
             if (!cases[i].expected) continue;
-            keys.push(bytes32(cases[i].publicKey));
-            messages.push(bytes32(cases[i].message));
-            signatures.push(cases[i].signature);
+            add(bytes32(cases[i].publicKey), bytes32(cases[i].message), cases[i].signature);
         }
-        assertEq(keys.length, 4);
+        string memory pop = vm.readFile("test/vectors/leanxmss_pop.json");
+        string[4] memory proofs = [".proofs[0]", ".proofs[1]", ".proofs[2]", ".noDomain"];
+        for (uint256 i; i < proofs.length; i++) {
+            add(
+                vm.parseJsonBytes32(pop, string.concat(proofs[i], ".xmssPubkey")),
+                vm.parseJsonBytes32(pop, string.concat(proofs[i], ".message")),
+                vm.parseJsonBytes(pop, string.concat(proofs[i], ".signature"))
+            );
+        }
+        uint32[2][LEAF_ZERO_VALID] memory counters = leafZeroCounters();
+        for (uint256 i; i < LEAF_ZERO_VALID; i++) {
+            (, bytes32 key, bytes32 message, bytes memory sig,) = leafZeroValid(i, counters[i]);
+            add(key, message, sig);
+        }
     }
+
+    /// Adds a case that verifies to `keys`, `messages` and `signatures`, if the verifier under
+    /// test verifies at its leaf.
+    function add(bytes32 key, bytes32 message, bytes memory sig) internal {
+        assertTrue(referenceHarness.verify(key, message, sig));
+        if (!verifiesAt(leafOf(sig))) return;
+        keys.push(key);
+        messages.push(message);
+        signatures.push(sig);
+    }
+
+    // --- The verifier under test -------------------------------------------------------------
+
+    /// Whether the verifier under test accepts the signature.
+    function verifies(bytes32 key, bytes32 message, bytes memory sig)
+        internal
+        view
+        virtual
+        returns (bool);
+
+    /// Whether the verifier under test verifies at `leaf`. At any other leaf it has to reject
+    /// every signature, also the ones the reference accepts.
+    function verifiesAt(uint32 leaf) internal pure virtual returns (bool);
 
     // --- Signatures that verify --------------------------------------------------------------
 
@@ -200,18 +234,23 @@ contract LeanXmssReferenceTest is Test {
         assertLastChains(taken);
     }
 
-    /// forge-config: default.fuzz.runs = 2
-    /// forge-config: deep.fuzz.runs = 250
     /// The same at a random leaf index and with random contents, so with other digits in every
     /// run. A quarter of the runs are at leaf zero, where a proof of possession is, and a
-    /// quarter in the first tree, where only the top path is at index zero.
+    /// quarter in the first tree, where only the top path is at index zero. A verifier that
+    /// doesn't verify at the leaf of a run gets leaf zero.
+    ///
+    /// A run builds a signature, so the contracts that run this test and the next slow one set
+    /// how many runs they take, in `forge-config` lines. Forge doesn't read those lines from an
+    /// inherited test, so each contract overrides the two tests to have them.
     function testFuzz_VerifiesWhatTheReferenceDoes(uint32 leaf, uint8 shape, uint256 salt)
         public
         view
+        virtual
     {
         if (shape % 4 == 0) leaf = 0;
         if (shape % 4 == 1) leaf &= 0xffff;
         if (shape % 4 == 2) leaf &= 0xffff0000;
+        if (!verifiesAt(leaf)) leaf = 0;
         (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig,) =
             signatureAt(leaf, salt, [uint32(0), 0], Wanted(highBytes(salt), 0));
         vm.assume(used[1] != 0);
@@ -219,7 +258,7 @@ contract LeanXmssReferenceTest is Test {
     }
 
     /// The top layer of a valid case gets other chain values and siblings. Its digest doesn't
-    /// depend on them, so they reach another root, and the unrolled verifier accepts the case
+    /// depend on them, so they reach another root, and the verifier under test accepts the case
     /// under the root the reference reaches.
     function testFuzz_ReachesTheReferenceRoot(uint256 which, bytes32 seed) public view {
         which = bound(which, 0, keys.length - 1);
@@ -228,23 +267,26 @@ contract LeanXmssReferenceTest is Test {
         (bool valid, bytes16 top) = referenceHarness.root(keys[which], messages[which], sig);
         assertTrue(valid);
         bytes32 key = bytes32(top) | (keys[which] & LOW_HALF);
-        assertTrue(harness.verify(key, messages[which], sig));
-        assertFalse(harness.verify(keys[which], messages[which], sig));
+        assertTrue(verifies(key, messages[which], sig));
+        assertFalse(verifies(keys[which], messages[which], sig));
     }
 
     /// Checks that both verifiers accept a signature that verifies, and agree on copies of it.
+    /// At a leaf where the verifier under test doesn't verify, it has to reject the signature
+    /// and every copy.
     function check(bytes32 key, bytes32 message, bytes memory sig, uint256 salt) internal view {
+        bool accepted = verifiesAt(leafOf(sig));
         assertTrue(referenceHarness.verify(key, message, sig));
-        assertTrue(harness.verify(key, message, sig));
+        assertEq(verifies(key, message, sig), accepted);
 
         // Other chain values and siblings in the top layer, which keep its digest.
         for (uint256 round; round < 4; round++) {
             fill(sig, TOP_LAYER + 16, SIGNATURE_LENGTH, keccak256(abi.encode(salt, "top", round)));
             (bool valid, bytes16 top) = referenceHarness.root(key, message, sig);
             assertTrue(valid);
-            assertFalse(harness.verify(key, message, sig));
+            assertFalse(verifies(key, message, sig));
             key = bytes32(top) | (key & LOW_HALF);
-            assertTrue(harness.verify(key, message, sig));
+            assertEq(verifies(key, message, sig), accepted);
         }
 
         // A changed bit in the first value of each field of each layer, and four anywhere.
@@ -255,13 +297,13 @@ contract LeanXmssReferenceTest is Test {
             bytes1 bit = bytes1(uint8(1 << (random >> 248) % 8));
             sig[offsets[k]] ^= bit;
             assertFalse(referenceHarness.verify(key, message, sig));
-            assertFalse(harness.verify(key, message, sig));
+            assertFalse(verifies(key, message, sig));
             sig[offsets[k]] ^= bit;
         }
-        assertFalse(harness.verify(key ^ bytes32(uint256(1) << 128), message, sig));
-        assertFalse(harness.verify(key ^ bytes32(uint256(1)), message, sig));
-        assertFalse(harness.verify(key, message ^ bytes32(uint256(1)), sig));
-        assertTrue(harness.verify(key, message, sig));
+        assertFalse(verifies(key ^ bytes32(uint256(1) << 128), message, sig));
+        assertFalse(verifies(key ^ bytes32(uint256(1)), message, sig));
+        assertFalse(verifies(key, message ^ bytes32(uint256(1)), sig));
+        assertEq(verifies(key, message, sig), accepted);
     }
 
     // --- Digests that are almost codewords ---------------------------------------------------
@@ -278,15 +320,19 @@ contract LeanXmssReferenceTest is Test {
         }
     }
 
-    /// forge-config: default.fuzz.runs = 2
-    /// forge-config: deep.fuzz.runs = 250
-    /// The same with random contents and at a random leaf index, or at leaf zero. The digest is
+    /// The same with random contents and at a random leaf index, or at leaf zero, which is also
+    /// where a verifier that doesn't verify at the random one gets it. The digest is
     /// close to a codeword in one of six ways. Its digits past the 58th are zero and its sum is
     /// 105, 107, or anything but 106. Or its 64 digits sum to 106 with some bit past the 58th set,
     /// or with exactly one of the twelve. Or exactly one of the twelve is set and its first 58
     /// digits sum to 106.
-    function testFuzz_RejectsADigestThatIsNotACodeword(uint8 kind, uint256 salt) public view {
+    function testFuzz_RejectsADigestThatIsNotACodeword(uint8 kind, uint256 salt)
+        public
+        view
+        virtual
+    {
         Close memory c = Close(kind & 4 == 0 ? 0 : uint32(salt), kind & 8 == 0, 0, 106, true);
+        if (!verifiesAt(c.leaf)) c.leaf = 0;
         uint256 bit = (salt >> 32) % 12;
         if (kind % 6 == 0) c.sum = 105;
         if (kind % 6 == 1) c.sum = 107;
@@ -383,10 +429,10 @@ contract LeanXmssReferenceTest is Test {
         assertEq(topValid, c.bottom);
         key = bytes32(root) | (key & LOW_HALF);
         assertFalse(referenceHarness.verify(key, message, sig));
-        assertFalse(harness.verify(key, message, sig));
+        assertFalse(verifies(key, message, sig));
     }
 
-    // --- Changed bits and memory -------------------------------------------------------------
+    // --- Changed bits ------------------------------------------------------------------------
 
     /// One changed bit anywhere in a valid case makes both verifiers reject it.
     function testFuzz_RejectsWhatTheReferenceDoes(uint256 which, uint256 position, uint8 bit)
@@ -403,65 +449,10 @@ contract LeanXmssReferenceTest is Test {
         else if (position < 64) message ^= bytes32(flip) >> (8 * (position - 32));
         else sig[position - 64] ^= flip;
         assertFalse(referenceHarness.verify(key, message, sig));
-        assertFalse(harness.verify(key, message, sig));
-    }
-
-    /// `verify` works at fixed memory addresses. With memory allocated up to before, at and past
-    /// the end of what it uses, it gives the same result and leaves that memory as it was, which
-    /// the harness checks.
-    function test_LeavesAllocatedMemoryAsItWas() public view {
-        uint16[7] memory sizes = [0, 1, 0x100, 0x530, 0x550, 0x551, 0x1000];
-        for (uint256 i; i < keys.length; i++) {
-            for (uint256 k; k < sizes.length; k++) {
-                assertTrue(memoryHarness.verify(keys[i], messages[i], signatures[i], sizes[k]));
-                bytes32 other = messages[i] ^ bytes32(uint256(1));
-                assertFalse(memoryHarness.verify(keys[i], other, signatures[i], sizes[k]));
-            }
-        }
-        // A signature that reaches the top layer and fails there.
-        bytes memory sig = signatures[0];
-        sig[TOP_LAYER + 16] ^= 0x01;
-        assertFalse(memoryHarness.verify(keys[0], messages[0], sig, 0x100));
+        assertFalse(verifies(key, message, sig));
     }
 
     // --- The cases at leaf zero --------------------------------------------------------------
-
-    /// The cases of `leafZeroCases` are the files of `test/vectors/leaf0/verify`, one directory
-    /// per case, which sys-asm copies for the tests of its verifier. A file that isn't the one
-    /// built here fails, and so does a directory that isn't a case. To write the files again,
-    /// after a change to the cases:
-    ///   LEANXMSS_WRITE_VECTORS=true forge test --match-test test_LeafZeroCasesAreCommitted
-    function test_LeafZeroCasesAreCommitted() public {
-        Case[] memory cases = leafZeroCases();
-        string memory root = LeanXmssVectors.LEAF_ZERO;
-        bool write = vm.envOr("LEANXMSS_WRITE_VECTORS", false);
-        if (write) {
-            vm.createDir(root, true);
-            Vm.DirEntry[] memory old = vm.readDir(root);
-            for (uint256 i; i < old.length; i++) {
-                if (old[i].isDir) vm.removeDir(old[i].path, true);
-            }
-        }
-        for (uint256 i; i < cases.length; i++) {
-            string memory dir = string.concat(root, "/verify_leaf0_", cases[i].name);
-            string memory file = string.concat(dir, "/data.yaml");
-            if (write) {
-                vm.createDir(dir, true);
-                vm.writeFile(file, yaml(cases[i]));
-            }
-            assertTrue(vm.exists(file), string.concat(file, " is missing"));
-            assertTrue(
-                LeanXmssVectors.eq(vm.readFile(file), yaml(cases[i])),
-                string.concat(file, " isn't the case built here")
-            );
-        }
-        Vm.DirEntry[] memory entries = vm.readDir(root);
-        uint256 dirs;
-        for (uint256 i; i < entries.length; i++) {
-            if (entries[i].isDir) dirs++;
-        }
-        assertEq(dirs, cases.length, "a directory isn't a case");
-    }
 
     /// The `verify` cases at leaf zero, after checking that both verifiers give the output of
     /// each one. First the signatures of `test_VerifiesAtLeafZero` and the ones of
@@ -498,7 +489,7 @@ contract LeanXmssReferenceTest is Test {
             Case memory c = cases[i];
             assertEq(bytes4(c.signature), bytes4(0), c.name);
             assertEq(referenceHarness.verify(c.key, c.message, c.signature), c.output, c.name);
-            assertEq(harness.verify(c.key, c.message, c.signature), c.output, c.name);
+            assertEq(verifies(c.key, c.message, c.signature), c.output, c.name);
         }
     }
 
@@ -638,6 +629,13 @@ contract LeanXmssReferenceTest is Test {
     /// counter.
     function randomizer(bytes32 high, uint32 counter) internal pure returns (bytes16) {
         return bytes16(high) | bytes16(uint128(counter));
+    }
+
+    /// The leaf index of a signature.
+    function leafOf(bytes memory sig) internal pure returns (uint32 leaf) {
+        for (uint256 b; b < 4; b++) {
+            leaf |= uint32(uint8(sig[b])) << uint32(8 * b);
+        }
     }
 
     /// The leaf index, little-endian.
@@ -827,45 +825,6 @@ contract LeanXmssReferenceTest is Test {
         ];
     }
 
-    /// Prints `validCounters`, `leafZeroCounters`, `lastChainsCounters` and `closeCounters`, after
-    /// a change to how the signatures are built, and fails if the signatures it printed leave an
-    /// arm out. It takes four minutes and about 55B gas, which is more than a test has:
-    ///   LEANXMSS_COUNTERS=true FOUNDRY_GAS_LIMIT=100000000000 \
-    ///     forge test --match-test test_PrintCounters -vv
-    /// After pasting the counters, write the cases of `leafZeroCases` again.
-    function test_PrintCounters() public {
-        vm.skip(!vm.envOr("LEANXMSS_COUNTERS", false));
-        tries = type(uint32).max;
-        uint32[16] memory indices = leaves();
-        Wanted memory plain;
-        bool[4][58][2] memory taken;
-        for (uint256 i; i < VALID; i++) {
-            (uint32[2] memory used,,,, uint256[2] memory digests) =
-                signatureAt(indices[i % indices.length], i, [uint32(0), 0], plain);
-            emit log_string(row("valid", used));
-            take(taken, digests);
-        }
-        assertEveryArm(taken);
-        bool[4][58][2] memory takenAtZero;
-        for (uint256 i; i < LEAF_ZERO_VALID; i++) {
-            (uint32[2] memory used,,,, uint256[2] memory digests) = leafZeroValid(i, [uint32(0), 0]);
-            emit log_string(row("leaf zero", used));
-            take(takenAtZero, digests);
-        }
-        assertEveryLoopArm(takenAtZero);
-        bool[4][58][2] memory takenLast;
-        for (uint256 i; i < LAST_CHAINS; i++) {
-            (uint32[2] memory used,,,, uint256[2] memory digests) = lastChains(i, [uint32(0), 0]);
-            emit log_string(row("last chains", used));
-            take(takenLast, digests);
-        }
-        assertLastChains(takenLast);
-        for (uint256 i; i < CLOSE; i++) {
-            (uint32[2] memory used,,,) = checkClose(closeCase(i), i, [uint32(0), 0]);
-            emit log_string(row("close", used));
-        }
-    }
-
     function row(string memory table, uint32[2] memory used) internal pure returns (string memory) {
         return
             string.concat(
@@ -1008,5 +967,147 @@ contract LeanXmssReferenceTest is Test {
             [uint32(442349), 342127],
             [uint32(2172917), 77822]
         ];
+    }
+}
+
+/// Runs the tests of `AgainstReference` on the unrolled verifier, which verifies at every leaf.
+/// It also checks the verifier with memory allocated by the caller, and has the two tests that
+/// write: the files of the cases at leaf zero, and the counters of the fixed cases.
+contract LeanXmssReferenceTest is AgainstReference {
+    LeanXmssHarness internal harness;
+    LeanXmssMemoryHarness internal memoryHarness;
+
+    function setUp() public override {
+        super.setUp();
+        harness = new LeanXmssHarness();
+        memoryHarness = new LeanXmssMemoryHarness();
+        assertEq(keys.length, 12);
+    }
+
+    function verifies(bytes32 key, bytes32 message, bytes memory sig)
+        internal
+        view
+        override
+        returns (bool)
+    {
+        return harness.verify(key, message, sig);
+    }
+
+    function verifiesAt(uint32) internal pure override returns (bool) {
+        return true;
+    }
+
+    /// forge-config: default.fuzz.runs = 2
+    /// forge-config: deep.fuzz.runs = 250
+    function testFuzz_VerifiesWhatTheReferenceDoes(uint32 leaf, uint8 shape, uint256 salt)
+        public
+        view
+        override
+    {
+        super.testFuzz_VerifiesWhatTheReferenceDoes(leaf, shape, salt);
+    }
+
+    /// forge-config: default.fuzz.runs = 2
+    /// forge-config: deep.fuzz.runs = 250
+    function testFuzz_RejectsADigestThatIsNotACodeword(uint8 kind, uint256 salt)
+        public
+        view
+        override
+    {
+        super.testFuzz_RejectsADigestThatIsNotACodeword(kind, salt);
+    }
+
+    /// `verify` works at fixed memory addresses. With memory allocated up to before, at and past
+    /// the end of what it uses, it gives the same result and leaves that memory as it was, which
+    /// the harness checks.
+    function test_LeavesAllocatedMemoryAsItWas() public view {
+        uint16[7] memory sizes = [0, 1, 0x100, 0x530, 0x550, 0x551, 0x1000];
+        for (uint256 i; i < keys.length; i++) {
+            for (uint256 k; k < sizes.length; k++) {
+                assertTrue(memoryHarness.verify(keys[i], messages[i], signatures[i], sizes[k]));
+                bytes32 other = messages[i] ^ bytes32(uint256(1));
+                assertFalse(memoryHarness.verify(keys[i], other, signatures[i], sizes[k]));
+            }
+        }
+        // A signature that reaches the top layer and fails there.
+        bytes memory sig = signatures[0];
+        sig[TOP_LAYER + 16] ^= 0x01;
+        assertFalse(memoryHarness.verify(keys[0], messages[0], sig, 0x100));
+    }
+
+    /// The cases of `leafZeroCases` are the files of `test/vectors/leaf0/verify`, one directory
+    /// per case, which sys-asm copies for the tests of its verifier. A file that isn't the one
+    /// built here fails, and so does a directory that isn't a case. To write the files again,
+    /// after a change to the cases:
+    ///   LEANXMSS_WRITE_VECTORS=true forge test --match-test test_LeafZeroCasesAreCommitted
+    function test_LeafZeroCasesAreCommitted() public {
+        Case[] memory cases = leafZeroCases();
+        string memory root = LeanXmssVectors.LEAF_ZERO;
+        bool write = vm.envOr("LEANXMSS_WRITE_VECTORS", false);
+        if (write) {
+            vm.createDir(root, true);
+            Vm.DirEntry[] memory old = vm.readDir(root);
+            for (uint256 i; i < old.length; i++) {
+                if (old[i].isDir) vm.removeDir(old[i].path, true);
+            }
+        }
+        for (uint256 i; i < cases.length; i++) {
+            string memory dir = string.concat(root, "/verify_leaf0_", cases[i].name);
+            string memory file = string.concat(dir, "/data.yaml");
+            if (write) {
+                vm.createDir(dir, true);
+                vm.writeFile(file, yaml(cases[i]));
+            }
+            assertTrue(vm.exists(file), string.concat(file, " is missing"));
+            assertTrue(
+                LeanXmssVectors.eq(vm.readFile(file), yaml(cases[i])),
+                string.concat(file, " isn't the case built here")
+            );
+        }
+        Vm.DirEntry[] memory entries = vm.readDir(root);
+        uint256 dirs;
+        for (uint256 i; i < entries.length; i++) {
+            if (entries[i].isDir) dirs++;
+        }
+        assertEq(dirs, cases.length, "a directory isn't a case");
+    }
+
+    /// Prints `validCounters`, `leafZeroCounters`, `lastChainsCounters` and `closeCounters`, after
+    /// a change to how the signatures are built, and fails if the signatures it printed leave an
+    /// arm out. It takes four minutes and about 55B gas, which is more than a test has:
+    ///   LEANXMSS_COUNTERS=true FOUNDRY_GAS_LIMIT=100000000000 \
+    ///     forge test --match-test test_PrintCounters -vv
+    /// After pasting the counters, write the cases of `leafZeroCases` again.
+    function test_PrintCounters() public {
+        vm.skip(!vm.envOr("LEANXMSS_COUNTERS", false));
+        tries = type(uint32).max;
+        uint32[16] memory indices = leaves();
+        Wanted memory plain;
+        bool[4][58][2] memory taken;
+        for (uint256 i; i < VALID; i++) {
+            (uint32[2] memory used,,,, uint256[2] memory digests) =
+                signatureAt(indices[i % indices.length], i, [uint32(0), 0], plain);
+            emit log_string(row("valid", used));
+            take(taken, digests);
+        }
+        assertEveryArm(taken);
+        bool[4][58][2] memory takenAtZero;
+        for (uint256 i; i < LEAF_ZERO_VALID; i++) {
+            (uint32[2] memory used,,,, uint256[2] memory digests) = leafZeroValid(i, [uint32(0), 0]);
+            emit log_string(row("leaf zero", used));
+            take(takenAtZero, digests);
+        }
+        assertEveryLoopArm(takenAtZero);
+        bool[4][58][2] memory takenLast;
+        for (uint256 i; i < LAST_CHAINS; i++) {
+            (uint32[2] memory used,,,, uint256[2] memory digests) = lastChains(i, [uint32(0), 0]);
+            emit log_string(row("last chains", used));
+            take(takenLast, digests);
+        }
+        assertLastChains(takenLast);
+        for (uint256 i; i < CLOSE; i++) {
+            (uint32[2] memory used,,,) = checkClose(closeCase(i), i, [uint32(0), 0]);
+            emit log_string(row("close", used));
+        }
     }
 }
