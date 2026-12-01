@@ -1,5 +1,5 @@
-# Compiler settings are pinned so released bytecode is reproducible.
-# Changing any of them changes the published bytecode.
+# Compiler settings are pinned, since the gas of the verifier depends on them. Changing any of
+# them changes the snapshot of test/VerifyGas.t.sol and the gas numbers of the README.
 [profile.default]
 src = "src"
 out = "out"
@@ -10,8 +10,8 @@ evm_version = "osaka"
 # 0.8.38 only compiles for Amsterdam in experimental mode.
 hardfork = "amsterdam"
 optimizer = true
-# The contracts run for as long as the chain does, so the optimizer is set for runtime gas over
-# code size. It keeps the verifier's constants as literals, which is 1.3k gas of a verification.
+# The optimizer is set for runtime gas over code size. It keeps the verifier's constants as
+# literals, which is 1.3k gas of a verification.
 optimizer_runs = 1_000_000
 # Strip the CBOR metadata trailer: bytecode then depends only on the code and
 # compiler settings, not on comments, file paths, or source formatting.

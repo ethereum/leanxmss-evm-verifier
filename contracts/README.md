@@ -1,28 +1,27 @@
 # Contracts
 
-Foundry project for the contract that checks the proofs of possession of PQ registrations. Run
-all commands from this directory.
+Foundry project for the Solidity leanXMSS verifier and for the tests of the verifier of sys-asm.
+Run all commands from this directory.
 
-| Contract | Description |
-| --- | --- |
-| `PQProofOfPossession` | Checks the leanXMSS proof of possession of a PQ registration request. |
-| `LeanXmss` | The leanXMSS verifier, a library that `PQProofOfPossession` inlines. It is [generated](#the-verifier). |
+`src/` has one file, `LeanXmss.sol`. It is the leanXMSS verifier, a library with internal
+functions only, so a contract that uses it inlines it. It is [generated](#the-verifier).
 
 [EIP-8483](https://github.com/ethereum/EIPs/pull/12609)'s two request contracts are in
-[ethereum/sys-asm](https://github.com/ethereum/sys-asm), written in geas: `src/pq_registrations`
-for validators and `src/pq_builder_registrations` for builders. They are the EIP's contracts with
-one addition: a request carries a leanXMSS proof of possession of the XMSS key it registers, so
-an invalid one reverts and never reaches the consensus layer. To check the proof they call
-`PQProofOfPossession` with a STATICCALL, and revert unless the call succeeds and returns the
-32-byte word 1.
+[ethereum/sys-asm](https://github.com/ethereum/sys-asm), written in geas:
+`src/pq_validator_registrations` for validators and `src/pq_builder_registrations` for builders.
+A request carries a leanXMSS proof of possession of the XMSS key it registers, so an invalid one
+reverts and never reaches the consensus layer. The contracts check the proof themselves: both
+include `src/common/leanxmss.eas`, a verifier that only verifies at leaf 0.
+
+sys-asm tests that verifier with vectors from this repository, which its
+`scripts/pq_vectors.sh <path to leanxmss-evm-verifier>` copies: the proofs of possession in
+`test/vectors/leanxmss_pop.json`, the cases at leaf 0 in `test/vectors/leaf0/verify`, and EthLib's
+`verify` cases in `test/vectors/ethlib`, with the `COMMIT` of EthLib they come from. In the other
+direction, `scripts/copy-wrapper.sh` copies the bytecode of that verifier here, behind a test
+wrapper, and `test/LeanXmssWrapper.t.sol` runs it against the Solidity verifier with loops.
+[The verifier](#the-verifier) has more on the cases and on the wrapper.
 
 ## The proof of possession
-
-`PQProofOfPossession` is called with raw calldata, not the Solidity ABI. It takes 2484 bytes,
-`bls_pubkey (48) ‖ xmss_pubkey (32) ‖ signature (2404)`. That is a builder request as it is, and
-a validator request without the second half of `pq_data`, which the proof doesn't sign. It
-returns the 32-byte word 1 for a proof of possession and reverts with no data for anything else,
-including calldata of another length and a call that carries value. It has no storage.
 
 The proof is a signature at leaf 0 of
 `M = keccak256(DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey)`, which binds the XMSS key to one
@@ -32,12 +31,13 @@ leanXMSS is specified in EthLib's
 [`EthLib/Cryptography/Xmss`](https://github.com/ethereum/EthLib/tree/master/EthLib/Cryptography/Xmss);
 [`xmss/`](../xmss/) has the commit this repository follows and the proof-of-possession format.
 
-The verifier's address is a constant in the geas bytecode. It isn't chosen yet, so the geas
-contracts use the placeholder `0x848300000000000000000000000000000000ffff`.
+A builder request is `bls_pubkey (48) ‖ xmss_pubkey (32) ‖ signature (2404)`. A validator request
+has 32 more bytes of `pq_data` before the signature, which the proof doesn't sign.
 
-`test/PQProofOfPossession.t.sol` checks what the proof binds, on proofs from the generator in
-[`xmss/`](../xmss/). sys-asm tests the registration contracts with this verifier: it copies the
-bytecode and the proofs from a checkout of this repository.
+`test/ProofOfPossession.t.sol` checks that the proofs from the generator in [`xmss/`](../xmss/)
+are what they say, on both Solidity verifiers. Three of them sign `M` at leaf 0. The other two
+are what a registration must reject: a signature of `M` at leaf 1, and one at leaf 0 of the
+message without the domain. sys-asm tests its registration contracts with the same proofs.
 
 ## The verifier
 
@@ -108,66 +108,23 @@ and run the long profile on it:
 FOUNDRY_PROFILE=deep forge test --match-contract LeanXmssWrapperTest --fuzz-seed 1
 ```
 
-## Gas of the proof of possession
+## Gas of a verification
 
-`test/VerifyGas.t.sol` snapshots `verify` alone in `snapshots/verify.json`. It executes in 20,447
-gas at leaf 0, where a proof of possession is, and in up to 22,865 over EthLib's other valid
-vectors, which are at other leaves.
+`test/VerifyGas.t.sol` snapshots `verify` in `snapshots/verify.json`. It executes in 20,447 gas
+at leaf 0, where a proof of possession is, and in up to 22,865 over EthLib's other valid vectors,
+which are at other leaves.
 
-`scripts/measure-gas.py` measures the contract on anvil, on Amsterdam as Foundry 1.9.0 implements
-it. It sends the generator's first proof to `PQProofOfPossession` in a transaction, checks its
-gasUsed against its intrinsic gas, calldata floor and traced execution, and prints every number.
+At leaf 0 the execution depends on the digits of the two digests, and on nothing else. The
+verifier runs the same 172 Keccak calls for every signature, but the tests and stores around them
+depend on the digits. A chain at digit 0, 1, 2 or 3 costs 266, 203, 117 or 32 gas, and chain 0
+costs 270, 208, 123 or 32. The 58 digits of a layer sum to 106, so its chains cost from 7,174 to
+7,675 gas, and two signatures at leaf 0 differ by at most 1,002 gas.
 
-```sh
-python3 scripts/measure-gas.py   # needs forge and anvil
-```
-
-The contract executes in 20,867 gas: `M`, the leaf index, the verify and the return. A
-registration pays that inside its STATICCALL, on top of the call itself and of the signature's
-calldata. The 2404 bytes of this proof cost 38,356 gas, at 16 gas per nonzero byte and 4 per zero
-byte, and it has 9 zero bytes. With no zero byte they would cost 38,464. At the calldata floor of
-64 gas per byte they cost 153,856. These are single measurements, not averages.
-
-The execution depends on the digits of the two digests, and on nothing else. The verifier runs the
-same 172 Keccak calls for every proof, but the tests and stores around them depend on the digits. A
-chain at digit 0, 1, 2 or 3 costs 266, 203, 117 or 32 gas, and chain 0 costs 270, 208, 123 or 32.
-The 58 digits of a layer sum to 106, so its chains cost from 7,174 to 7,675 gas, and the rest of the
-execution is 5,925 gas for every proof. The contract therefore executes a proof of possession in
-20,273 to 21,275 gas. The generator's three proofs take 20,806 to 20,867.
-
-## Using the bytecode
-
-Every [GitHub release](https://github.com/ethereum/leanxmss-evm-verifier/releases) ships these assets:
-
-| File | Contents |
-| --- | --- |
-| `<Name>.bin` | Creation bytecode (initcode): deploy via a transaction. |
-| `<Name>.bin-runtime` | Runtime bytecode: embed directly, e.g. as `code` in a genesis `alloc`. |
-| `<Name>.abi.json` | ABI. |
-| `bytecode.json` | All of the above plus compiler settings, in one file. |
-| `SHA256SUMS` | Checksums of the files above. |
-
-Hex files are `0x`-prefixed with no trailing newline. The CBOR metadata trailer is
-stripped (`cbor_metadata = false`), so bytecode changes only when code or compiler
-settings change.
-
-Contracts must not use `immutable`: the runtime bytecode would lack the constructor-set
-values, so the export script rejects them.
-
-`PQProofOfPossession` has no constructor and no storage, so its `.bin-runtime` can be embedded in
-genesis as it is.
-
-### Reproducing a release
-
-Compiler settings are pinned in [`foundry.toml`](foundry.toml) (solc 0.8.38, EVM `osaka`,
-optimizer 1,000,000 runs).
-
-```sh
-git checkout vX.Y.Z
-git submodule update --init --recursive
-cd contracts
-./scripts/export-bytecode.sh   # writes contracts/dist/
-```
+The registration contracts of sys-asm verify the proof with their own code, whose chains run in
+a loop. Its test wrapper, in `test/vectors/sys-asm`, executes in 24,425 gas on the vector that
+takes 20,447 here, EthLib's `valid_first_leaf`. That is a single measurement. A registration also
+pays the calldata of the signature. Its 2404 bytes cost up to 38,464 gas, at 16 gas per nonzero
+byte and 4 per zero byte, and 153,856 at the calldata floor of 64 gas per byte.
 
 ## Development
 

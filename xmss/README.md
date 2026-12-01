@@ -47,7 +47,7 @@ same message, as in EIP-8450, and one proof registers the key for both.
 | Path | Contents | Written by |
 | --- | --- | --- |
 | `contracts/test/vectors/ethlib/xmss/` | EthLib's `verify` and `signature_index` cases | `./sync-vectors.sh <ethlib-commit>` |
-| `contracts/test/vectors/leanxmss_pop.json` | Proofs of possession for the contract tests, here and in sys-asm | `cargo run --release` |
+| `contracts/test/vectors/leanxmss_pop.json` | Proofs of possession, for the tests here and for the tests of the registration contracts in sys-asm | `cargo run --release` |
 | `contracts/test/vectors/leaf0/verify/` | `verify` cases at leaf 0, in EthLib's format, for the tests of the verifier in sys-asm | A test in `contracts/` |
 
 ```sh
@@ -78,8 +78,19 @@ cargo run --release -- --chain-id 1 --proofs 17 --out <path>
 `--proofs` sets the number of valid proofs, up to 25. Leaf 0 of a key signs for one chain only, so
 the keys of any chain but 31337 have the chain ID in their seed.
 
-To follow a newer spec, run `./sync-vectors.sh` with the new EthLib commit, and fix the verifier
-until the tests pass: first `contracts/test/helpers/LeanXmssReference.sol`, which is written with
-loops, and then the template and the script that generate `contracts/src/LeanXmss.sol`. If the
-scheme changed, also move the leanVM commit in `Cargo.toml` to one that follows it and run the
-generator again.
+To follow a newer spec:
+
+1. Run `./sync-vectors.sh` with the new EthLib commit.
+2. Fix the Solidity verifiers until they pass EthLib's cases: first
+   `contracts/test/helpers/LeanXmssReference.sol`, which is written with loops, and then the
+   template and the script that generate `contracts/src/LeanXmss.sol`.
+3. If the scheme changed, move the leanVM commit in `Cargo.toml` to one that follows it and run
+   the generator again.
+4. A change to the hashing changes every digest, so the randomizers of the signatures that the
+   tests build are no longer the right ones. `test_PrintCounters`, in
+   `contracts/test/LeanXmssReference.t.sol`, finds them again, and its comment has the command.
+   Then write the cases at leaf 0 again and check them, as above.
+5. Change the verifier that the registration contracts include, which is
+   `src/common/leanxmss.eas` in sys-asm. sys-asm copies the vectors from here again with its
+   `scripts/pq_vectors.sh`. Then copy its test wrapper here and run the long profile on it, as
+   [`contracts/README.md`](../contracts/README.md) says.
