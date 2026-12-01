@@ -145,40 +145,6 @@ The 58 digits of a layer sum to 106, so its chains cost from 7,174 to 7,675 gas,
 execution is 5,925 gas for every proof. The contract therefore executes a proof of possession in
 20,273 to 21,275 gas. The generator's three proofs take 20,806 to 20,867.
 
-## Using the bytecode
-
-Every [GitHub release](https://github.com/ethereum/leanxmss-evm-verifier/releases) ships these assets:
-
-| File | Contents |
-| --- | --- |
-| `<Name>.bin` | Creation bytecode (initcode): deploy via a transaction. |
-| `<Name>.bin-runtime` | Runtime bytecode: embed directly, e.g. as `code` in a genesis `alloc`. |
-| `<Name>.abi.json` | ABI. |
-| `bytecode.json` | All of the above plus compiler settings, in one file. |
-| `SHA256SUMS` | Checksums of the files above. |
-
-Hex files are `0x`-prefixed with no trailing newline. The CBOR metadata trailer is
-stripped (`cbor_metadata = false`), so bytecode changes only when code or compiler
-settings change.
-
-Contracts must not use `immutable`: the runtime bytecode would lack the constructor-set
-values, so the export script rejects them.
-
-`PQProofOfPossession` has no constructor and no storage, so its `.bin-runtime` can be embedded in
-genesis as it is.
-
-### Reproducing a release
-
-Compiler settings are pinned in [`foundry.toml`](foundry.toml) (solc 0.8.38, EVM `osaka`,
-optimizer 1,000,000 runs).
-
-```sh
-git checkout vX.Y.Z
-git submodule update --init --recursive
-cd contracts
-./scripts/export-bytecode.sh   # writes contracts/dist/
-```
-
 ## Development
 
 Tests run on Amsterdam as Foundry 1.9.0 implements it (`hardfork` in `foundry.toml`). The

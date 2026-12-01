@@ -37,15 +37,6 @@ jobs:
       - name: Test
         run: forge test -vvv
 
-      # Same step the release runs, so a broken export fails the PR, not the release.
-      - name: Export bytecode
-        run: ./scripts/export-bytecode.sh dist
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bytecode
-          path: contracts/dist/
-
   # The EthLib cases must be the ones of the commit in COMMIT, unchanged and complete.
   vectors:
     runs-on: ubuntu-latest
