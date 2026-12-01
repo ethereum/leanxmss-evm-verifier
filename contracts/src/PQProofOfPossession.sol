@@ -4,8 +4,9 @@ pragma solidity 0.8.38;
 import {LeanXmss} from "./LeanXmss.sol";
 
 /// @title PQProofOfPossession
-/// @notice Checks the leanXMSS proof of possession of a PQ registration request. The geas
-///         registration contracts in ethereum/sys-asm call it for every request.
+/// @notice Checks the leanXMSS proof of possession of a PQ registration request. Nothing deploys
+///         or calls it: the geas registration contracts in ethereum/sys-asm check the proof
+///         with a verifier of their own.
 /// @dev There is no Solidity ABI. The calldata is 2484 bytes:
 ///        bls_pubkey (48) ‖ xmss_pubkey (32) ‖ signature (2404)
 ///      The call returns the 32-byte word 1 if the signature is a proof of possession: a

@@ -1,28 +1,31 @@
 # Contracts
 
-Foundry project for the contract that checks the proofs of possession of PQ registrations. Run
-all commands from this directory.
+Foundry project for the Solidity leanXMSS verifier, for the contract that checks a proof of
+possession with it, and for the tests of the verifier of sys-asm. Run all commands from this
+directory.
 
 | Contract | Description |
 | --- | --- |
-| `PQProofOfPossession` | Checks the leanXMSS proof of possession of a PQ registration request. |
+| `PQProofOfPossession` | Checks the leanXMSS proof of possession of a PQ registration request. Nothing deploys or calls it. |
 | `LeanXmss` | The leanXMSS verifier, a library that `PQProofOfPossession` inlines. It is [generated](#the-verifier). |
 
 [EIP-8483](https://github.com/ethereum/EIPs/pull/12609)'s two request contracts are in
-[ethereum/sys-asm](https://github.com/ethereum/sys-asm), written in geas: `src/pq_registrations`
-for validators and `src/pq_builder_registrations` for builders. They are the EIP's contracts with
-one addition: a request carries a leanXMSS proof of possession of the XMSS key it registers, so
-an invalid one reverts and never reaches the consensus layer. To check the proof they call
-`PQProofOfPossession` with a STATICCALL, and revert unless the call succeeds and returns the
-32-byte word 1.
+[ethereum/sys-asm](https://github.com/ethereum/sys-asm), written in geas:
+`src/pq_validator_registrations` for validators and `src/pq_builder_registrations` for builders.
+A request carries a leanXMSS proof of possession of the XMSS key it registers, so an invalid one
+reverts and never reaches the consensus layer. The contracts check the proof themselves. Both
+include `src/common/leanxmss.eas`, a verifier that only verifies at leaf 0, and they call no
+other contract.
+
+sys-asm copies only test vectors from this repository, with its
+`scripts/pq_vectors.sh <path to leanxmss-evm-verifier>`: the proofs of possession in
+`test/vectors/leanxmss_pop.json`, the cases at leaf 0 in `test/vectors/leaf0/verify`, and EthLib's
+`verify` cases in `test/vectors/ethlib`, with the `COMMIT` of EthLib they come from. In the other
+direction, `scripts/copy-wrapper.sh` copies the bytecode of that verifier here, behind a test
+wrapper, and `test/LeanXmssWrapper.t.sol` runs it against the Solidity verifier with loops.
+[The verifier](#the-verifier) has more on the cases and on the wrapper.
 
 ## The proof of possession
-
-`PQProofOfPossession` is called with raw calldata, not the Solidity ABI. It takes 2484 bytes,
-`bls_pubkey (48) ‖ xmss_pubkey (32) ‖ signature (2404)`. That is a builder request as it is, and
-a validator request without the second half of `pq_data`, which the proof doesn't sign. It
-returns the 32-byte word 1 for a proof of possession and reverts with no data for anything else,
-including calldata of another length and a call that carries value. It has no storage.
 
 The proof is a signature at leaf 0 of
 `M = keccak256(DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey)`, which binds the XMSS key to one
@@ -32,12 +35,16 @@ leanXMSS is specified in EthLib's
 [`EthLib/Cryptography/Xmss`](https://github.com/ethereum/EthLib/tree/master/EthLib/Cryptography/Xmss);
 [`xmss/`](../xmss/) has the commit this repository follows and the proof-of-possession format.
 
-The verifier's address is a constant in the geas bytecode. It isn't chosen yet, so the geas
-contracts use the placeholder `0x848300000000000000000000000000000000ffff`.
+`PQProofOfPossession` checks a proof with `LeanXmss`. It is called with raw calldata, not the
+Solidity ABI. It takes 2484 bytes, `bls_pubkey (48) ‖ xmss_pubkey (32) ‖ signature (2404)`. That
+is a builder request as it is, and a validator request without the second half of `pq_data`,
+which the proof doesn't sign. It returns the 32-byte word 1 for a proof of possession and reverts
+with no data for anything else, including calldata of another length and a call that carries
+value. It has no storage. The registration contracts of sys-asm don't call it, and it has no
+address, since nothing deploys it.
 
 `test/PQProofOfPossession.t.sol` checks what the proof binds, on proofs from the generator in
-[`xmss/`](../xmss/). sys-asm tests the registration contracts with this verifier: it copies the
-bytecode and the proofs from a checkout of this repository.
+[`xmss/`](../xmss/). sys-asm tests its registration contracts with the same proofs.
 
 ## The verifier
 
@@ -122,11 +129,14 @@ gasUsed against its intrinsic gas, calldata floor and traced execution, and prin
 python3 scripts/measure-gas.py   # needs forge and anvil
 ```
 
-The contract executes in 20,867 gas: `M`, the leaf index, the verify and the return. A
-registration pays that inside its STATICCALL, on top of the call itself and of the signature's
-calldata. The 2404 bytes of this proof cost 38,356 gas, at 16 gas per nonzero byte and 4 per zero
-byte, and it has 9 zero bytes. With no zero byte they would cost 38,464. At the calldata floor of
-64 gas per byte they cost 153,856. These are single measurements, not averages.
+The contract executes in 20,867 gas: `M`, the leaf index, the verify and the return. Nothing
+calls the contract, so no registration pays that. The registration contracts of sys-asm verify
+the proof with their own code, where a verification takes about 24.4k gas: the test wrapper of
+that verifier, in `test/vectors/sys-asm`, executes in 24,329 gas on this proof. A registration
+also pays the signature's calldata. The 2404 bytes of this proof cost 38,356 gas, at 16 gas per
+nonzero byte and 4 per zero byte, and it has 9 zero bytes. With no zero byte they would cost
+38,464. At the calldata floor of 64 gas per byte they cost 153,856. These are single
+measurements, not averages.
 
 The execution depends on the digits of the two digests, and on nothing else. The verifier runs the
 same 172 Keccak calls for every proof, but the tests and stores around them depend on the digits. A

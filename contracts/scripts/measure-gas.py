@@ -5,8 +5,8 @@ It first runs the forge snapshot test for verify alone. Then, on anvil, it sends
 PQProofOfPossession in a transaction, and checks its gasUsed against its intrinsic gas, calldata floor and traced
 execution. Last, it splits a verify into its KECCAK256s.
 
-The registration contracts of ethereum/sys-asm call PQProofOfPossession with a STATICCALL. The execution of a
-transaction to it is the gas that call uses, without the cost of the call itself.
+Nothing deploys or calls PQProofOfPossession. The registration contracts of ethereum/sys-asm verify the proof with
+their own code, which this script doesn't measure.
 
 Run it from anywhere, with forge and anvil on the PATH: `python3 contracts/scripts/measure-gas.py`.
 """
@@ -21,7 +21,7 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VECTORS = json.load(open(os.path.join(ROOT, "test/vectors/leanxmss_pop.json")))
 PROOF = VECTORS["proofs"][0]
-# The address the geas contracts call to check the proof. It is a placeholder until EIP-8483 chooses one.
+# Where this script puts the code of PQProofOfPossession on anvil. Nothing deploys it, so it has no address.
 VERIFIER = "0x848300000000000000000000000000000000ffff"
 HARNESS = "0x000000000000000000000000000000000000B000"
 # Calldata gas per zero and nonzero byte: the standard cost, and the floor (EIP-7623, raised in Amsterdam).

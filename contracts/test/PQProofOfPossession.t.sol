@@ -51,8 +51,8 @@ contract PQProofOfPossessionTest is Test {
         return bytes.concat(p.blsPubkey, p.xmssPubkey, p.signature);
     }
 
-    /// Calls the verifier as the geas contracts do, with a STATICCALL, and returns whether it
-    /// accepted the proof. A call either returns the word 1 or reverts with no data.
+    /// Calls the verifier with a STATICCALL, and returns whether it accepted the proof. A call
+    /// either returns the word 1 or reverts with no data.
     function accepts(bytes memory data) internal view returns (bool) {
         (bool ok, bytes memory out) = verifier.staticcall(data);
         if (ok) assertEq(out, abi.encode(uint256(1)));
