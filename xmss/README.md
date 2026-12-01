@@ -47,7 +47,7 @@ same message, as in EIP-8450, and one proof registers the key for both.
 | Path | Contents | Written by |
 | --- | --- | --- |
 | `contracts/test/vectors/ethlib/xmss/` | EthLib's `verify` and `signature_index` cases | `./sync-vectors.sh <ethlib-commit>` |
-| `contracts/test/vectors/leanxmss_pop.json` | Proofs of possession for the contract tests, here and in sys-asm | `cargo run --release` |
+| `contracts/test/vectors/leanxmss_pop.json` | Proofs of possession, for the tests here and for the tests of the registration contracts in sys-asm | `cargo run --release` |
 | `contracts/test/vectors/leaf0/verify/` | `verify` cases at leaf 0, in EthLib's format, for the tests of the verifier in sys-asm | A test in `contracts/` |
 
 ```sh

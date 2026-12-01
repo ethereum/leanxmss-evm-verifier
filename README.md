@@ -17,10 +17,7 @@ leaf of a proof of possession. This repository has what that verifier is tested 
 - Tests that run the bytecode of the verifier of sys-asm against the one with loops, on random
   signatures.
 
-It also has `PQProofOfPossession`, a contract that checks a proof of possession with `LeanXmss`.
-Nothing deploys or calls it.
-
 | Directory | Contents |
 | --- | --- |
-| [`contracts/`](contracts/) | Foundry project: the Solidity verifiers and `PQProofOfPossession`, their tests, and the tests of the verifier of sys-asm. |
-| [`xmss/`](xmss/) | leanXMSS, the signature scheme of the proofs of possession. EthLib specifies it. This directory says which EthLib commit is followed here, defines the proof-of-possession format, and has the generator for the contract test vectors. |
+| [`contracts/`](contracts/) | Foundry project: the Solidity verifiers, their tests, and the tests of the verifier of sys-asm. |
+| [`xmss/`](xmss/) | leanXMSS, the signature scheme of the proofs of possession. EthLib specifies it. This directory says which EthLib commit is followed here, defines the proof-of-possession format, and has the generator of the proofs of possession that the tests use. |

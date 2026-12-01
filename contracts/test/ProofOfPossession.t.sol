@@ -3,12 +3,13 @@ pragma solidity 0.8.38;
 
 import {Test} from "forge-std/Test.sol";
 import {LeanXmssHarness, LeanXmssReferenceHarness} from "./LeanXmss.t.sol";
-import {PQProofOfPossession} from "../src/PQProofOfPossession.sol";
 
-/// Tests what a proof of possession binds. A proof is a signature at leaf 0, by the XMSS key, of
-/// `M = keccak256(POP_DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey)`. The proofs come from the
-/// generator in xmss/.
-contract PQProofOfPossessionTest is Test {
+/// Tests that the proofs of possession of `test/vectors/leanxmss_pop.json` are what they say.
+/// They come from the generator in xmss/, and the registration contracts of ethereum/sys-asm are
+/// tested with them. A proof is a signature at leaf 0, by the XMSS key, of
+/// `M = keccak256(POP_DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey)`. Every signature is checked
+/// on the unrolled verifier and on the one with loops.
+contract ProofOfPossessionTest is Test {
     struct Proof {
         bytes blsPubkey;
         bytes32 xmssPubkey;
@@ -20,13 +21,11 @@ contract PQProofOfPossessionTest is Test {
     bytes32 internal constant POP_DOMAIN =
         keccak256("leanXMSS registration proof of possession v1");
 
-    address internal verifier;
     LeanXmssHarness internal harness;
     LeanXmssReferenceHarness internal referenceHarness;
     string internal vectors;
 
     function setUp() public {
-        verifier = address(new PQProofOfPossession());
         harness = new LeanXmssHarness();
         referenceHarness = new LeanXmssReferenceHarness();
         vectors = vm.readFile("test/vectors/leanxmss_pop.json");
@@ -46,32 +45,27 @@ contract PQProofOfPossessionTest is Test {
         p.signature = vm.parseJsonBytes(vectors, string.concat(key, ".signature"));
     }
 
-    /// The verifier's calldata for `p`: the two keys followed by the signature.
-    function input(Proof memory p) internal pure returns (bytes memory) {
-        return bytes.concat(p.blsPubkey, p.xmssPubkey, p.signature);
+    /// `M` for the keys of `p`, on the chain the tests run on.
+    function popMessage(Proof memory p) internal view returns (bytes32) {
+        return keccak256(abi.encodePacked(POP_DOMAIN, block.chainid, p.blsPubkey, p.xmssPubkey));
     }
 
-    /// Calls the verifier with a STATICCALL, and returns whether it accepted the proof. A call
-    /// either returns the word 1 or reverts with no data.
-    function accepts(bytes memory data) internal view returns (bool) {
-        (bool ok, bytes memory out) = verifier.staticcall(data);
-        if (ok) assertEq(out, abi.encode(uint256(1)));
-        else assertEq(out.length, 0);
-        return ok;
+    /// Whether the signature of `p` verifies for `message` under its XMSS key. The two verifiers
+    /// have to agree.
+    function verifies(Proof memory p, bytes32 message) internal view returns (bool ok) {
+        ok = harness.verify(p.xmssPubkey, message, p.signature);
+        assertEq(referenceHarness.verify(p.xmssPubkey, message, p.signature), ok);
     }
 
-    /// The generator signs, at leaf 0, the same `M` that the contract checks.
+    /// The generator signs `M` at leaf 0.
     function test_ProofsSignTheMessageAtLeafZero() public view {
         assertEq(vm.parseJsonBytes32(vectors, ".popDomain"), POP_DOMAIN);
         for (uint256 i; i < 3; i++) {
             Proof memory p = proof(i);
-            assertEq(
-                p.message,
-                keccak256(abi.encodePacked(POP_DOMAIN, block.chainid, p.blsPubkey, p.xmssPubkey))
-            );
+            assertEq(p.message, popMessage(p));
             assertEq(p.leafIndex, 0);
             assertEq(harness.signatureIndex(p.signature), 0);
-            assertTrue(harness.verify(p.xmssPubkey, p.message, p.signature));
+            assertTrue(verifies(p, p.message));
         }
     }
 
@@ -124,85 +118,27 @@ contract PQProofOfPossessionTest is Test {
         return referenceHarness.roots(p.xmssPubkey, p.message, p.signature);
     }
 
-    function test_AcceptsProofs() public view {
-        for (uint256 i; i < 3; i++) {
-            assertTrue(accepts(input(proof(i))));
-        }
-    }
-
-    function test_RevertWhen_NotInputLength() public view {
-        Proof memory p = proof(0);
-        assertFalse(accepts(""));
-        assertFalse(accepts(bytes.concat(p.blsPubkey, p.xmssPubkey)));
-        assertFalse(accepts(p.signature));
-        assertFalse(accepts(bytes.concat(input(p), hex"00")));
-        // A validator request, which has 32 bytes of VRF data before the signature.
-        assertFalse(accepts(bytes.concat(p.blsPubkey, p.xmssPubkey, bytes32(0), p.signature)));
-        bytes memory short = input(p);
-        assembly {
-            mstore(short, sub(mload(short), 1))
-        }
-        assertFalse(accepts(short));
-    }
-
-    function test_RevertWhen_OtherChain() public {
-        vm.chainId(1);
-        assertFalse(accepts(input(proof(0))));
-    }
-
-    function test_RevertWhen_OtherBlsKey() public view {
-        Proof memory p = proof(0);
-        p.blsPubkey = proof(1).blsPubkey;
-        assertFalse(accepts(input(p)));
-    }
-
-    /// A proof signed by one XMSS key doesn't pass for another one.
-    function test_RevertWhen_OtherXmssKey() public view {
-        Proof memory p = proof(0);
-        p.xmssPubkey = proof(1).xmssPubkey;
-        assertFalse(accepts(input(p)));
-    }
-
-    /// A valid signature at leaf 0 of the message without the domain.
-    function test_RevertWhen_MessageWithoutDomain() public view {
+    /// `noDomain` is a valid signature at leaf 0 of the message without the domain. It isn't a
+    /// proof of possession, since it doesn't verify for `M`.
+    function test_NoDomainSignsTheMessageWithoutTheDomain() public view {
         Proof memory p = proofAt(".noDomain");
         assertEq(p.message, keccak256(abi.encodePacked(block.chainid, p.blsPubkey, p.xmssPubkey)));
+        assertEq(p.leafIndex, 0);
         assertEq(harness.signatureIndex(p.signature), 0);
-        assertTrue(harness.verify(p.xmssPubkey, p.message, p.signature));
-        assertFalse(accepts(input(p)));
+        assertTrue(verifies(p, p.message));
+        assertFalse(verifies(p, popMessage(p)));
     }
 
-    /// A valid signature of `M` at leaf 1. A proof of possession must be at leaf 0.
-    function test_RevertWhen_NotAtLeafZero() public view {
+    /// `wrongLeaf` is a valid signature of the `M` of the first proof, by its key, at leaf 1. A
+    /// proof of possession must be at leaf 0.
+    function test_WrongLeafSignsTheMessageAtLeafOne() public view {
         Proof memory p = proofAt(".wrongLeaf");
-        assertEq(p.message, proof(0).message);
+        Proof memory first = proof(0);
+        assertEq(p.blsPubkey, first.blsPubkey);
+        assertEq(p.xmssPubkey, first.xmssPubkey);
+        assertEq(p.message, popMessage(p));
+        assertEq(p.leafIndex, 1);
         assertEq(harness.signatureIndex(p.signature), 1);
-        assertTrue(harness.verify(p.xmssPubkey, p.message, p.signature));
-        assertFalse(accepts(input(p)));
-    }
-
-    function test_RevertWhen_CallCarriesValue() public {
-        (bool ok,) = verifier.call{value: 1}(input(proof(0)));
-        assertFalse(ok);
-    }
-
-    /// One changed bit anywhere in the calldata, in a key or in the signature, is rejected.
-    function testFuzz_RevertWhen_BitChanged(uint256 i, uint256 bit) public view {
-        bytes memory data = input(proof(i % 3));
-        bit = bound(bit, 0, 8 * data.length - 1);
-        data[bit / 8] ^= bytes1(uint8(1 << (bit % 8)));
-        assertFalse(accepts(data));
-    }
-
-    /// Calldata of any other length is rejected: the proof cut short, or with zeros after it.
-    function testFuzz_RevertWhen_OtherLength(uint256 i, uint256 length) public view {
-        bytes memory data = input(proof(i % 3));
-        length = bound(length, 0, data.length + 32);
-        vm.assume(length != data.length);
-        if (length > data.length) data = bytes.concat(data, new bytes(length - data.length));
-        assembly {
-            mstore(data, length)
-        }
-        assertFalse(accepts(data));
+        assertTrue(verifies(p, p.message));
     }
 }

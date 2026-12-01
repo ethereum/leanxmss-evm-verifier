@@ -3,7 +3,7 @@
 //!
 //!     cargo run --release -- [--chain-id <id>] [--proofs <n>] [--out <path>]
 //!
-//! Without arguments it writes the vectors of the contract tests (committed):
+//! Without arguments it writes the vectors of the tests in `contracts/` (committed):
 //!   contracts/test/vectors/leanxmss_pop.json
 //!
 //! A proof signs the chain ID, so tests that run on another chain, such as the execution-specs
@@ -29,7 +29,7 @@ const CONTRACT_VECTORS: &str = "../contracts/test/vectors/leanxmss_pop.json";
 /// The chain ID the forge tests run on.
 const FORGE_CHAIN_ID: u64 = 31337;
 
-/// The number of valid proofs in the vectors of the contract tests.
+/// The number of valid proofs in the committed vectors.
 const CONTRACT_PROOFS: usize = 3;
 
 /// Proofs of possession are signed at leaf index 0, which EIP-8450 reserves for them
@@ -191,8 +191,8 @@ fn pop_message(chain_id: u64, bls_pubkey: &BlsPubkey, xmss_pubkey: &[u8; PUB_KEY
     hash(&[&pop_domain()[..], &word(chain_id), bls_pubkey, xmss_pubkey].concat())
 }
 
-/// 48 bytes derived from a label, standing in for a BLS public key. Neither `PQProofOfPossession`
-/// nor the registration contracts of sys-asm check that it's a valid one.
+/// 48 bytes derived from a label, standing in for a BLS public key. The registration contracts
+/// of sys-asm don't check that it's a valid one.
 fn bls_pubkey(label: &str) -> BlsPubkey {
     let high = hash(format!("leanxmss-evm-verifier BLS key {label}").as_bytes());
     let mut pubkey = [0; 48];
@@ -296,10 +296,10 @@ impl Proof {
 }
 
 /// `count` proofs of possession for `chain_id`, and two signatures that aren't one, which a
-/// check of the proof must reject. With the defaults they are the vectors of the tests of
-/// `PQProofOfPossession`, and sys-asm copies them for the tests of its registration contracts.
-/// They don't depend on the role: a proof that registers an XMSS key for a BLS key works in both
-/// the validator and the builder contract.
+/// check of the proof must reject. With the defaults they are the vectors that
+/// `contracts/test/ProofOfPossession.t.sol` checks, and sys-asm copies them for the tests of its
+/// registration contracts. They don't depend on the role: a proof that registers an XMSS key for
+/// a BLS key works in both the validator and the builder contract.
 fn vectors(chain_id: u64, count: usize) -> String {
     let letters: Vec<_> = proof_letters().take(count).collect();
     let (mut keys, mut no_domain_key) = thread::scope(|s| {
