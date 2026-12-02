@@ -121,7 +121,7 @@ costs 270, 208, 123 or 32. The 58 digits of a layer sum to 106, so its chains co
 7,675 gas, and two signatures at leaf 0 differ by at most 1,002 gas.
 
 The registration contracts of sys-asm verify the proof with their own code, whose chains run in
-a loop. Its test wrapper, in `test/vectors/sys-asm`, executes in 24,425 gas on the vector that
+a loop. Its test wrapper, in `test/vectors/sys-asm`, executes in 24,536 gas on the vector that
 takes 20,447 here, EthLib's `valid_first_leaf`. That is a single measurement. A registration also
 pays the calldata of the signature. Its 2404 bytes cost up to 38,464 gas, at 16 gas per nonzero
 byte and 4 per zero byte, and 153,856 at the calldata floor of 64 gas per byte.
