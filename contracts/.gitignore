@@ -2,3 +2,6 @@ out/
 cache/
 broadcast/
 .env
+# The signatures at every reserved leaf, which `cargo run --release -- --every-reserved-leaf`
+# writes for `test_EveryReservedLeaf`.
+test/vectors/every_reserved_leaf/

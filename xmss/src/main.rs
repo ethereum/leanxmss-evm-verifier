@@ -1,13 +1,26 @@
-//! Generates proof-of-possession vectors, using leanVM's implementation of leanXMSS. Run with
-//! `--release`.
+//! Generates the test vectors that need a secret key, using leanVM's implementation of leanXMSS.
+//! Run with `--release`.
 //!
 //!     cargo run --release -- [--chain-id <id>] [--proofs <n>] [--out <path>]
 //!
-//! Without arguments it writes the vectors of the tests in `contracts/` (committed):
+//! Without arguments it writes the proofs of possession of the tests in `contracts/` (committed):
 //!   contracts/test/vectors/leanxmss_pop.json
 //!
 //! A proof signs the chain ID, so tests that run on another chain, such as the execution-specs
 //! tests on chain 1, need vectors of their own. `--proofs` sets how many valid proofs they get.
+//!
+//! With `--reserved` it writes `verify` cases at the reserved leaves and past them to a
+//! directory, in EthLib's format. The ones of the tests in `contracts/` are committed:
+//!
+//!     cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify
+//!
+//! With `--every-reserved-leaf` it writes a signature at every reserved leaf of one key to a
+//! directory, for `test_EveryReservedLeaf` in `contracts/`. They take about 80 MB and aren't
+//! committed. `--key` names another key than the default one:
+//!
+//!     cargo run --release -- --every-reserved-leaf <directory> [--key <name>]
+//!
+//! `contracts/scripts/every-reserved-leaf.sh` runs it and then the test.
 //!
 //! With `--check` it writes nothing. It reads the `verify` cases of a directory, which are in
 //! EthLib's format, and fails unless leanVM's `verify` gives the output of each one:
@@ -19,6 +32,8 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use primitives::hash::hash;
@@ -36,6 +51,34 @@ const CONTRACT_PROOFS: usize = 3;
 /// (`PQ_POSSESSION_XMSS_INDEX`).
 const POP_LEAF: LeafIndex = 0;
 
+/// The number of reserved leaves of a key, which are its first ones. It is
+/// `XMSS_RESERVED_LEAVES` in the consensus specs, where it isn't settled. The verifier of sys-asm
+/// only accepts a signature at a reserved leaf.
+///
+/// Every vector that depends on the number comes from this constant. `leanxmss_pop.json` has
+/// it as `reservedLeaves`, and the tests in `contracts/` read it there. After changing it, write
+/// the vectors again, as `xmss/README.md` says.
+const RESERVED_LEAVES: LeafIndex = 1 << 15;
+
+// The number is a power of two: the cases of `--reserved` are named by the bits of the index of
+// a reserved leaf, and the verifier of sys-asm checks the index with a mask. That verifier only
+// follows the spec in the first bottom tree, which has 2^16 leaves, so there are no more
+// reserved leaves than that. The fixed cases of `contracts/` need a leaf between the first and
+// the last.
+const _: () = assert!(RESERVED_LEAVES.is_power_of_two());
+const _: () = assert!(RESERVED_LEAVES >= 4 && RESERVED_LEAVES <= 1 << 16);
+
+/// How many reserved leaves the cases of `--reserved` draw from a hash under their second key.
+const DRAWN_LEAVES: usize = 16;
+
+/// The keys of the cases of `--reserved` after the first two. Each one signs at the first and
+/// at the last reserved leaf, at `KEY_DRAWN_LEAVES` drawn ones and at a leaf past them.
+const OTHER_KEYS: [char; 6] = ['C', 'D', 'E', 'F', 'G', 'H'];
+const KEY_DRAWN_LEAVES: usize = 4;
+
+/// How many signatures a file of `--every-reserved-leaf` has.
+const FILE_LEAVES: usize = 256;
+
 /// Test keys are named by letter. Key D signs `noDomain`, the invalid proof whose message lacks
 /// the domain, so it can't also sign a valid proof: both would be at leaf 0. The valid proofs use
 /// the other letters in order (A, B, C, E, ...), so proof `i` has the same key for any `--proofs`.
@@ -48,6 +91,12 @@ fn main() {
     if let Some(dir) = &args.check {
         return check(dir);
     }
+    if let Some(dir) = &args.reserved {
+        return reserved(dir);
+    }
+    if let Some(dir) = &args.every_reserved_leaf {
+        return every_reserved_leaf(dir, args.key.as_deref());
+    }
     fs::create_dir_all(args.out.parent().unwrap()).unwrap();
     fs::write(&args.out, vectors(args.chain_id, args.proofs)).unwrap();
     println!("wrote {}", args.out.canonicalize().unwrap().display());
@@ -58,6 +107,9 @@ struct Args {
     proofs: usize,
     out: PathBuf,
     check: Option<PathBuf>,
+    reserved: Option<PathBuf>,
+    every_reserved_leaf: Option<PathBuf>,
+    key: Option<String>,
 }
 
 impl Args {
@@ -67,6 +119,9 @@ impl Args {
             proofs: CONTRACT_PROOFS,
             out: Path::new(env!("CARGO_MANIFEST_DIR")).join(CONTRACT_VECTORS),
             check: None,
+            reserved: None,
+            every_reserved_leaf: None,
+            key: None,
         };
         let mut words = env::args().skip(1);
         while let Some(flag) = words.next() {
@@ -80,8 +135,14 @@ impl Args {
                 "--proofs" => args.proofs = value.parse().unwrap_or_else(|_| usage("bad --proofs")),
                 "--out" => args.out = PathBuf::from(value),
                 "--check" => args.check = Some(PathBuf::from(value)),
+                "--reserved" => args.reserved = Some(PathBuf::from(value)),
+                "--every-reserved-leaf" => args.every_reserved_leaf = Some(PathBuf::from(value)),
+                "--key" => args.key = Some(value),
                 _ => usage(&format!("unknown argument {flag}")),
             }
+        }
+        if args.key.is_some() && args.every_reserved_leaf.is_none() {
+            usage("--key goes with --every-reserved-leaf");
         }
         let max = proof_letters().count();
         if !(1..=max).contains(&args.proofs) {
@@ -94,6 +155,8 @@ impl Args {
 fn usage(error: &str) -> ! {
     eprintln!("error: {error}");
     eprintln!("usage: cargo run --release -- [--chain-id <id>] [--proofs <n>] [--out <path>]");
+    eprintln!("       cargo run --release -- --reserved <directory to write verify cases to>");
+    eprintln!("       cargo run --release -- --every-reserved-leaf <directory> [--key <name>]");
     eprintln!("       cargo run --release -- --check <directory of verify cases>");
     process::exit(2);
 }
@@ -101,9 +164,9 @@ fn usage(error: &str) -> ! {
 /// Checks the `verify` cases of `dir` against leanVM's `verify`, and exits with an error unless
 /// it gives the output of every case. A case is a directory with a `data.yaml` in the flat form
 /// of EthLib's cases: the public key, the message and the signature in single quotes, and then
-/// the output. The cases at leaf 0 are built in Solidity without a secret key, and their outputs
-/// are what the verifier with loops answers, so this checks them with code that shares none
-/// with it.
+/// the output. The cases that the tests in `contracts/` build have no secret key, and their
+/// outputs are what the verifier with loops answers, so this checks them with code that shares
+/// none with it.
 fn check(dir: &Path) {
     let entries = fs::read_dir(dir).unwrap_or_else(|e| usage(&format!("{}: {e}", dir.display())));
     let mut cases: Vec<_> = entries
@@ -156,6 +219,233 @@ fn answer(key: &[u8], message: &[u8], signature: &[u8]) -> (&'static str, String
         Ok(()) => ("true", String::new()),
         Err(e) => ("false", format!(" ({e})")),
     }
+}
+
+/// A `verify` case of `--reserved`: its name after `verify_reserved_`, the letter of the key
+/// that signs it, and its leaf index.
+struct ReservedCase {
+    name: String,
+    key: char,
+    leaf: LeafIndex,
+}
+
+/// The cases of `--reserved`. Every one is a signature that verifies, so a verifier of the
+/// reserved leaves accepts a case when its leaf index is below `RESERVED_LEAVES`. With `b` the
+/// number of bits of the index of a reserved leaf, the kinds are:
+///
+///  - `bit_<k>`: only bit `k` of the leaf index is set, for each of the `b` bits. On the path of
+///    the bottom layer, one node is a right child.
+///  - `all_but_bit_<k>`: only bit `k` of those `b` is clear, so one node is a left child.
+///  - `last`: the last reserved leaf, with the `b` bits set.
+///  - `past_bit_<k>`: the leaf index is `2^k`, for each of the bits past those `b`. The leaf
+///    isn't reserved, so a verifier of the reserved leaves rejects a signature that verifies.
+///  - `drawn_<i>`: reserved leaves drawn from a hash, under the second key.
+///  - `key_<letter>_first`, `key_<letter>_last` and `key_<letter>_drawn_<i>`: the first reserved
+///    leaf, the last one and drawn ones, under each of `OTHER_KEYS`.
+///  - `key_<letter>_past`: a drawn leaf of the `RESERVED_LEAVES` after the reserved ones, under
+///    each of `OTHER_KEYS`. Its index has the bit after those `b` set, and other bits.
+fn reserved_cases() -> Vec<ReservedCase> {
+    let bits = RESERVED_LEAVES.trailing_zeros();
+    let last = RESERVED_LEAVES - 1;
+    let mut cases = Vec::new();
+    let mut case = |name: String, key: char, leaf: LeafIndex| {
+        cases.push(ReservedCase { name, key, leaf });
+    };
+
+    for k in 0..bits {
+        case(format!("bit_{k}"), 'A', 1 << k);
+    }
+    for k in 0..bits {
+        case(format!("all_but_bit_{k}"), 'A', last ^ (1 << k));
+    }
+    case("last".to_string(), 'A', last);
+    let leaves = drawn("leanxmss-evm-verifier reserved leaf", DRAWN_LEAVES, &[]);
+    for (i, leaf) in leaves.into_iter().enumerate() {
+        case(format!("drawn_{i}"), 'B', leaf);
+    }
+    for k in bits..LeafIndex::BITS {
+        case(format!("past_bit_{k}"), 'A', 1 << k);
+    }
+    for key in OTHER_KEYS {
+        let letter = key.to_ascii_lowercase();
+        case(format!("key_{letter}_first"), key, 0);
+        case(format!("key_{letter}_last"), key, last);
+        let label = format!("leanxmss-evm-verifier reserved leaf of key {key}");
+        for (i, leaf) in drawn(&label, KEY_DRAWN_LEAVES, &[0, last])
+            .into_iter()
+            .enumerate()
+        {
+            case(format!("key_{letter}_drawn_{i}"), key, leaf);
+        }
+        let label = format!("leanxmss-evm-verifier leaf past the reserved ones of key {key}");
+        case(
+            format!("key_{letter}_past"),
+            key,
+            RESERVED_LEAVES + drawn(&label, 1, &[])[0],
+        );
+    }
+    cases
+}
+
+/// `count` reserved leaves drawn from the hashes of `label` and a counter, each one once and
+/// none of `taken`.
+fn drawn(label: &str, count: usize, taken: &[LeafIndex]) -> Vec<LeafIndex> {
+    let mut leaves: Vec<LeafIndex> = Vec::new();
+    for counter in 0u32.. {
+        if leaves.len() == count {
+            break;
+        }
+        let digest = hash(format!("{label} {counter}").as_bytes());
+        let leaf = u32::from_le_bytes(digest[..4].try_into().unwrap()) % RESERVED_LEAVES;
+        if !leaves.contains(&leaf) && !taken.contains(&leaf) {
+            leaves.push(leaf);
+        }
+    }
+    leaves
+}
+
+/// Writes the cases of `reserved_cases` to `dir`: a directory per case, named `verify_reserved_`
+/// and the name of the case, with a `data.yaml` in the flat form of EthLib's cases. It replaces
+/// the cases that `dir` has.
+fn reserved(dir: &Path) {
+    let cases = reserved_cases();
+
+    // A leaf signs one message, and each case has its own.
+    let mut used = HashMap::new();
+    for case in &cases {
+        if let Some(other) = used.insert((case.key, case.leaf), &case.name) {
+            panic!(
+                "{} and {other} are at the same leaf of key {}",
+                case.name, case.key
+            );
+        }
+    }
+
+    let mut letters: Vec<char> = cases.iter().map(|case| case.key).collect();
+    letters.sort();
+    letters.dedup();
+    let seed = |letter: &char| {
+        hash(format!("leanxmss-evm-verifier reserved leaves key {letter}").as_bytes())
+    };
+    let keys: HashMap<char, _> = letters
+        .iter()
+        .copied()
+        .zip(parallel(&letters, |letter| key_gen_from_seed(seed(letter))))
+        .collect();
+
+    let sign_case = |case: &&ReservedCase| {
+        let (sk, pk) = &keys[&case.key];
+        let name = format!("verify_reserved_{}", case.name);
+        let message = hash(format!("leanxmss-evm-verifier {name}").as_bytes());
+        let signature = sign(sk, &message, case.leaf).unwrap();
+        verify(pk, &message, &signature).expect("the signature verifies");
+        (name, pk.to_bytes(), message, signature.to_bytes())
+    };
+
+    // The first signature in a bottom tree builds the tree, and a key keeps the last few it
+    // built. Most cases are in the first tree, so each key builds it before any of them is
+    // signed, and two threads never build the same one. Each of the other trees has one case.
+    let (first, others): (Vec<_>, Vec<_>) = cases.iter().partition(|case| case.leaf >> 16 == 0);
+    parallel(&letters, |letter| keys[letter].0.prepare(0).unwrap());
+    let mut signed = parallel(&first, sign_case);
+    signed.extend(parallel(&others, sign_case));
+
+    fs::create_dir_all(dir).unwrap();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() && name.starts_with("verify_reserved_") {
+            fs::remove_dir_all(path).unwrap();
+        }
+    }
+    for (name, key, message, signature) in &signed {
+        let case = dir.join(name);
+        fs::create_dir(&case).unwrap();
+        let text = format!(
+            "input:\n  public_key: {}\n  message: {}\n  signature: {}\noutput: true\n",
+            quoted(key),
+            quoted(message),
+            quoted(signature)
+        );
+        fs::write(case.join("data.yaml"), text).unwrap();
+    }
+    let reserved = cases
+        .iter()
+        .filter(|case| case.leaf < RESERVED_LEAVES)
+        .count();
+    println!(
+        "wrote {} cases to {}: {reserved} at a reserved leaf and {} past them",
+        cases.len(),
+        dir.display(),
+        cases.len() - reserved
+    );
+}
+
+/// Writes a signature at every reserved leaf of one key to `dir`, in files of `FILE_LEAVES`
+/// signatures named `0.bin`, `1.bin` and so on, in the order of the leaves. A file is the
+/// calldata of sys-asm's test wrapper for each of its signatures, one after another:
+/// `key (32) ‖ message (32) ‖ signature (2404)`. Each leaf signs a message of its own.
+///
+/// The key comes from a public seed. `name` gives another key than the default one, with the
+/// same messages.
+fn every_reserved_leaf(dir: &Path, name: Option<&str>) {
+    let mut label = "leanxmss-evm-verifier key of every reserved leaf".to_string();
+    if let Some(name) = name {
+        label = format!("{label} {name}");
+    }
+    let (sk, pk) = key_gen_from_seed(hash(label.as_bytes()));
+    sk.prepare(0).unwrap();
+
+    fs::create_dir_all(dir).unwrap();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|extension| extension == "bin") {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let leaves: Vec<LeafIndex> = (0..RESERVED_LEAVES).collect();
+    for (file, leaves) in leaves.chunks(FILE_LEAVES).enumerate() {
+        let inputs = parallel(leaves, |&leaf| {
+            let message =
+                hash(format!("leanxmss-evm-verifier every reserved leaf {leaf}").as_bytes());
+            let signature = sign(&sk, &message, leaf).unwrap();
+            verify(&pk, &message, &signature).expect("the signature verifies");
+            [&pk.to_bytes()[..], &message, &signature.to_bytes()].concat()
+        });
+        fs::write(dir.join(format!("{file}.bin")), inputs.concat()).unwrap();
+    }
+    println!(
+        "wrote the signatures at the {RESERVED_LEAVES} reserved leaves of the key {} to {}",
+        quoted(&pk.to_bytes()),
+        dir.display()
+    );
+}
+
+/// `f` of each item, in the order of the items, computed on every core.
+fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let results: Vec<Mutex<Option<R>>> = items.iter().map(|_| Mutex::new(None)).collect();
+    thread::scope(|s| {
+        for _ in 0..thread::available_parallelism().map_or(1, |n| n.get()) {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(i) else { break };
+                    *results[i].lock().unwrap() = Some(f(item));
+                }
+            });
+        }
+    });
+    results
+        .into_iter()
+        .map(|result| result.into_inner().unwrap().unwrap())
+        .collect()
+}
+
+/// The bytes as a `0x` hex string in single quotes, as a `data.yaml` has them.
+fn quoted(bytes: &[u8]) -> String {
+    let digits: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!("'0x{digits}'")
 }
 
 /// The bytes of a `0x` hex string.
@@ -295,11 +585,13 @@ impl Proof {
     }
 }
 
-/// `count` proofs of possession for `chain_id`, and two signatures that aren't one, which a
-/// check of the proof must reject. With the defaults they are the vectors that
-/// `contracts/test/ProofOfPossession.t.sol` checks, and sys-asm copies them for the tests of its
-/// registration contracts. They don't depend on the role: a proof that registers an XMSS key for
-/// a BLS key works in both the validator and the builder contract.
+/// `count` proofs of possession for `chain_id`, and four more signatures. Two are of the first
+/// proof's message at other reserved leaves, which the registration contracts of sys-asm accept
+/// as they accept a proof. The other two are what they must reject: a signature of that message
+/// at a leaf that isn't reserved, and one of another message. With the defaults they are the
+/// vectors that `contracts/test/ProofOfPossession.t.sol` checks, and sys-asm copies them for the
+/// tests of its registration contracts. They don't depend on the role: a proof that registers an
+/// XMSS key for a BLS key works in both the validator and the builder contract.
 fn vectors(chain_id: u64, count: usize) -> String {
     let letters: Vec<_> = proof_letters().take(count).collect();
     let (mut keys, mut no_domain_key) = thread::scope(|s| {
@@ -322,9 +614,13 @@ fn vectors(chain_id: u64, count: usize) -> String {
         .map(|(&letter, key)| key.proof(&bls_pubkey_of(letter)))
         .collect();
 
-    // The first proof's message signed at leaf 1. The signature is valid, but it isn't a proof
-    // of possession, which must be at leaf 0.
-    let wrong_leaf = keys[0].proof_of(&proofs[0].bls_pubkey, proofs[0].message, POP_LEAF + 1);
+    // The first proof's message signed by its key at three other leaves: the second reserved
+    // leaf, the last one, and the first leaf that isn't reserved. The three signatures are
+    // valid, and the registration contracts of sys-asm accept a signature at a reserved leaf.
+    let mut first_at = |leaf| keys[0].proof_of(&proofs[0].bls_pubkey, proofs[0].message, leaf);
+    let leaf_one = first_at(POP_LEAF + 1);
+    let last_reserved_leaf = first_at(RESERVED_LEAVES - 1);
+    let not_reserved_leaf = first_at(RESERVED_LEAVES);
 
     // A signature at leaf 0 of the message without the domain, which isn't a proof of possession
     // either.
@@ -338,8 +634,11 @@ fn vectors(chain_id: u64, count: usize) -> String {
         &[
             ("chainId", chain_id.to_string()),
             ("popDomain", hex(&pop_domain())),
+            ("reservedLeaves", RESERVED_LEAVES.to_string()),
             ("proofs", format!("[\n    {}\n  ]", proofs.join(",\n    "))),
-            ("wrongLeaf", wrong_leaf.json("  ")),
+            ("leafOne", leaf_one.json("  ")),
+            ("lastReservedLeaf", last_reserved_leaf.json("  ")),
+            ("notReservedLeaf", not_reserved_leaf.json("  ")),
             ("noDomain", no_domain.json("  ")),
         ],
     ) + "\n"

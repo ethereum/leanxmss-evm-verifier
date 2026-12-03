@@ -1,0 +1,12 @@
+# The Lake project that xmss/ethlib-verify.sh builds, in a copy of this directory that has
+# EthLib's sources in `ethlib` and its `lean-toolchain`. Lake only builds the modules that
+# VerifyCases imports, which are the ones of leanXMSS and import nothing outside EthLib.
+name = "ethlib-verify"
+
+[[lean_lib]]
+name = "EthLib"
+srcDir = "ethlib"
+
+[[lean_exe]]
+name = "verify-cases"
+root = "VerifyCases"

@@ -37,7 +37,9 @@ jobs:
       - name: Test
         run: forge test -vvv
 
-  # The EthLib cases must be the ones of the commit in COMMIT, unchanged and complete.
+  # The EthLib cases must be the ones of the commit in COMMIT, unchanged and complete. And
+  # EthLib's `verify`, at that commit, must give the output of every `verify` case, also of the
+  # ones that aren't EthLib's.
   vectors:
     runs-on: ubuntu-latest
     steps:
@@ -45,3 +47,13 @@ jobs:
 
       - name: EthLib vectors
         run: xmss/sync-vectors.sh --check
+
+      # elan installs the Lean toolchain that EthLib names, when the next step runs `lake`.
+      - name: Lean
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors https://elan.lean-lang.org/elan-init.sh |
+            sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >>"$GITHUB_PATH"
+
+      - name: EthLib's verify on every case
+        run: xmss/ethlib-verify.sh
