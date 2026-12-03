@@ -13,7 +13,9 @@ A request carries a leanXMSS proof of possession of the XMSS key it registers, s
 reverts and never reaches the consensus layer. The contracts check the proof themselves: both
 include `src/common/leanxmss.eas`, a verifier that only verifies at the reserved leaves of a key.
 They are its first ones, as many as `XMSS_RESERVED_LEAVES` in the consensus specs, and
-`reservedLeaves` in `test/vectors/leanxmss_pop.json` has the number the tests run with.
+`reservedLeaves` in `test/vectors/leanxmss_pop.json` has the number the tests run with. A proof
+has to be at leaf 0, and each contract checks that itself, before it runs the verifier. The
+verifier also verifies at the other reserved leaves, which another system contract might use.
 
 sys-asm tests that verifier with vectors from this repository, which its
 `scripts/pq_vectors.sh <path to leanxmss-evm-verifier>` copies: the proofs of possession in
@@ -39,11 +41,18 @@ A builder request is `bls_pubkey (48) ‖ xmss_pubkey (32) ‖ signature (2404)`
 has 32 more bytes of `pq_data` before the signature, which the proof doesn't sign.
 
 `test/ProofOfPossession.t.sol` checks that the proofs from the generator in [`xmss/`](../xmss/)
-are what they say, on both Solidity verifiers. Three of them sign `M` at leaf 0. The registration
-contracts of sys-asm accept a signature of `M` at any reserved leaf, so two more sign the `M` of
-the first proof at leaf 1 and at the last reserved leaf. The other two are what a registration
-must reject: a signature of that `M` at the first leaf that isn't reserved, and one at leaf 0 of
-the message without the domain. sys-asm tests its registration contracts with the same proofs.
+are what they say, on both Solidity verifiers. Three of them sign `M` at leaf 0. The others are
+what a registration must reject:
+
+- `leafOne`, `lastReservedLeaf` and `leafPowersOfTwo` sign the `M` of the first proof at other
+  reserved leaves: leaf 1, the last one, and each leaf `2^k`. The verifier of sys-asm accepts
+  them, so it is the contract's check of the leaf that rejects them. A check that left out a bit
+  of the index would accept the signature of `leafPowersOfTwo` at that bit.
+- `notReservedLeaf` signs that `M` at the first leaf that isn't reserved, where the verifier
+  rejects too.
+- `noDomain` signs the message without the domain, at leaf 0.
+
+sys-asm tests its registration contracts with the same proofs.
 
 ## The verifier
 

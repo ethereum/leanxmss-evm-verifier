@@ -28,9 +28,9 @@ M = K(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (32))
 
 with `K` Keccak-256, `DOMAIN = K("leanXMSS registration proof of possession v1")` and the chain
 ID a big-endian word. A leanXMSS signature carries its leaf index, and the registration contracts
-reject a signature at a leaf that isn't reserved. The reserved leaves of a key are its first
-ones, as many as `XMSS_RESERVED_LEAVES` in the consensus specs, and the contracts accept a
-signature of `M` at any of them.
+reject a proof at any other leaf than 0. They check the leaf themselves, since the verifier that
+they include accepts a signature at any reserved leaf. The reserved leaves of a key are its
+first ones, as many as `XMSS_RESERVED_LEAVES` in the consensus specs.
 
 Leaf 0 is [EIP-8450](https://eips.ethereum.org/EIPS/eip-8450)'s `PQ_POSSESSION_XMSS_INDEX`,
 the leaf it reserves for proofs of possession. EIP-8450 signs an SSZ signing root instead of `M`,

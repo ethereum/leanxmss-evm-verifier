@@ -631,13 +631,17 @@ impl Proof {
     }
 }
 
-/// `count` proofs of possession for `chain_id`, and four more signatures. Two are of the first
-/// proof's message at other reserved leaves, which the registration contracts of sys-asm accept
-/// as they accept a proof. The other two are what they must reject: a signature of that message
-/// at a leaf that isn't reserved, and one of another message. With the defaults they are the
-/// vectors that `contracts/test/ProofOfPossession.t.sol` checks, and sys-asm copies them for the
-/// tests of its registration contracts. They don't depend on the role: a proof that registers an
-/// XMSS key for a BLS key works in both the validator and the builder contract.
+/// `count` proofs of possession for `chain_id`, and more signatures that the registration
+/// contracts of sys-asm must reject. Those contracts accept a proof only at leaf 0, and the
+/// verifier they include accepts a signature at any reserved leaf. So the first proof's message
+/// is signed at other reserved leaves, where the verifier accepts and a contract has to reject
+/// with its own check of the leaf, and at a leaf that isn't reserved, where the verifier rejects
+/// too. The last one is a signature of another message at leaf 0.
+///
+/// With the defaults they are the vectors that `contracts/test/ProofOfPossession.t.sol` checks,
+/// and sys-asm copies them for the tests of its registration contracts. They don't depend on the
+/// role: a proof that registers an XMSS key for a BLS key works in both the validator and the
+/// builder contract.
 fn vectors(chain_id: u64, count: usize) -> String {
     let letters: Vec<_> = proof_letters().take(count).collect();
     let (mut keys, mut no_domain_key) = thread::scope(|s| {
@@ -662,11 +666,20 @@ fn vectors(chain_id: u64, count: usize) -> String {
 
     // The first proof's message signed by its key at three other leaves: the second reserved
     // leaf, the last one, and the first leaf that isn't reserved. The three signatures are
-    // valid, and the registration contracts of sys-asm accept a signature at a reserved leaf.
+    // valid. The verifier of sys-asm accepts the first two, which are at a reserved leaf, and
+    // its registration contracts reject the three, since none is at leaf 0.
     let mut first_at = |leaf| keys[0].proof_of(&proofs[0].bls_pubkey, proofs[0].message, leaf);
     let leaf_one = first_at(POP_LEAF + 1);
     let last_reserved_leaf = first_at(RESERVED_LEAVES - 1);
     let not_reserved_leaf = first_at(RESERVED_LEAVES);
+
+    // And at every reserved leaf whose index has one bit set, leaf `2^k` at position `k`. The
+    // verifier accepts each one, so a contract whose check of the leaf left out bit `k` of the
+    // index would accept the signature at position `k`. The bits of a leaf that isn't reserved
+    // need no signature, since the verifier rejects there.
+    let leaf_powers_of_two: Vec<_> = (0..RESERVED_LEAVES.trailing_zeros())
+        .map(|k| first_at(1 << k).json("    "))
+        .collect();
 
     // A signature at leaf 0 of the message without the domain, which isn't a proof of possession
     // either.
@@ -684,6 +697,10 @@ fn vectors(chain_id: u64, count: usize) -> String {
             ("proofs", format!("[\n    {}\n  ]", proofs.join(",\n    "))),
             ("leafOne", leaf_one.json("  ")),
             ("lastReservedLeaf", last_reserved_leaf.json("  ")),
+            (
+                "leafPowersOfTwo",
+                format!("[\n    {}\n  ]", leaf_powers_of_two.join(",\n    ")),
+            ),
             ("notReservedLeaf", not_reserved_leaf.json("  ")),
             ("noDomain", no_domain.json("  ")),
         ],
