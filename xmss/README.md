@@ -57,7 +57,7 @@ same message, as in EIP-8450, and one proof registers the key for both.
 ```sh
 ./sync-vectors.sh <ethlib-commit>   # copies EthLib's cases at that commit and records it
 ./sync-vectors.sh --check           # checks the copy against the commit recorded (CI runs it)
-./ethlib-verify.sh                  # runs EthLib's verify on every verify case (CI runs it)
+./ethlib-verify.sh                  # runs EthLib's verify on the cases and on leanxmss_pop.json (CI runs it)
 cargo run --release                 # ~30 s on 16 cores
 cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify   # ~30 s too
 ```
@@ -76,9 +76,9 @@ done
 The cases that aren't EthLib's are checked against the spec too. `./ethlib-verify.sh` builds the
 leanXMSS modules of EthLib at the commit in `COMMIT`, with the Lean toolchain that EthLib names
 there, and fails unless EthLib's `verify` gives the output of every case, in every directory
-named `verify`. It says which commit it ran. It needs `lake`, which
-[elan](https://lean-lang.org/install) installs, and takes seconds, since those modules don't
-import Mathlib.
+named `verify`, and accepts every signature of `leanxmss_pop.json`. It says which commit it ran.
+It needs `lake`, which [elan](https://lean-lang.org/install) installs, and takes seconds, since
+those modules don't import Mathlib.
 
 The generator (`src/main.rs`) signs with leanVM's Rust implementation of leanXMSS, at the commit
 pinned in [`Cargo.toml`](Cargo.toml). leanVM tests it on the same EthLib cases. The outputs are

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Run EthLib's leanXMSS `verify` on every `verify` case of contracts/test/vectors.
+# Run EthLib's leanXMSS `verify` on every `verify` case of contracts/test/vectors, and on the
+# signatures of leanxmss_pop.json.
 #
 #     xmss/ethlib-verify.sh [<ethlib-commit>]
 #
 # EthLib's leanXMSS is the spec. The cases that this repository adds to EthLib's have the
 # outputs that the Solidity verifiers answer, so this checks them against the spec itself. It
 # fails unless EthLib's `verify` gives the output of every case, in every directory named
-# `verify` under contracts/test/vectors.
+# `verify` under contracts/test/vectors, and accepts every signature of leanxmss_pop.json.
 #
 # EthLib is the one at the commit in contracts/test/vectors/ethlib/COMMIT. Another commit can be
 # given, to try a newer EthLib before following it.
@@ -44,5 +45,5 @@ cp "$work/src/lean-toolchain" "$work/check/lean-toolchain"
 cd "$root"
 mapfile -t dirs < <(find "$vectors" -type d -name verify | sort)
 echo "EthLib's verify at $commit, with $(<"$work/check/lean-toolchain"):"
-"$work/check/.lake/build/bin/verify-cases" "${dirs[@]}"
-echo "it gives the output of every case"
+"$work/check/.lake/build/bin/verify-cases" "${dirs[@]}" "$vectors/leanxmss_pop.json"
+echo "it gives the output of every case and accepts every signature"
