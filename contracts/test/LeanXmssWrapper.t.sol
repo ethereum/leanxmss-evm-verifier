@@ -429,11 +429,9 @@ contract LeanXmssWrapperTest is AgainstReference {
 
     /// The wrapper and the reference accept a signature at every reserved leaf of one key, which
     /// leanVM signed. The generator in `xmss/` writes the signatures, about 80 MB that aren't
-    /// committed, and the test takes about 4B gas, more than a test has:
-    ///   (cd ../xmss && cargo run --release -- \
-    ///     --every-reserved-leaf ../contracts/test/vectors/every_reserved_leaf)
-    ///   LEANXMSS_EVERY_LEAF=true FOUNDRY_GAS_LIMIT=100000000000 \
-    ///     forge test --match-test test_EveryReservedLeaf -vv
+    /// committed, and the test takes about 4B gas, more than a test has. A script signs them
+    /// and runs the test, under the default key or under the key of a name:
+    ///   ./scripts/every-reserved-leaf.sh [<key name>]
     /// It prints the lowest and the highest gas that the wrapper executes in, and their leaves.
     function test_EveryReservedLeaf() public {
         vm.skip(!vm.envOr("LEANXMSS_EVERY_LEAF", false));

@@ -156,16 +156,20 @@ the fixed ones, and `--match-test CasesAreCommitted` writes them again too.
 ### Every reserved leaf
 
 `test_EveryReservedLeaf` runs the wrapper and the verifier with loops on a signature at every
-reserved leaf of one key, which leanVM signed. The signatures are 80 MB and aren't committed. The
-generator in [`xmss/`](../xmss/) writes them in half an hour, and the test prints the lowest and
-the highest gas that the wrapper executes in, with their leaves:
+reserved leaf of one key, which leanVM signed. The signatures are 80 MB and aren't committed, so
+the test only runs when it is asked to. `scripts/every-reserved-leaf.sh` signs them with the
+generator in [`xmss/`](../xmss/), which takes half an hour on 16 cores, and runs the test. The
+test prints the lowest and the highest gas that the wrapper executes in, with their leaves. A
+name gives another key, so the run can be repeated under more of them:
 
 ```sh
-(cd ../xmss && cargo run --release -- \
-  --every-reserved-leaf ../contracts/test/vectors/every_reserved_leaf)
-LEANXMSS_EVERY_LEAF=true FOUNDRY_GAS_LIMIT=100000000000 \
-  forge test --match-test test_EveryReservedLeaf -vv
+./scripts/every-reserved-leaf.sh          # the default key
+./scripts/every-reserved-leaf.sh <name>   # another key
 ```
+
+Signing takes about 7 hours of CPU time, so the run isn't part of the CI of a push. The workflow
+`every reserved leaf` runs the script on GitHub when someone starts it, from the Actions tab or
+with `gh workflow run every-reserved-leaf.yml -f key=<name>`.
 
 ## Gas of a verification
 
@@ -182,11 +186,11 @@ costs 270, 208, 123 or 32. The 58 digits of a layer sum to 106, so its chains co
 The registration contracts of sys-asm verify the proof with their own code, whose chains run in
 a loop. Its test wrapper, in `test/vectors/sys-asm`, executes in 26,716 gas on the vector that
 takes 20,447 here, EthLib's `valid_first_leaf`. Over a signature at each of the 32,768 reserved
-leaves of one key, it executes in 26,377 to 26,712 gas. The reserved leaves are in one bottom
-tree, so those signatures have the same top layer, and the range is the one of the bottom layer
-and of the leaf index. A registration also pays the calldata of the signature. Its 2404 bytes
-cost up to 38,464 gas, at 16 gas per nonzero byte and 4 per zero byte, and 153,856 at the
-calldata floor of 64 gas per byte.
+leaves of a key, it executes in 26,377 to 26,712 gas under one key, and in 26,400 to 26,738 under
+another. The reserved leaves are in one bottom tree, so the signatures of a key have the same top
+layer, and the range of a key is the one of the bottom layer and of the leaf index. A
+registration also pays the calldata of the signature. Its 2404 bytes cost up to 38,464 gas, at 16
+gas per nonzero byte and 4 per zero byte, and 153,856 at the calldata floor of 64 gas per byte.
 
 ## Development
 

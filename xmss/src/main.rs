@@ -16,9 +16,11 @@
 //!
 //! With `--every-reserved-leaf` it writes a signature at every reserved leaf of one key to a
 //! directory, for `test_EveryReservedLeaf` in `contracts/`. They take about 80 MB and aren't
-//! committed:
+//! committed. `--key` names another key than the default one:
 //!
-//!     cargo run --release -- --every-reserved-leaf ../contracts/test/vectors/every_reserved_leaf
+//!     cargo run --release -- --every-reserved-leaf <directory> [--key <name>]
+//!
+//! `contracts/scripts/every-reserved-leaf.sh` runs it and then the test.
 //!
 //! With `--check` it writes nothing. It reads the `verify` cases of a directory, which are in
 //! EthLib's format, and fails unless leanVM's `verify` gives the output of each one:
@@ -93,7 +95,7 @@ fn main() {
         return reserved(dir);
     }
     if let Some(dir) = &args.every_reserved_leaf {
-        return every_reserved_leaf(dir);
+        return every_reserved_leaf(dir, args.key.as_deref());
     }
     fs::create_dir_all(args.out.parent().unwrap()).unwrap();
     fs::write(&args.out, vectors(args.chain_id, args.proofs)).unwrap();
@@ -107,6 +109,7 @@ struct Args {
     check: Option<PathBuf>,
     reserved: Option<PathBuf>,
     every_reserved_leaf: Option<PathBuf>,
+    key: Option<String>,
 }
 
 impl Args {
@@ -118,6 +121,7 @@ impl Args {
             check: None,
             reserved: None,
             every_reserved_leaf: None,
+            key: None,
         };
         let mut words = env::args().skip(1);
         while let Some(flag) = words.next() {
@@ -133,8 +137,12 @@ impl Args {
                 "--check" => args.check = Some(PathBuf::from(value)),
                 "--reserved" => args.reserved = Some(PathBuf::from(value)),
                 "--every-reserved-leaf" => args.every_reserved_leaf = Some(PathBuf::from(value)),
+                "--key" => args.key = Some(value),
                 _ => usage(&format!("unknown argument {flag}")),
             }
+        }
+        if args.key.is_some() && args.every_reserved_leaf.is_none() {
+            usage("--key goes with --every-reserved-leaf");
         }
         let max = proof_letters().count();
         if !(1..=max).contains(&args.proofs) {
@@ -148,7 +156,7 @@ fn usage(error: &str) -> ! {
     eprintln!("error: {error}");
     eprintln!("usage: cargo run --release -- [--chain-id <id>] [--proofs <n>] [--out <path>]");
     eprintln!("       cargo run --release -- --reserved <directory to write verify cases to>");
-    eprintln!("       cargo run --release -- --every-reserved-leaf <directory to write to>");
+    eprintln!("       cargo run --release -- --every-reserved-leaf <directory> [--key <name>]");
     eprintln!("       cargo run --release -- --check <directory of verify cases>");
     process::exit(2);
 }
@@ -377,8 +385,15 @@ fn reserved(dir: &Path) {
 /// signatures named `0.bin`, `1.bin` and so on, in the order of the leaves. A file is the
 /// calldata of sys-asm's test wrapper for each of its signatures, one after another:
 /// `key (32) ‖ message (32) ‖ signature (2404)`. Each leaf signs a message of its own.
-fn every_reserved_leaf(dir: &Path) {
-    let (sk, pk) = key_gen_from_seed(hash(b"leanxmss-evm-verifier key of every reserved leaf"));
+///
+/// The key comes from a public seed. `name` gives another key than the default one, with the
+/// same messages.
+fn every_reserved_leaf(dir: &Path, name: Option<&str>) {
+    let mut label = "leanxmss-evm-verifier key of every reserved leaf".to_string();
+    if let Some(name) = name {
+        label = format!("{label} {name}");
+    }
+    let (sk, pk) = key_gen_from_seed(hash(label.as_bytes()));
     sk.prepare(0).unwrap();
 
     fs::create_dir_all(dir).unwrap();
@@ -400,7 +415,8 @@ fn every_reserved_leaf(dir: &Path) {
         fs::write(dir.join(format!("{file}.bin")), inputs.concat()).unwrap();
     }
     println!(
-        "wrote the signatures at the {RESERVED_LEAVES} reserved leaves of a key to {}",
+        "wrote the signatures at the {RESERVED_LEAVES} reserved leaves of the key {} to {}",
+        quoted(&pk.to_bytes()),
         dir.display()
     );
 }
