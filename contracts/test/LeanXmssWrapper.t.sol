@@ -55,6 +55,8 @@ contract LeanXmssWrapperTest is AgainstReference {
     string internal constant SYS_ASM = "test/vectors/sys-asm/";
     /// The signatures at every reserved leaf, which aren't committed.
     string internal constant EVERY_LEAF = "test/vectors/every_reserved_leaf/";
+    /// How many signatures a file of `EVERY_LEAF` has, which is `FILE_LEAVES` in the generator.
+    uint256 internal constant EVERY_LEAF_FILE = 256;
     uint256 internal constant INPUT_LENGTH = 64 + SIGNATURE_LENGTH;
     /// How many cases `indexCheckCase` has: one for each bit of the last two index bytes.
     uint256 internal constant INDEX_CHECK = 16;
@@ -431,26 +433,49 @@ contract LeanXmssWrapperTest is AgainstReference {
     /// leanVM signed. The generator in `xmss/` writes the signatures, about 80 MB that aren't
     /// committed, and the test takes about 4B gas, more than a test has. A script signs them
     /// and runs the test, under the default key or under the key of a name:
-    ///   ./scripts/every-reserved-leaf.sh [<key name>]
+    ///   ./scripts/every-reserved-leaf.sh [--key <name>] [--part <i>/<n>]
     /// It prints the lowest and the highest gas that the wrapper executes in, and their leaves.
+    ///
+    /// With a part, the generator only signs the `i`-th of `n` parts of the leaves, and
+    /// `LEANXMSS_EVERY_LEAF_PART=<i>/<n>` makes the test run that part. All the parts of an `n`
+    /// run every reserved leaf, each on a machine of its own.
     function test_EveryReservedLeaf() public {
         vm.skip(!vm.envOr("LEANXMSS_EVERY_LEAF", false));
+        (uint256 file, uint256 end) = everyLeafPart();
+        uint256 first = file * EVERY_LEAF_FILE;
+        uint256 last = end * EVERY_LEAF_FILE;
+        if (last > reservedLeaves) last = reservedLeaves;
         uint256 leaves;
         uint256[2] memory low = [type(uint256).max, 0];
         uint256[2] memory high;
-        for (uint256 file; vm.exists(everyLeafFile(file)); file++) {
+        for (; file < end; file++) {
             (uint256 count, uint256[2] memory lowest, uint256[2] memory highest) =
-                this.runFile(file, leaves);
+                this.runFile(file, first + leaves);
             leaves += count;
             if (lowest[0] < low[0]) low = lowest;
             if (highest[0] > high[0]) high = highest;
         }
-        assertEq(leaves, reservedLeaves);
+        assertEq(leaves, last - first);
+        emit log_named_uint("first leaf", first);
         emit log_named_uint("signatures", leaves);
         emit log_named_uint("lowest gas", low[0]);
         emit log_named_uint("at leaf", low[1]);
         emit log_named_uint("highest gas", high[0]);
         emit log_named_uint("at leaf", high[1]);
+    }
+
+    /// The files of the part that `LEANXMSS_EVERY_LEAF_PART` names, from `file` to the one
+    /// before `end`. It names the `i`-th of `n` parts, from 1, as `<i>/<n>`. The parts are one
+    /// after another and together have every file, as in the generator. Without it they are
+    /// all the files.
+    function everyLeafPart() internal view returns (uint256 file, uint256 end) {
+        uint256[] memory whole = new uint256[](2);
+        (whole[0], whole[1]) = (1, 1);
+        uint256[] memory part = vm.envOr("LEANXMSS_EVERY_LEAF_PART", "/", whole);
+        assertEq(part.length, 2);
+        uint256 files = (reservedLeaves + EVERY_LEAF_FILE - 1) / EVERY_LEAF_FILE;
+        assertTrue(1 <= part[0] && part[0] <= part[1] && part[1] <= files);
+        return ((part[0] - 1) * files / part[1], part[0] * files / part[1]);
     }
 
     function everyLeafFile(uint256 file) internal pure returns (string memory) {

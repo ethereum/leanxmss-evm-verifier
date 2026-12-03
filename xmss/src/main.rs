@@ -16,9 +16,10 @@
 //!
 //! With `--every-reserved-leaf` it writes a signature at every reserved leaf of one key to a
 //! directory, for `test_EveryReservedLeaf` in `contracts/`. They take about 80 MB and aren't
-//! committed. `--key` names another key than the default one:
+//! committed. `--key` names another key than the default one. `--part` signs only the `i`-th of
+//! `n` parts of the leaves, so that the parts can be signed on different machines:
 //!
-//!     cargo run --release -- --every-reserved-leaf <directory> [--key <name>]
+//!     cargo run --release -- --every-reserved-leaf <directory> [--key <name>] [--part <i>/<n>]
 //!
 //! `contracts/scripts/every-reserved-leaf.sh` runs it and then the test.
 //!
@@ -30,6 +31,7 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::Mutex;
@@ -95,7 +97,7 @@ fn main() {
         return reserved(dir);
     }
     if let Some(dir) = &args.every_reserved_leaf {
-        return every_reserved_leaf(dir, args.key.as_deref());
+        return every_reserved_leaf(dir, args.key.as_deref(), args.part);
     }
     fs::create_dir_all(args.out.parent().unwrap()).unwrap();
     fs::write(&args.out, vectors(args.chain_id, args.proofs)).unwrap();
@@ -110,6 +112,29 @@ struct Args {
     reserved: Option<PathBuf>,
     every_reserved_leaf: Option<PathBuf>,
     key: Option<String>,
+    part: Option<Part>,
+}
+
+/// The `part`-th of `parts` parts of the files of `--every-reserved-leaf`, from 1.
+#[derive(Clone, Copy)]
+struct Part {
+    part: usize,
+    parts: usize,
+}
+
+impl Part {
+    /// The part that `<i>/<n>` names.
+    fn parse(text: &str) -> Option<Self> {
+        let (part, parts) = text.split_once('/')?;
+        let (part, parts) = (part.parse().ok()?, parts.parse().ok()?);
+        (1..=parts).contains(&part).then_some(Self { part, parts })
+    }
+
+    /// Its files, of `files` in all. The parts are one after another and together have every
+    /// file. `test_EveryReservedLeaf` in `contracts/` splits the files the same way.
+    fn files(self, files: usize) -> Range<usize> {
+        (self.part - 1) * files / self.parts..self.part * files / self.parts
+    }
 }
 
 impl Args {
@@ -122,6 +147,7 @@ impl Args {
             reserved: None,
             every_reserved_leaf: None,
             key: None,
+            part: None,
         };
         let mut words = env::args().skip(1);
         while let Some(flag) = words.next() {
@@ -138,11 +164,14 @@ impl Args {
                 "--reserved" => args.reserved = Some(PathBuf::from(value)),
                 "--every-reserved-leaf" => args.every_reserved_leaf = Some(PathBuf::from(value)),
                 "--key" => args.key = Some(value),
+                "--part" => {
+                    args.part = Some(Part::parse(&value).unwrap_or_else(|| usage("bad --part")))
+                }
                 _ => usage(&format!("unknown argument {flag}")),
             }
         }
-        if args.key.is_some() && args.every_reserved_leaf.is_none() {
-            usage("--key goes with --every-reserved-leaf");
+        if (args.key.is_some() || args.part.is_some()) && args.every_reserved_leaf.is_none() {
+            usage("--key and --part go with --every-reserved-leaf");
         }
         let max = proof_letters().count();
         if !(1..=max).contains(&args.proofs) {
@@ -156,7 +185,9 @@ fn usage(error: &str) -> ! {
     eprintln!("error: {error}");
     eprintln!("usage: cargo run --release -- [--chain-id <id>] [--proofs <n>] [--out <path>]");
     eprintln!("       cargo run --release -- --reserved <directory to write verify cases to>");
-    eprintln!("       cargo run --release -- --every-reserved-leaf <directory> [--key <name>]");
+    eprintln!(
+        "       cargo run --release -- --every-reserved-leaf <directory> [--key <name>] [--part <i>/<n>]"
+    );
     eprintln!("       cargo run --release -- --check <directory of verify cases>");
     process::exit(2);
 }
@@ -388,7 +419,21 @@ fn reserved(dir: &Path) {
 ///
 /// The key comes from a public seed. `name` gives another key than the default one, with the
 /// same messages.
-fn every_reserved_leaf(dir: &Path, name: Option<&str>) {
+///
+/// With `part` it only writes the files of that part, which have the names and the signatures
+/// that they have without it.
+fn every_reserved_leaf(dir: &Path, name: Option<&str>, part: Option<Part>) {
+    let leaves: Vec<LeafIndex> = (0..RESERVED_LEAVES).collect();
+    let files: Vec<&[LeafIndex]> = leaves.chunks(FILE_LEAVES).collect();
+    let part = part.unwrap_or(Part { part: 1, parts: 1 });
+    if part.parts > files.len() {
+        usage(&format!(
+            "--part has more parts than the {} files",
+            files.len()
+        ));
+    }
+    let written = part.files(files.len());
+
     let mut label = "leanxmss-evm-verifier key of every reserved leaf".to_string();
     if let Some(name) = name {
         label = format!("{label} {name}");
@@ -403,9 +448,8 @@ fn every_reserved_leaf(dir: &Path, name: Option<&str>) {
             fs::remove_file(path).unwrap();
         }
     }
-    let leaves: Vec<LeafIndex> = (0..RESERVED_LEAVES).collect();
-    for (file, leaves) in leaves.chunks(FILE_LEAVES).enumerate() {
-        let inputs = parallel(leaves, |&leaf| {
+    for file in written.clone() {
+        let inputs = parallel(files[file], |&leaf| {
             let message =
                 hash(format!("leanxmss-evm-verifier every reserved leaf {leaf}").as_bytes());
             let signature = sign(&sk, &message, leaf).unwrap();
@@ -415,7 +459,9 @@ fn every_reserved_leaf(dir: &Path, name: Option<&str>) {
         fs::write(dir.join(format!("{file}.bin")), inputs.concat()).unwrap();
     }
     println!(
-        "wrote the signatures at the {RESERVED_LEAVES} reserved leaves of the key {} to {}",
+        "wrote the signatures at the reserved leaves {} to {} of the key {} to {}",
+        files[written.start][0],
+        files[written.end - 1].last().unwrap(),
         quoted(&pk.to_bytes()),
         dir.display()
     );

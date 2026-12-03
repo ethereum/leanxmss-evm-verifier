@@ -86,8 +86,9 @@ committed; CI does not regenerate them.
 
 It also signs at every reserved leaf of one key, for a test of `contracts/` that runs the
 verifier of sys-asm on all of them. That takes half an hour on 16 cores and 80 MB, which aren't
-committed. `--key <name>` signs under another key. `contracts/scripts/every-reserved-leaf.sh`
-signs and runs the test, and [`contracts/README.md`](../contracts/README.md) has more on it.
+committed. `--key <name>` signs under another key, and `--part <i>/<n>` signs only one of `n`
+parts of the leaves. `contracts/scripts/every-reserved-leaf.sh` signs and runs the test, and
+[`contracts/README.md`](../contracts/README.md) has more on it.
 
 ### The number of reserved leaves
 
