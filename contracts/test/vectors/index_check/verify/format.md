@@ -57,3 +57,4 @@ Its `test_IndexCheckCasesAreCommitted` fails when a file isn't the one it builds
 - The wrapper whose mask lacks any other bit of the last two index bytes rejects it.
 
 Both Solidity verifiers reject every case, and so does leanVM's `verify`, with `cargo run --release -- --check` in `xmss/`.
+EthLib's `verify` rejects them too, and CI runs it on these files with `xmss/ethlib-verify.sh`.

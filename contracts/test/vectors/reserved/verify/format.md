@@ -33,6 +33,7 @@ cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify
 ```
 
 It checks every signature with leanVM's `verify`, and `cargo run --release -- --check` checks the files.
+EthLib's `verify` accepts every case too, and CI runs it on the files with `xmss/ethlib-verify.sh`.
 The tests of `contracts/` run the cases on both Solidity verifiers, which accept all of them.
 
 A leaf signs one message.

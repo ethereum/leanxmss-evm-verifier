@@ -36,6 +36,7 @@ Only the randomizers are searched for, so that the digest of each layer is the o
 
 The outputs are what both verifiers of that repository answer, the one with loops and the unrolled one.
 leanVM's `verify` gives the same outputs, with `cargo run --release -- --check` in `xmss/`.
+So does EthLib's `verify`, which CI runs on these files with `xmss/ethlib-verify.sh`.
 
 ## Condition
 

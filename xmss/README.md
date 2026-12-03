@@ -57,6 +57,7 @@ same message, as in EIP-8450, and one proof registers the key for both.
 ```sh
 ./sync-vectors.sh <ethlib-commit>   # copies EthLib's cases at that commit and records it
 ./sync-vectors.sh --check           # checks the copy against the commit recorded (CI runs it)
+./ethlib-verify.sh                  # runs EthLib's verify on every verify case (CI runs it)
 cargo run --release                 # ~30 s on 16 cores
 cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify   # ~30 s too
 ```
@@ -71,6 +72,13 @@ for cases in leaf0 leaf_last leaf_mixed index_check reserved; do
   cargo run --release -- --check ../contracts/test/vectors/$cases/verify
 done
 ```
+
+The cases that aren't EthLib's are checked against the spec too. `./ethlib-verify.sh` builds the
+leanXMSS modules of EthLib at the commit in `COMMIT`, with the Lean toolchain that EthLib names
+there, and fails unless EthLib's `verify` gives the output of every case, in every directory
+named `verify`. It says which commit it ran. It needs `lake`, which
+[elan](https://lean-lang.org/install) installs, and takes seconds, since those modules don't
+import Mathlib.
 
 The generator (`src/main.rs`) signs with leanVM's Rust implementation of leanXMSS, at the commit
 pinned in [`Cargo.toml`](Cargo.toml). leanVM tests it on the same EthLib cases. The outputs are
@@ -108,7 +116,8 @@ the keys of any chain but 31337 have the chain ID in their seed.
 
 To follow a newer spec:
 
-1. Run `./sync-vectors.sh` with the new EthLib commit.
+1. Run `./sync-vectors.sh` with the new EthLib commit. `./ethlib-verify.sh` then says which of
+   the other cases the new spec gives another output for.
 2. Fix the Solidity verifiers until they pass EthLib's cases: first
    `contracts/test/helpers/LeanXmssReference.sol`, which is written with loops, and then the
    template and the script that generate `contracts/src/LeanXmss.sol`.
