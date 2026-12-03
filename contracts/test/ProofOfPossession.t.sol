@@ -7,8 +7,9 @@ import {LeanXmssHarness, LeanXmssReferenceHarness} from "./LeanXmss.t.sol";
 /// Tests that the proofs of possession of `test/vectors/leanxmss_pop.json` are what they say.
 /// They come from the generator in xmss/, and the registration contracts of ethereum/sys-asm are
 /// tested with them. A proof is a signature at leaf 0, by the XMSS key, of
-/// `M = keccak256(POP_DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey)`. Every signature is checked
-/// on the unrolled verifier and on the one with loops.
+/// `M = keccak256(POP_DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey)`. Those contracts accept a
+/// signature of `M` at any reserved leaf, so the vectors also have `M` signed at other leaves.
+/// Every signature is checked on the unrolled verifier and on the one with loops.
 contract ProofOfPossessionTest is Test {
     struct Proof {
         bytes blsPubkey;
@@ -24,12 +25,15 @@ contract ProofOfPossessionTest is Test {
     LeanXmssHarness internal harness;
     LeanXmssReferenceHarness internal referenceHarness;
     string internal vectors;
+    /// The number of reserved leaves of a key, which the vectors have.
+    uint256 internal reservedLeaves;
 
     function setUp() public {
         harness = new LeanXmssHarness();
         referenceHarness = new LeanXmssReferenceHarness();
         vectors = vm.readFile("test/vectors/leanxmss_pop.json");
         assertEq(block.chainid, vm.parseJsonUint(vectors, ".chainId"));
+        reservedLeaves = vm.parseJsonUint(vectors, ".reservedLeaves");
     }
 
     /// Proof `i` of the generator's three valid proofs.
@@ -70,11 +74,11 @@ contract ProofOfPossessionTest is Test {
     }
 
     /// One changed bit of a proof reaches each of the four checks of a verifier that only
-    /// verifies at leaf 0, in the order it makes them: the leaf index, the bottom layer's
-    /// codeword, the top layer's codeword and the root. The registration contracts of sys-asm
-    /// have a test with one request for each check, which changes bit 0 of these bytes of the
-    /// signature. `roots` shows what each change does:
-    /// - Byte 0, of the leaf index. The signature is no longer at leaf 0.
+    /// verifies at the reserved leaves, in the order it makes them: the leaf index, the bottom
+    /// layer's codeword, the top layer's codeword and the root. The registration contracts of
+    /// sys-asm have a test with one request for each check, which changes bit 0 of these bytes
+    /// of the signature. `roots` shows what each change does:
+    /// - Byte 3, of the leaf index. The signature is no longer at a reserved leaf.
     /// - Byte 4, of the bottom randomizer. The bottom layer's digest isn't a codeword.
     /// - Byte 20, of the first bottom chain value. The bottom digest is the same codeword and
     ///   the bottom tree has another root, so the top layer's digest isn't a codeword.
@@ -89,10 +93,10 @@ contract ProofOfPossessionTest is Test {
             assertTrue(bottomValid && topValid && top == bytes16(p.xmssPubkey));
             bytes16 signed = bottom;
 
-            p.signature[0] ^= 0x01;
-            assertEq(harness.signatureIndex(p.signature), 1);
+            p.signature[3] ^= 0x01;
+            assertGe(harness.signatureIndex(p.signature), reservedLeaves);
             assertFalse(harness.verify(p.xmssPubkey, p.message, p.signature));
-            p.signature[0] ^= 0x01;
+            p.signature[3] ^= 0x01;
 
             p.signature[4] ^= 0x01;
             (bottomValid,,,) = roots(p);
@@ -129,16 +133,22 @@ contract ProofOfPossessionTest is Test {
         assertFalse(verifies(p, popMessage(p)));
     }
 
-    /// `wrongLeaf` is a valid signature of the `M` of the first proof, by its key, at leaf 1. A
-    /// proof of possession must be at leaf 0.
-    function test_WrongLeafSignsTheMessageAtLeafOne() public view {
-        Proof memory p = proofAt(".wrongLeaf");
+    /// `leafOne`, `lastReservedLeaf` and `notReservedLeaf` are valid signatures of the `M` of the
+    /// first proof, by its key, at three other leaves: the second reserved leaf, the last one,
+    /// and the first leaf that isn't reserved. The registration contracts of sys-asm accept the
+    /// first two and must reject the third.
+    function test_OtherLeavesSignTheMessageOfTheFirstProof() public view {
+        string[3] memory names = [".leafOne", ".lastReservedLeaf", ".notReservedLeaf"];
+        uint256[3] memory leaves = [1, reservedLeaves - 1, reservedLeaves];
         Proof memory first = proof(0);
-        assertEq(p.blsPubkey, first.blsPubkey);
-        assertEq(p.xmssPubkey, first.xmssPubkey);
-        assertEq(p.message, popMessage(p));
-        assertEq(p.leafIndex, 1);
-        assertEq(harness.signatureIndex(p.signature), 1);
-        assertTrue(verifies(p, p.message));
+        for (uint256 i; i < names.length; i++) {
+            Proof memory p = proofAt(names[i]);
+            assertEq(p.blsPubkey, first.blsPubkey);
+            assertEq(p.xmssPubkey, first.xmssPubkey);
+            assertEq(p.message, popMessage(p));
+            assertEq(p.leafIndex, leaves[i]);
+            assertEq(harness.signatureIndex(p.signature), leaves[i]);
+            assertTrue(verifies(p, p.message));
+        }
     }
 }
