@@ -3,10 +3,11 @@ pragma solidity 0.8.38;
 
 import {Vm} from "forge-std/Vm.sol";
 
-/// The leanXMSS vectors: EthLib's, copied by `xmss/sync-vectors.sh`, and two kinds of cases in
+/// The leanXMSS vectors: EthLib's, copied by `xmss/sync-vectors.sh`, and three kinds of cases in
 /// the format of EthLib's. The fixed cases are built without a secret key at three leaves, and
 /// `LeanXmssReferenceTest` writes them. The cases at the reserved leaves and past them are signed
-/// with leanVM by the generator in `xmss/`.
+/// with leanVM by the generator in `xmss/`. The cases of the index check are for the verifier of
+/// sys-asm, and `LeanXmssWrapperTest` writes them.
 library LeanXmssVectors {
     // forge-lint: disable-next-line(screaming-snake-case-const)
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
@@ -19,6 +20,8 @@ library LeanXmssVectors {
     /// How many of those cases are at reserved leaves drawn from a hash, under their second
     /// key: `drawn_<i>`. It is `DRAWN_LEAVES` in the generator of `xmss/`.
     uint256 internal constant DRAWN_LEAVES = 16;
+    /// The `verify` cases that only the index check of the verifier of sys-asm rejects.
+    string internal constant INDEX_CHECK = "test/vectors/index_check/verify";
     /// The bits of the fixed leaf that has some nodes of its path on each side.
     uint32 internal constant MIXED_BITS = 0x5aa5;
 

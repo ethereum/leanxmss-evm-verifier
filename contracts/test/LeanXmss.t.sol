@@ -87,9 +87,9 @@ contract LeanXmssMemoryHarness {
 }
 
 /// The vectors are EthLib's, whose leanXMSS is the spec, so these tests check the Solidity code
-/// against the spec's own cases. Two tests also replay the cases of this repository that
-/// sys-asm copies: the fixed ones, which are built here, and the ones at the reserved leaves,
-/// which leanVM signed.
+/// against the spec's own cases. Three tests also replay the cases of this repository that
+/// sys-asm copies: the fixed ones, which are built here, the ones at the reserved leaves, which
+/// leanVM signed, and the ones of the index check.
 contract LeanXmssTest is Test {
     /// How many reserved leaves the cases at the reserved leaves draw under their second key,
     /// how many other keys they have, and how many reserved leaves each of those draws. They are
@@ -232,6 +232,26 @@ contract LeanXmssTest is Test {
             assertTrue(LeanXmssVectors.representable(cases[i]), cases[i].name);
             assertTrue(cases[i].expected, cases[i].name);
             checkBoth(cases[i]);
+        }
+    }
+
+    /// Every case of the index check is rejected. The case of bit `k` is at the leaf with only
+    /// that bit of its index set, for each bit of the last two index bytes. The verifier of
+    /// sys-asm would accept it without one bit of its mask, as `LeanXmssWrapperTest` checks,
+    /// and it doesn't follow the spec at those leaves.
+    function test_IndexCheckVerifyVectors() public view {
+        LeanXmssVectors.VerifyCase[] memory cases =
+            LeanXmssVectors.loadVerify(LeanXmssVectors.INDEX_CHECK);
+        assertEq(cases.length, 16);
+        for (uint256 k = 16; k < 32; k++) {
+            string memory dir = string.concat(
+                LeanXmssVectors.INDEX_CHECK, "/", numbered("verify_index_check_bit_", k)
+            );
+            LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.loadCase(dir);
+            assertTrue(LeanXmssVectors.representable(c), c.name);
+            assertEq(harness.signatureIndex(c.signature), 1 << k, c.name);
+            assertFalse(c.expected, c.name);
+            checkBoth(c);
         }
     }
 

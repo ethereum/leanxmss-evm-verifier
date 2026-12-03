@@ -1,8 +1,29 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.38;
 
+import {Vm} from "forge-std/Vm.sol";
 import {AgainstReference} from "./LeanXmssReference.t.sol";
+import {LeanXmssSysAsmModel} from "./helpers/LeanXmssSysAsmModel.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
+
+/// The model of the verifier of sys-asm, which takes its signature from calldata.
+contract LeanXmssSysAsmModelHarness {
+    function verify(uint32 mask, bytes32 publicKey, bytes32 message, bytes calldata signature)
+        external
+        pure
+        returns (bool)
+    {
+        return LeanXmssSysAsmModel.verify(mask, publicKey, message, signature);
+    }
+
+    function roots(bytes32 publicKey, bytes32 message, bytes calldata signature)
+        external
+        pure
+        returns (bool, bytes16, bool, bytes16)
+    {
+        return LeanXmssSysAsmModel.roots(publicKey, message, signature);
+    }
+}
 
 /// Runs the tests of `AgainstReference` on the leanXMSS verifier of ethereum/sys-asm, which is
 /// written in geas and only verifies at the reserved leaves of a key: its first ones, as many as
@@ -16,14 +37,32 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 /// about a later commit. Its calldata is `key (32) ‖ message (32) ‖ signature (2404)`. It returns
 /// the word 1 for a signature that verifies at a reserved leaf, and reverts with no data for
 /// anything else.
+///
+/// The verifier checks that the leaf is reserved before anything else, with a mask over the four
+/// index bytes. Past the first bottom tree it doesn't follow the spec, so there the tests above
+/// can't tell whether the mask rejects a signature or the rest of the code does. The tests at
+/// the end of this contract build signatures that only the mask rejects, and run them on the
+/// wrapper with other masks.
 contract LeanXmssWrapperTest is AgainstReference {
     address internal constant WRAPPER = address(uint160(uint256(keccak256("leanxmss_test"))));
+    /// The wrapper that `scripts/copy-wrapper.sh` assembles with the mask of `twoByteMask`.
+    address internal constant TWO_BYTE_MASK =
+        address(uint160(uint256(keccak256("leanxmss_test_two_byte_mask"))));
+    /// Where a test puts the wrapper with the mask it needs.
+    address internal constant OTHER_MASK =
+        address(uint160(uint256(keccak256("leanxmss_test with another mask"))));
 
     string internal constant SYS_ASM = "test/vectors/sys-asm/";
+    /// How many cases `indexCheckCase` has: one for each bit of the last two index bytes.
+    uint256 internal constant INDEX_CHECK = 16;
+
+    LeanXmssSysAsmModelHarness internal model;
 
     function setUp() public override {
         super.setUp();
         vm.etch(WRAPPER, code("leanxmss_test"));
+        vm.etch(TWO_BYTE_MASK, code("leanxmss_test_two_byte_mask"));
+        model = new LeanXmssSysAsmModelHarness();
         // EthLib's `valid_first_leaf`, the six at reserved leaves of `leanxmss_pop.json`, the
         // four built here and the ones at drawn reserved leaves.
         assertEq(keys.length, 11 + LeanXmssVectors.DRAWN_LEAVES);
@@ -143,7 +182,9 @@ contract LeanXmssWrapperTest is AgainstReference {
     }
 
     /// Of the cases at the reserved leaves and past them, which leanVM signed, the wrapper
-    /// accepts the ones at a reserved leaf and no other.
+    /// accepts the ones at a reserved leaf and no other. The wrapper with the mask of two bytes
+    /// gives the same answers: past the first bottom tree it rejects what the wrapper rejects,
+    /// since the code after the mask doesn't follow the spec there.
     function test_AcceptsTheReservedLeafCasesAtReservedLeaves() public view {
         LeanXmssVectors.VerifyCase[] memory cases =
             LeanXmssVectors.loadVerify(LeanXmssVectors.RESERVED);
@@ -154,6 +195,7 @@ contract LeanXmssWrapperTest is AgainstReference {
             uint32 leaf = leafOf(c.signature);
             bytes memory input = bytes.concat(c.publicKey, c.message, c.signature);
             assertEq(accepts(WRAPPER, input), leaf < reservedLeaves, c.name);
+            assertEq(accepts(TWO_BYTE_MASK, input), leaf < reservedLeaves, c.name);
             if (leaf < reservedLeaves) accepted++;
             if (leaf >> 16 != 0) pastTheFirstTree++;
         }
@@ -162,5 +204,221 @@ contract LeanXmssWrapperTest is AgainstReference {
         assertGt(accepted, 0);
         assertGt(cases.length, accepted + pastTheFirstTree);
         assertEq(pastTheFirstTree, 16);
+    }
+
+    // --- The check of the leaf index ---------------------------------------------------------
+
+    /// The mask of the wrapper, `not_reserved` in sys-asm: the bits that the index of a reserved
+    /// leaf doesn't have, over the four index bytes read as a big-endian number.
+    function reservedMask() internal view returns (uint32) {
+        return swap32(~(reservedLeaves - 1));
+    }
+
+    /// That mask without the bits of the last two index bytes, which are the low half of the
+    /// number. A wrapper with it accepts a signature past the first bottom tree, when the rest
+    /// of its code does.
+    function twoByteMask() internal view returns (uint32) {
+        return reservedMask() & 0xffff0000;
+    }
+
+    /// The bit of the mask for bit `k` of the leaf index.
+    function maskBit(uint256 k) internal pure returns (uint32) {
+        return swap32(uint32(1) << uint32(k));
+    }
+
+    function swap32(uint32 x) internal pure returns (uint32) {
+        return (x >> 24) | ((x >> 8) & 0xff00) | ((x << 8) & 0xff0000) | (x << 24);
+    }
+
+    /// The code of the wrapper with another mask. The wrapper pushes its mask once, as the
+    /// operand of a PUSH of the mask's size, and the operand is replaced.
+    function codeWithMask(uint32 mask) internal view returns (bytes memory wrapper) {
+        wrapper = code("leanxmss_test");
+        uint32 old = reservedMask();
+        uint256 size = old >> 24 != 0 ? 4 : old >> 16 != 0 ? 3 : old >> 8 != 0 ? 2 : 1;
+        assertEq(mask >> (8 * size), 0);
+        bytes memory push = new bytes(1 + size);
+        push[0] = bytes1(uint8(0x5f + size));
+        for (uint256 b; b < size; b++) {
+            push[1 + b] = bytes1(uint8(old >> (8 * (size - 1 - b))));
+        }
+        uint256[] memory found = occurrences(wrapper, push);
+        assertEq(found.length, 1, "the wrapper doesn't push its mask once");
+        for (uint256 b; b < size; b++) {
+            wrapper[found[0] + 1 + b] = bytes1(uint8(mask >> (8 * (size - 1 - b))));
+        }
+    }
+
+    /// Where `part` is in `whole`.
+    function occurrences(bytes memory whole, bytes memory part)
+        internal
+        pure
+        returns (uint256[] memory found)
+    {
+        found = new uint256[](whole.length);
+        uint256 n;
+        for (uint256 i; i + part.length <= whole.length; i++) {
+            bool same = true;
+            for (uint256 b; b < part.length && same; b++) {
+                same = whole[i + b] == part[b];
+            }
+            if (same) found[n++] = i;
+        }
+        assembly {
+            mstore(found, n)
+        }
+    }
+
+    /// The wrapper that sys-asm's assembler gives for the mask of two bytes is the wrapper with
+    /// that mask in place of its own, and nothing else changed. So the tests below run the code
+    /// of the wrapper, and `codeWithMask` changes the mask and only the mask.
+    function test_TheTwoByteMaskWrapperOnlyHasAnotherMask() public view {
+        assertEq(codeWithMask(twoByteMask()), code("leanxmss_test_two_byte_mask"));
+        assertEq(codeWithMask(reservedMask()), code("leanxmss_test"));
+        assertTrue(twoByteMask() != reservedMask());
+    }
+
+    /// A signature at `leaf` that the code of sys-asm accepts when its mask lets the leaf
+    /// through, built as `signatureAt` builds one that the spec accepts. The digests and the
+    /// roots are the ones of `LeanXmssSysAsmModel`: the top layer signs the root that the code
+    /// reaches in the bottom one, with the key of index zero.
+    function modelSignatureAt(uint32 leaf, uint256 salt, uint32[2] memory counters)
+        internal
+        view
+        returns (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig)
+    {
+        sig = new bytes(SIGNATURE_LENGTH);
+        fill(sig, 0, SIGNATURE_LENGTH, bytes32(salt));
+        writeIndex(sig, leaf);
+        key = keccak256(abi.encode(salt, "key"));
+        message = keccak256(abi.encode(salt, "message"));
+        bytes32[2] memory high = highBytes(salt);
+
+        (used[0],) = find(digestOf(key, 0, leaf, message, 32, high[0]), counters[0]);
+        if (used[0] == 0) return (used, key, message, sig);
+        write16(sig, 4, randomizer(high[0], used[0]));
+        (bool bottomValid, bytes16 bottom,,) = model.roots(key, message, sig);
+        assertTrue(bottomValid);
+        (used[1],) = find(digestOf(key, 1, 0, bottom, 16, high[1]), counters[1]);
+        if (used[1] == 0) return (used, key, message, sig);
+        write16(sig, TOP_LAYER, randomizer(high[1], used[1]));
+        (,, bool topValid, bytes16 top) = model.roots(key, message, sig);
+        assertTrue(topValid);
+        key = bytes32(top) | (key & LOW_HALF);
+    }
+
+    /// Case `k` of the index check, which is at the leaf with only bit `16 + k` of its index
+    /// set. The verifier of sys-asm would accept its signature without the bit of the mask for
+    /// that bit of the index, so the mask is all that rejects it. Its output is false: the
+    /// signature doesn't verify, since past the first bottom tree the code after the mask
+    /// doesn't follow the spec.
+    function indexCheckCase(uint256 k, uint32[2] memory counters)
+        internal
+        view
+        returns (uint32[2] memory used, Case memory c)
+    {
+        uint32 leaf = uint32(1) << uint32(16 + k);
+        uint256 salt = uint256(keccak256(abi.encode("index check", leaf)));
+        c.name = string.concat("bit_", vm.toString(16 + k));
+        (used, c.key, c.message, c.signature) = modelSignatureAt(leaf, salt, counters);
+    }
+
+    /// The directory of case `k` of the index check.
+    function indexCheckDir(uint256 k) internal pure returns (string memory) {
+        return
+            string.concat(
+                LeanXmssVectors.INDEX_CHECK, "/verify_index_check_bit_", vm.toString(16 + k)
+            );
+    }
+
+    /// Only the mask rejects each case of the index check. The two Solidity verifiers reject
+    /// it, as leanVM does, and so does the wrapper. The wrapper with the mask of two bytes
+    /// accepts it. So does the wrapper whose mask only lacks the bit of the case, and the
+    /// wrapper whose mask lacks any other single bit rejects it, so each bit of the last two
+    /// index bytes has a case that fails if the mask doesn't have it.
+    function test_OnlyTheMaskRejectsTheIndexCheckCases() public {
+        bytes[] memory inputs = new bytes[](INDEX_CHECK);
+        for (uint256 k; k < INDEX_CHECK; k++) {
+            LeanXmssVectors.VerifyCase memory file = LeanXmssVectors.loadCase(indexCheckDir(k));
+            (, Case memory c) = indexCheckCase(k, countersOf(file.signature));
+            inputs[k] = bytes.concat(c.key, c.message, c.signature);
+            assertEq(leafOf(c.signature), 1 << (16 + k), c.name);
+
+            assertFalse(referenceHarness.verify(c.key, c.message, c.signature), c.name);
+            assertFalse(accepts(WRAPPER, inputs[k]), c.name);
+            assertFalse(model.verify(reservedMask(), c.key, c.message, c.signature), c.name);
+
+            assertTrue(accepts(TWO_BYTE_MASK, inputs[k]), c.name);
+            assertTrue(model.verify(twoByteMask(), c.key, c.message, c.signature), c.name);
+        }
+        for (uint256 bit = 16; bit < 32; bit++) {
+            vm.etch(OTHER_MASK, codeWithMask(reservedMask() & ~maskBit(bit)));
+            for (uint256 k; k < INDEX_CHECK; k++) {
+                assertEq(accepts(OTHER_MASK, inputs[k]), bit == 16 + k);
+            }
+        }
+    }
+
+    /// The cases of the index check are the files of `test/vectors/index_check/verify`, which
+    /// sys-asm copies. Their randomizers are in the files and nowhere else, so writing the files
+    /// searches for them, which takes about 5B gas, more than a test has:
+    ///   LEANXMSS_WRITE_VECTORS=true FOUNDRY_GAS_LIMIT=200000000000 \
+    ///     forge test --match-test CasesAreCommitted
+    function test_IndexCheckCasesAreCommitted() public {
+        bool write = vm.envOr("LEANXMSS_WRITE_VECTORS", false);
+        if (write) {
+            tries = type(uint32).max;
+            vm.createDir(LeanXmssVectors.INDEX_CHECK, true);
+            Vm.DirEntry[] memory old = vm.readDir(LeanXmssVectors.INDEX_CHECK);
+            for (uint256 i; i < old.length; i++) {
+                if (old[i].isDir) vm.removeDir(old[i].path, true);
+            }
+        }
+        for (uint256 k; k < INDEX_CHECK; k++) {
+            string memory file = string.concat(indexCheckDir(k), "/data.yaml");
+            uint32[2] memory counters;
+            if (!write) {
+                assertTrue(vm.exists(file), string.concat(file, " is missing"));
+                counters = countersOf(LeanXmssVectors.loadCase(indexCheckDir(k)).signature);
+            }
+            (uint32[2] memory used, Case memory c) = indexCheckCase(k, counters);
+            assertTrue(used[1] != 0);
+            if (write) {
+                vm.createDir(indexCheckDir(k), true);
+                vm.writeFile(file, yaml(c));
+            }
+            assertTrue(
+                LeanXmssVectors.eq(vm.readFile(file), yaml(c)),
+                string.concat(file, " isn't the case built here")
+            );
+        }
+        Vm.DirEntry[] memory entries = vm.readDir(LeanXmssVectors.INDEX_CHECK);
+        uint256 dirs;
+        for (uint256 i; i < entries.length; i++) {
+            if (entries[i].isDir) dirs++;
+        }
+        assertEq(dirs, INDEX_CHECK, "a directory isn't a case");
+    }
+
+    /// The same as the cases of the index check at a random leaf past the first bottom tree,
+    /// with any bits in its last two index bytes and a reserved leaf in the first two. The
+    /// bottom path then has nodes on both sides, under addresses that keep the last two bytes.
+    /// The wrapper with the mask of two bytes accepts the signature, and the wrapper and the
+    /// reference reject it.
+    ///
+    /// forge-config: default.fuzz.runs = 2
+    /// forge-config: deep.fuzz.runs = 250
+    function testFuzz_OnlyTheMaskRejectsPastTheFirstTree(uint32 leaf, uint256 salt) public view {
+        if (leaf >> 16 == 0) leaf |= uint32(1) << uint32(16 + salt % 16);
+        leaf = (leaf & 0xffff0000) | ((leaf & 0xffff) % reservedLeaves);
+        (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig) =
+            modelSignatureAt(leaf, salt, [uint32(0), 0]);
+        vm.assume(used[1] != 0);
+        bytes memory input = bytes.concat(key, message, sig);
+        assertTrue(accepts(TWO_BYTE_MASK, input));
+        assertTrue(model.verify(twoByteMask(), key, message, sig));
+        assertFalse(accepts(WRAPPER, input));
+        assertFalse(model.verify(reservedMask(), key, message, sig));
+        assertFalse(referenceHarness.verify(key, message, sig));
     }
 }
