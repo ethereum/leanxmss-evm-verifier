@@ -10,19 +10,21 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 /// other leaf indices and other digits, and digests that are almost codewords. The verifier under
 /// test is the one behind `verifies`. `LeanXmssReferenceTest`, at the end of this file, runs these
 /// tests on the unrolled verifier, and `LeanXmssWrapperTest` on the one of sys-asm, which only
-/// verifies at leaf zero.
+/// verifies at the reserved leaves of a key.
 ///
 /// The tests build their signatures without a secret key, since verifying only recomputes a root:
 /// the chain values and the siblings are random, and the public key has the root the reference
 /// reaches. What costs is the randomizers. A layer's digest has to be a codeword, about one
 /// digest in a million is one, and so finding a randomizer takes about 150M gas. The tests on
-/// fixed cases have the randomizers they found before, as the counters in `validCounters`,
-/// `leafZeroCounters`, `lastChainsCounters` and `closeCounters`. The fuzz tests search for theirs,
-/// so they run twice by default and 250 times with `FOUNDRY_PROFILE=deep`.
+/// fixed cases have the randomizers they found before, as the counters of `validCounters` and
+/// `fixedCounters`. The fuzz tests search for theirs, so they run twice by default and 250 times
+/// with `FOUNDRY_PROFILE=deep`.
 ///
-/// The fixed cases at leaf zero are also `verify` cases in EthLib's format, in
-/// `test/vectors/leaf0`. The registration contracts of ethereum/sys-asm include a verifier that
-/// only verifies at leaf zero, and its tests replay them. See `leafZeroCases`.
+/// The fixed cases are the same 66 at each of three leaves: leaf zero, the last reserved leaf
+/// and a reserved leaf between them. They are also `verify` cases in EthLib's format, in
+/// `test/vectors/leaf0`, `test/vectors/leaf_last` and `test/vectors/leaf_mixed`. The registration
+/// contracts of ethereum/sys-asm include a verifier that only verifies at the reserved leaves,
+/// and its tests replay them. See `fixedCases`.
 abstract contract AgainstReference is Test {
     uint256 internal constant SIGNATURE_LENGTH = 2404;
     uint256 internal constant TOP_LAYER = 1204;
@@ -31,12 +33,16 @@ abstract contract AgainstReference is Test {
     uint256 internal constant ANY_BIT = 0x10000;
     /// How many signatures `test_VerifiesWhatTheReferenceDoes` builds.
     uint256 internal constant VALID = 48;
-    /// How many signatures `test_VerifiesAtLeafZero` builds.
-    uint256 internal constant LEAF_ZERO_VALID = 4;
-    /// How many signatures `test_VerifiesTheLastChainsAtEachDigit` builds.
+    /// How many signatures `test_VerifiesAtTheFixedLeaves` builds at each leaf.
+    uint256 internal constant FIXED_VALID = 4;
+    /// How many signatures `test_VerifiesTheLastChainsAtEachDigit` builds at each leaf.
     uint256 internal constant LAST_CHAINS = 4;
-    /// How many cases `closeCase` has, half of them in each layer.
+    /// How many cases `closeCase` has at each leaf, half of them in each layer.
     uint256 internal constant CLOSE = 56;
+    /// How many of the fixed cases at a leaf have randomizers of their own: the ones above.
+    uint256 internal constant FIXED_SEARCHED = FIXED_VALID + LAST_CHAINS + CLOSE;
+    /// How many fixed cases a leaf has: those and the two of `otherTop`.
+    uint256 internal constant FIXED = FIXED_SEARCHED + 2;
     /// For `Wanted.last`: the digits of the last two chains are the ones in its low four bits.
     uint256 internal constant PINNED = 0x10;
 
@@ -75,8 +81,8 @@ abstract contract AgainstReference is Test {
         uint256 last;
     }
 
-    /// A `verify` case: the name of its directory after `verify_leaf0_`, the three fields of
-    /// its input, and its output.
+    /// A `verify` case: the name of its directory after `verify_` and the name of its leaf, the
+    /// three fields of its input, and its output.
     struct Case {
         string name;
         bytes32 key;
@@ -97,22 +103,37 @@ abstract contract AgainstReference is Test {
 
     LeanXmssReferenceHarness internal referenceHarness;
 
+    /// The number of reserved leaves of a key. See `LeanXmssVectors.reservedLeaves`.
+    uint32 internal reservedLeaves;
+
     /// Cases that verify, at the leaves where the verifier under test verifies: EthLib's, the
-    /// four at leaf zero of `leanxmss_pop.json`, which leanVM signed, and the signatures of
-    /// `test_VerifiesAtLeafZero`.
+    /// seven signatures of `leanxmss_pop.json`, which leanVM signed, the signatures of
+    /// `test_VerifiesAtTheFixedLeaves` at leaf zero, and the cases `drawn_<i>` of the reserved
+    /// leaves, which leanVM signed at as many reserved leaves drawn from a hash. Four of the
+    /// seven are at leaf zero, and the others are at leaf one, at the last reserved leaf and at
+    /// the first one that isn't reserved.
     bytes32[] internal keys;
     bytes32[] internal messages;
     bytes[] internal signatures;
 
     function setUp() public virtual {
         referenceHarness = new LeanXmssReferenceHarness();
+        reservedLeaves = LeanXmssVectors.reservedLeaves();
         LeanXmssVectors.VerifyCase[] memory cases = LeanXmssVectors.loadVerify();
         for (uint256 i; i < cases.length; i++) {
             if (!cases[i].expected) continue;
             add(bytes32(cases[i].publicKey), bytes32(cases[i].message), cases[i].signature);
         }
-        string memory pop = vm.readFile("test/vectors/leanxmss_pop.json");
-        string[4] memory proofs = [".proofs[0]", ".proofs[1]", ".proofs[2]", ".noDomain"];
+        string memory pop = vm.readFile(LeanXmssVectors.POP);
+        string[7] memory proofs = [
+            ".proofs[0]",
+            ".proofs[1]",
+            ".proofs[2]",
+            ".noDomain",
+            ".leafOne",
+            ".lastReservedLeaf",
+            ".notReservedLeaf"
+        ];
         for (uint256 i; i < proofs.length; i++) {
             add(
                 vm.parseJsonBytes32(pop, string.concat(proofs[i], ".xmssPubkey")),
@@ -120,10 +141,16 @@ abstract contract AgainstReference is Test {
                 vm.parseJsonBytes(pop, string.concat(proofs[i], ".signature"))
             );
         }
-        uint32[2][LEAF_ZERO_VALID] memory counters = leafZeroCounters();
-        for (uint256 i; i < LEAF_ZERO_VALID; i++) {
-            (, bytes32 key, bytes32 message, bytes memory sig,) = leafZeroValid(i, counters[i]);
+        uint32[2][] memory counters = fixedCounters(fixedLeaves()[0]);
+        for (uint256 i; i < FIXED_VALID; i++) {
+            (, bytes32 key, bytes32 message, bytes memory sig,) = validAt(0, i, counters[i]);
             add(key, message, sig);
+        }
+        for (uint256 i; i < LeanXmssVectors.DRAWN_LEAVES; i++) {
+            LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.loadCase(
+                string.concat(LeanXmssVectors.RESERVED, "/verify_reserved_drawn_", vm.toString(i))
+            );
+            add(bytes32(c.publicKey), bytes32(c.message), c.signature);
         }
     }
 
@@ -148,7 +175,7 @@ abstract contract AgainstReference is Test {
 
     /// Whether the verifier under test verifies at `leaf`. At any other leaf it has to reject
     /// every signature, also the ones the reference accepts.
-    function verifiesAt(uint32 leaf) internal pure virtual returns (bool);
+    function verifiesAt(uint32 leaf) internal view virtual returns (bool);
 
     // --- Signatures that verify --------------------------------------------------------------
 
@@ -184,60 +211,66 @@ abstract contract AgainstReference is Test {
         assertEveryArm(taken);
     }
 
-    /// Both verifiers accept each of the `LEAF_ZERO_VALID` signatures at leaf zero, and agree on
-    /// copies of them. Together they take every arm of a verifier whose chains run in a loop
-    /// over the bytes of the digest, which is how the one in sys-asm is written: each of the
-    /// four positions of a chain in its byte at each of the four digits, in each layer.
+    /// Both verifiers accept each of the `FIXED_VALID` signatures at each fixed leaf, and agree
+    /// on copies of them. At each leaf, together they take every arm of a verifier whose chains
+    /// run in a loop over the bytes of the digest, which is how the one in sys-asm is written:
+    /// each of the four positions of a chain in its byte at each of the four digits, in each
+    /// layer.
     ///
     /// The randomizers of these have random bytes before their counter, and the first byte isn't
     /// zero. In the bottom one that is the byte after the leaf index, so a verifier that reads
     /// more than four bytes as the index rejects these signatures. A verifier that hashes less
     /// than the 16 bytes of a randomizer gets another digest.
-    function test_VerifiesAtLeafZero() public view {
-        uint32[2][LEAF_ZERO_VALID] memory counters = leafZeroCounters();
-        bool[4][58][2] memory taken;
-        for (uint256 i; i < LEAF_ZERO_VALID; i++) {
-            (
-                uint32[2] memory used,
-                bytes32 key,
-                bytes32 message,
-                bytes memory sig,
-                uint256[2] memory digests
-            ) = leafZeroValid(i, counters[i]);
-            assertEq(used[1], counters[i][1]);
-            check(key, message, sig, i);
-            take(taken, digests);
+    function test_VerifiesAtTheFixedLeaves() public view {
+        LeanXmssVectors.FixedLeaf[3] memory fixedAt = fixedLeaves();
+        for (uint256 f; f < fixedAt.length; f++) {
+            uint32[2][] memory counters = fixedCounters(fixedAt[f]);
+            bool[4][58][2] memory taken;
+            for (uint256 i; i < FIXED_VALID; i++) {
+                (
+                    uint32[2] memory used,
+                    bytes32 key,
+                    bytes32 message,
+                    bytes memory sig,
+                    uint256[2] memory digests
+                ) = validAt(fixedAt[f].leaf, i, counters[i]);
+                assertEq(used[1], counters[i][1]);
+                check(key, message, sig, i);
+                take(taken, digests);
+            }
+            assertEveryLoopArm(taken);
         }
-        assertEveryLoopArm(taken);
     }
 
-    /// Both verifiers accept four signatures at leaf zero in which the last two chains, 56 and
-    /// 57, have each of the four digits, in both layers. A verifier whose chains run in a loop
-    /// over the bytes of the digest, four chains in a pass, leaves the loop in the middle of
-    /// its last pass, after those two chains. These signatures take that way out after each
+    /// Both verifiers accept four signatures at each fixed leaf in which the last two chains, 56
+    /// and 57, have each of the four digits, in both layers. A verifier whose chains run in a
+    /// loop over the bytes of the digest, four chains in a pass, leaves the loop in the middle
+    /// of its last pass, after those two chains. These signatures take that way out after each
     /// digit.
     function test_VerifiesTheLastChainsAtEachDigit() public view {
-        uint32[2][LAST_CHAINS] memory counters = lastChainsCounters();
-        bool[4][58][2] memory taken;
-        for (uint256 i; i < LAST_CHAINS; i++) {
-            (
-                uint32[2] memory used,
-                bytes32 key,
-                bytes32 message,
-                bytes memory sig,
-                uint256[2] memory digests
-            ) = lastChains(i, counters[i]);
-            assertEq(used[1], counters[i][1]);
-            check(key, message, sig, i);
-            take(taken, digests);
+        LeanXmssVectors.FixedLeaf[3] memory fixedAt = fixedLeaves();
+        for (uint256 f; f < fixedAt.length; f++) {
+            uint32[2][] memory counters = fixedCounters(fixedAt[f]);
+            bool[4][58][2] memory taken;
+            for (uint256 i; i < LAST_CHAINS; i++) {
+                (
+                    uint32[2] memory used,
+                    bytes32 key,
+                    bytes32 message,
+                    bytes memory sig,
+                    uint256[2] memory digests
+                ) = lastChainsAt(fixedAt[f].leaf, i, counters[FIXED_VALID + i]);
+                assertEq(used[1], counters[FIXED_VALID + i][1]);
+                check(key, message, sig, i);
+                take(taken, digests);
+            }
+            assertLastChains(taken);
         }
-        assertLastChains(taken);
     }
 
-    /// The same at a random leaf index and with random contents, so with other digits in every
-    /// run. A quarter of the runs are at leaf zero, where a proof of possession is, and a
-    /// quarter in the first tree, where only the top path is at index zero. A verifier that
-    /// doesn't verify at the leaf of a run gets leaf zero.
+    /// The same at the leaf index of `leafOfRun` and with random contents, so with other digits
+    /// in every run. The verifier under test has to reject the signature of a run at a leaf
+    /// where it doesn't verify, which the reference accepts.
     ///
     /// A run builds a signature, so the contracts that run this test and the next slow one set
     /// how many runs they take, in `forge-config` lines. Forge doesn't read those lines from an
@@ -247,13 +280,46 @@ abstract contract AgainstReference is Test {
         view
         virtual
     {
-        if (shape % 4 == 0) leaf = 0;
-        if (shape % 4 == 1) leaf &= 0xffff;
-        if (shape % 4 == 2) leaf &= 0xffff0000;
-        if (!verifiesAt(leaf)) leaf = 0;
+        leaf = leafOfRun(leaf, shape);
         (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig,) =
             signatureAt(leaf, salt, [uint32(0), 0], Wanted(highBytes(salt), 0));
         vm.assume(used[1] != 0);
+        check(key, message, sig, salt);
+    }
+
+    /// The leaf of a run of `testFuzz_VerifiesWhatTheReferenceDoes`, from a random one. A
+    /// quarter of the runs are at leaf zero, a quarter in the first tree, where only the top
+    /// path is at index zero, and a quarter at the first leaf of a tree.
+    function leafOfRun(uint32 leaf, uint8 shape) internal view virtual returns (uint32) {
+        if (shape % 4 == 0) return 0;
+        if (shape % 4 == 1) return leaf & 0xffff;
+        if (shape % 4 == 2) return leaf & 0xffff0000;
+        return leaf;
+    }
+
+    /// Both verifiers agree on the cases at the reserved leaves and past them, which leanVM
+    /// signed under eight keys, and on copies of them. Every signature verifies, so the verifier
+    /// under test accepts the ones at the leaves where it verifies.
+    function test_AgreesOnTheReservedLeafCases() public view {
+        LeanXmssVectors.VerifyCase[] memory cases =
+            LeanXmssVectors.loadVerify(LeanXmssVectors.RESERVED);
+        uint256 reserved;
+        for (uint256 i; i < cases.length; i++) {
+            LeanXmssVectors.VerifyCase memory c = cases[i];
+            assertTrue(c.expected, c.name);
+            if (leafOf(c.signature) < reservedLeaves) reserved++;
+            this.checkInItsOwnCall(bytes32(c.publicKey), bytes32(c.message), c.signature, i);
+        }
+        assertGt(reserved, 0);
+        assertGt(cases.length, reserved);
+    }
+
+    /// `check`, in a call of its own, so that a test of many cases doesn't keep the memory of
+    /// every one of them.
+    function checkInItsOwnCall(bytes32 key, bytes32 message, bytes calldata sig, uint256 salt)
+        external
+        view
+    {
         check(key, message, sig, salt);
     }
 
@@ -311,28 +377,33 @@ abstract contract AgainstReference is Test {
     /// Both verifiers reject a signature that only the codeword check rejects. One layer's digest
     /// is a codeword and the other's is close to one, and the public key has the root that the
     /// chains and the paths reach anyway, so a verifier that let the digest through would accept.
-    /// See `closeCase` for the cases.
+    /// See `closeCase` for the cases, which each fixed leaf has.
     function test_RejectsADigestThatIsNotACodeword() public view {
-        uint32[2][CLOSE] memory counters = closeCounters();
-        for (uint256 i; i < CLOSE; i++) {
-            (uint32[2] memory used,,,) = checkClose(closeCase(i), i, counters[i]);
-            assertEq(used[1], counters[i][1]);
+        LeanXmssVectors.FixedLeaf[3] memory fixedAt = fixedLeaves();
+        for (uint256 f; f < fixedAt.length; f++) {
+            uint32[2][] memory counters = fixedCounters(fixedAt[f]);
+            uint32 leaf = fixedAt[f].leaf;
+            for (uint256 i; i < CLOSE; i++) {
+                uint32[2] memory known = counters[FIXED_VALID + LAST_CHAINS + i];
+                (uint32[2] memory used,,,) =
+                    checkClose(closeCase(leaf, i), closeSalt(leaf, i), known);
+                assertEq(used[1], known[1]);
+            }
         }
     }
 
-    /// The same with random contents and at a random leaf index, or at leaf zero, which is also
-    /// where a verifier that doesn't verify at the random one gets it. The digest is
-    /// close to a codeword in one of six ways. Its digits past the 58th are zero and its sum is
-    /// 105, 107, or anything but 106. Or its 64 digits sum to 106 with some bit past the 58th set,
-    /// or with exactly one of the twelve. Or exactly one of the twelve is set and its first 58
-    /// digits sum to 106.
+    /// The same with random contents and at the leaf index of `leafOfCloseRun`, where the
+    /// verifier under test verifies. The digest is close to a codeword in one of six ways. Its
+    /// digits past the 58th are zero and its sum is 105, 107, or anything but 106. Or its 64
+    /// digits sum to 106 with some bit past the 58th set, or with exactly one of the twelve. Or
+    /// exactly one of the twelve is set and its first 58 digits sum to 106.
     function testFuzz_RejectsADigestThatIsNotACodeword(uint8 kind, uint256 salt)
         public
         view
         virtual
     {
-        Close memory c = Close(kind & 4 == 0 ? 0 : uint32(salt), kind & 8 == 0, 0, 106, true);
-        if (!verifiesAt(c.leaf)) c.leaf = 0;
+        Close memory c = Close(leafOfCloseRun(uint32(salt), kind), kind & 8 == 0, 0, 106, true);
+        assertTrue(verifiesAt(c.leaf));
         uint256 bit = (salt >> 32) % 12;
         if (kind % 6 == 0) c.sum = 105;
         if (kind % 6 == 1) c.sum = 107;
@@ -344,8 +415,15 @@ abstract contract AgainstReference is Test {
         vm.assume(used[1] != 0);
     }
 
-    /// The cases of `test_RejectsADigestThatIsNotACodeword`, all at leaf zero: 28 digests, in
-    /// the bottom layer and then in the top one. The first twelve have one of the twelve bits
+    /// The leaf of a run of `testFuzz_RejectsADigestThatIsNotACodeword`, from a random one: leaf
+    /// zero in half of the runs. The verifier under test has to verify at it, since at any
+    /// other leaf it rejects the signature whatever its digests are.
+    function leafOfCloseRun(uint32 leaf, uint8 kind) internal view virtual returns (uint32) {
+        return kind & 4 == 0 ? 0 : leaf;
+    }
+
+    /// The cases of `test_RejectsADigestThatIsNotACodeword` at `leaf`: 28 digests, in the
+    /// bottom layer and then in the top one. The first twelve have one of the twelve bits
     /// past the 58th digit set, and the 64 digits sum to 106. The thirteenth has any of those
     /// bits set. The next three have those bits zero and a sum of 105, of 107, and of anything
     /// but 106. The last twelve have one of the twelve bits set again, and the first 58 digits
@@ -355,8 +433,8 @@ abstract contract AgainstReference is Test {
     /// kind the first 58 digits sum to 105 or 104, so a check that only sums those rejects the
     /// digest whatever its test of the other digits does. The first kind catches a wrong test
     /// in a check that sums the 64 digits, and the second kind in one that sums the first 58.
-    function closeCase(uint256 i) internal pure returns (Close memory c) {
-        c = Close(0, i < CLOSE / 2, 0, 106, true);
+    function closeCase(uint32 leaf, uint256 i) internal pure returns (Close memory c) {
+        c = Close(leaf, i < CLOSE / 2, 0, 106, true);
         uint256 kind = i % (CLOSE / 2);
         if (kind < 12) c.past = pastBit(kind);
         if (kind == 12) c.past = ANY_BIT;
@@ -366,7 +444,12 @@ abstract contract AgainstReference is Test {
         if (kind >= 16) (c.past, c.sum) = (pastBit(kind - 16), 106 + pastValue(kind - 16));
     }
 
-    /// The name of case `i` of `closeCase` in `leafZeroCases`.
+    /// The salt that case `i` of `closeCase` at `leaf` is built from.
+    function closeSalt(uint32 leaf, uint256 i) internal pure returns (uint256) {
+        return fixedSalt(leaf, "close", 0) + i;
+    }
+
+    /// The name of case `i` of `closeCase` in `fixedCases`.
     function closeName(uint256 i) internal pure returns (string memory) {
         string memory layer = i < CLOSE / 2 ? "bottom_" : "top_";
         uint256 kind = i % (CLOSE / 2);
@@ -452,62 +535,150 @@ abstract contract AgainstReference is Test {
         assertFalse(verifies(key, message, sig));
     }
 
-    // --- The cases at leaf zero --------------------------------------------------------------
+    // --- The fixed cases ---------------------------------------------------------------------
 
-    /// The `verify` cases at leaf zero, after checking that both verifiers give the output of
-    /// each one. First the signatures of `test_VerifiesAtLeafZero` and the ones of
+    /// The leaves of the fixed cases: leaf zero, the last reserved leaf and a reserved leaf
+    /// between them.
+    function fixedLeaves() internal view returns (LeanXmssVectors.FixedLeaf[3] memory) {
+        return LeanXmssVectors.fixedLeaves(reservedLeaves);
+    }
+
+    /// The `verify` cases at a fixed leaf, after checking that both verifiers give the output
+    /// of each one. First the signatures of `test_VerifiesAtTheFixedLeaves` and the ones of
     /// `test_VerifiesTheLastChainsAtEachDigit`, which verify. Then the two cases of `otherTop`.
     /// Then the cases of `closeCase`, which only the codeword check rejects.
-    function leafZeroCases() internal view returns (Case[] memory cases) {
-        cases = new Case[](LEAF_ZERO_VALID + LAST_CHAINS + 2 + CLOSE);
+    ///
+    /// `counters` has the two randomizers of each case that has its own, in that order, or
+    /// zeros to search for them.
+    function fixedCases(LeanXmssVectors.FixedLeaf memory fixedAt, uint32[2][] memory counters)
+        internal
+        view
+        returns (Case[] memory cases)
+    {
+        uint32 leaf = fixedAt.leaf;
+        assertTrue(verifiesAt(leaf));
+        assertEq(counters.length, FIXED_SEARCHED);
+        cases = new Case[](FIXED);
         uint256 n;
-        uint32[2][LEAF_ZERO_VALID] memory valid = leafZeroCounters();
-        for (uint256 i; i < LEAF_ZERO_VALID; i++) {
+        uint256 k;
+        for (uint256 i; i < FIXED_VALID; i++) {
             (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig,) =
-                leafZeroValid(i, valid[i]);
-            assertTrue(valid[i][1] != 0 && used[1] == valid[i][1]);
+                validAt(leaf, i, counters[k++]);
+            assertTrue(used[1] != 0);
             cases[n++] = Case(string.concat("valid_", vm.toString(i)), key, message, sig, true);
         }
-        uint32[2][LAST_CHAINS] memory last = lastChainsCounters();
         for (uint256 i; i < LAST_CHAINS; i++) {
             (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig,) =
-                lastChains(i, last[i]);
-            assertTrue(last[i][1] != 0 && used[1] == last[i][1]);
+                lastChainsAt(leaf, i, counters[k++]);
+            assertTrue(used[1] != 0);
             string memory name = string.concat("last_chains_", vm.toString(i));
             cases[n++] = Case(name, key, message, sig, true);
         }
-        (cases[n], cases[n + 1]) = otherTop(cases[0]);
+        (cases[n], cases[n + 1]) = otherTop(cases[0], leaf);
         n += 2;
-        uint32[2][CLOSE] memory close = closeCounters();
         for (uint256 i; i < CLOSE; i++) {
             (uint32[2] memory used, bytes32 key, bytes32 message, bytes memory sig) =
-                checkClose(closeCase(i), i, close[i]);
-            assertTrue(close[i][1] != 0 && used[1] == close[i][1]);
+                checkClose(closeCase(leaf, i), closeSalt(leaf, i), counters[k++]);
+            assertTrue(used[1] != 0);
             cases[n++] = Case(closeName(i), key, message, sig, false);
         }
         for (uint256 i; i < cases.length; i++) {
             Case memory c = cases[i];
-            assertEq(bytes4(c.signature), bytes4(0), c.name);
+            assertEq(leafOf(c.signature), leaf, c.name);
             assertEq(referenceHarness.verify(c.key, c.message, c.signature), c.output, c.name);
             assertEq(verifies(c.key, c.message, c.signature), c.output, c.name);
         }
     }
 
-    /// Two cases from the valid case `first`, as in `testFuzz_ReachesTheReferenceRoot`. Its top
-    /// layer gets other chain values and siblings, which keep the layer's digest and reach
-    /// another root. The signature verifies under that root, and doesn't under the old one.
-    function otherTop(Case memory first)
+    /// The names of the fixed cases that have randomizers of their own, in the order of
+    /// `fixedCases`.
+    function searchedNames() internal pure returns (string[] memory names) {
+        names = new string[](FIXED_SEARCHED);
+        uint256 n;
+        for (uint256 i; i < FIXED_VALID; i++) {
+            names[n++] = string.concat("valid_", vm.toString(i));
+        }
+        for (uint256 i; i < LAST_CHAINS; i++) {
+            names[n++] = string.concat("last_chains_", vm.toString(i));
+        }
+        for (uint256 i; i < CLOSE; i++) {
+            names[n++] = closeName(i);
+        }
+    }
+
+    /// The counters of the two randomizers of each fixed case at a leaf that has its own, in
+    /// the order of `fixedCases`. At leaf zero they are in the tables at the end of this
+    /// contract. The other two leaves depend on the number of reserved leaves, so their counters
+    /// are read from the randomizers in the files of their cases, which the tests check against
+    /// the cases they build. Writing those files searches for the counters.
+    function fixedCounters(LeanXmssVectors.FixedLeaf memory fixedAt)
+        internal
+        view
+        returns (uint32[2][] memory counters)
+    {
+        counters = new uint32[2][](FIXED_SEARCHED);
+        if (fixedAt.leaf == 0) {
+            uint32[2][FIXED_VALID] memory valid = leafZeroCounters();
+            uint32[2][LAST_CHAINS] memory last = lastChainsCounters();
+            uint32[2][CLOSE] memory close = closeCounters();
+            uint256 n;
+            for (uint256 i; i < FIXED_VALID; i++) {
+                counters[n++] = valid[i];
+            }
+            for (uint256 i; i < LAST_CHAINS; i++) {
+                counters[n++] = last[i];
+            }
+            for (uint256 i; i < CLOSE; i++) {
+                counters[n++] = close[i];
+            }
+            return counters;
+        }
+        string[] memory names = searchedNames();
+        for (uint256 i; i < names.length; i++) {
+            string memory dir = LeanXmssVectors.fixedCaseDir(fixedAt, names[i]);
+            require(
+                vm.exists(string.concat(dir, "/data.yaml")),
+                string.concat(dir, " is missing: write the fixed cases again")
+            );
+            counters[i] = countersOf(LeanXmssVectors.loadCase(dir).signature);
+        }
+    }
+
+    /// The counters of the two randomizers of a signature: the last four bytes of each one.
+    function countersOf(bytes memory sig) internal pure returns (uint32[2] memory counters) {
+        for (uint256 b; b < 4; b++) {
+            counters[0] = (counters[0] << 8) | uint8(sig[16 + b]);
+            counters[1] = (counters[1] << 8) | uint8(sig[TOP_LAYER + 12 + b]);
+        }
+    }
+
+    /// Two cases from the valid case `first` at `leaf`, as in `testFuzz_ReachesTheReferenceRoot`.
+    /// Its top layer gets other chain values and siblings, which keep the layer's digest and
+    /// reach another root. The signature verifies under that root, and doesn't under the old
+    /// one.
+    function otherTop(Case memory first, uint32 leaf)
         internal
         view
         returns (Case memory newRoot, Case memory oldRoot)
     {
         bytes memory sig = bytes.concat(first.signature);
-        fill(sig, TOP_LAYER + 16, SIGNATURE_LENGTH, keccak256("other top layer"));
+        bytes32 seed = bytes32(fixedSalt(leaf, "other top", uint256(keccak256("other top layer"))));
+        fill(sig, TOP_LAYER + 16, SIGNATURE_LENGTH, seed);
         (bool valid, bytes16 top) = referenceHarness.root(first.key, first.message, sig);
         assertTrue(valid);
         bytes32 key = bytes32(top) | (first.key & LOW_HALF);
         newRoot = Case("other_top_new_root", key, first.message, sig, true);
         oldRoot = Case("other_top_old_root", first.key, first.message, sig, false);
+    }
+
+    /// The salt that the first fixed case of a kind at `leaf` is built from. The cases at leaf
+    /// zero are older than the ones at the other leaves, and keep the salts they had.
+    function fixedSalt(uint32 leaf, string memory kind, uint256 atLeafZero)
+        internal
+        pure
+        returns (uint256)
+    {
+        return leaf == 0 ? atLeafZero : uint256(keccak256(abi.encode(kind, leaf)));
     }
 
     /// The `data.yaml` of a case, in the flat form of EthLib's `verify` cases, which the loaders
@@ -563,9 +734,9 @@ abstract contract AgainstReference is Test {
         key = bytes32(top) | (key & LOW_HALF);
     }
 
-    /// Signature `i` of `test_VerifiesAtLeafZero`, as `signatureAt` returns it. Its randomizers
-    /// have the bytes of `highBytes` before their counters.
-    function leafZeroValid(uint256 i, uint32[2] memory counters)
+    /// Signature `i` of `test_VerifiesAtTheFixedLeaves` at `leaf`, as `signatureAt` returns it.
+    /// Its randomizers have the bytes of `highBytes` before their counters.
+    function validAt(uint32 leaf, uint256 i, uint32[2] memory counters)
         internal
         view
         returns (
@@ -576,16 +747,16 @@ abstract contract AgainstReference is Test {
             uint256[2] memory digests
         )
     {
-        uint256 salt = uint256(keccak256("valid at leaf zero")) + i;
+        uint256 salt = fixedSalt(leaf, "valid", uint256(keccak256("valid at leaf zero"))) + i;
         (used, key, message, sig, digests) =
-            signatureAt(0, salt, counters, Wanted(highBytes(salt), 0));
+            signatureAt(leaf, salt, counters, Wanted(highBytes(salt), 0));
         if (used[1] == 0) return (used, key, message, sig, digests);
         assertTrue(sig[4] != 0 && sig[TOP_LAYER] != 0);
     }
 
-    /// Signature `i` of `test_VerifiesTheLastChainsAtEachDigit`, as `signatureAt` returns it. In
-    /// both layers chain 56 has the digit `i` and chain 57 the digit `3 - i`.
-    function lastChains(uint256 i, uint32[2] memory counters)
+    /// Signature `i` of `test_VerifiesTheLastChainsAtEachDigit` at `leaf`, as `signatureAt`
+    /// returns it. In both layers chain 56 has the digit `i` and chain 57 the digit `3 - i`.
+    function lastChainsAt(uint32 leaf, uint256 i, uint32[2] memory counters)
         internal
         view
         returns (
@@ -596,9 +767,11 @@ abstract contract AgainstReference is Test {
             uint256[2] memory digests
         )
     {
-        uint256 salt = uint256(keccak256("last chains at leaf zero")) + i;
+        uint256 salt = fixedSalt(
+            leaf, "last chains", uint256(keccak256("last chains at leaf zero"))
+        ) + i;
         Wanted memory wanted = Wanted(highBytes(salt), PINNED | i | ((3 - i) << 2));
-        return signatureAt(0, salt, counters, wanted);
+        return signatureAt(leaf, salt, counters, wanted);
     }
 
     /// The search for the codeword of layer `layer` of a signature at `leaf`, with what `wanted`
@@ -887,8 +1060,8 @@ abstract contract AgainstReference is Test {
         ];
     }
 
-    /// The same for each signature of `test_VerifiesAtLeafZero`.
-    function leafZeroCounters() internal pure returns (uint32[2][LEAF_ZERO_VALID] memory) {
+    /// The same for each signature of `test_VerifiesAtTheFixedLeaves` at leaf zero.
+    function leafZeroCounters() internal pure returns (uint32[2][FIXED_VALID] memory) {
         return [
             [uint32(209965), 300680],
             [uint32(1252103), 662079],
@@ -897,7 +1070,7 @@ abstract contract AgainstReference is Test {
         ];
     }
 
-    /// The same for each signature of `test_VerifiesTheLastChainsAtEachDigit`.
+    /// The same for each signature of `test_VerifiesTheLastChainsAtEachDigit` at leaf zero.
     function lastChainsCounters() internal pure returns (uint32[2][LAST_CHAINS] memory) {
         return [
             [uint32(15651318), 34922898],
@@ -907,7 +1080,7 @@ abstract contract AgainstReference is Test {
         ];
     }
 
-    /// The same for each case of `test_RejectsADigestThatIsNotACodeword`.
+    /// The same for each case of `test_RejectsADigestThatIsNotACodeword` at leaf zero.
     function closeCounters() internal pure returns (uint32[2][CLOSE] memory) {
         return [
             [uint32(1066788), 1368606],
@@ -971,8 +1144,8 @@ abstract contract AgainstReference is Test {
 }
 
 /// Runs the tests of `AgainstReference` on the unrolled verifier, which verifies at every leaf.
-/// It also checks the verifier with memory allocated by the caller, and has the two tests that
-/// write: the files of the cases at leaf zero, and the counters of the fixed cases.
+/// It also checks the verifier with memory allocated by the caller, and has the tests that
+/// write: the files of the fixed cases, and the counters of the ones at leaf zero.
 contract LeanXmssReferenceTest is AgainstReference {
     LeanXmssHarness internal harness;
     LeanXmssMemoryHarness internal memoryHarness;
@@ -981,7 +1154,9 @@ contract LeanXmssReferenceTest is AgainstReference {
         super.setUp();
         harness = new LeanXmssHarness();
         memoryHarness = new LeanXmssMemoryHarness();
-        assertEq(keys.length, 12);
+        // EthLib's four, the seven of `leanxmss_pop.json`, the four built here and the ones at
+        // drawn reserved leaves.
+        assertEq(keys.length, 15 + LeanXmssVectors.DRAWN_LEAVES);
     }
 
     function verifies(bytes32 key, bytes32 message, bytes memory sig)
@@ -1035,15 +1210,41 @@ contract LeanXmssReferenceTest is AgainstReference {
         assertFalse(memoryHarness.verify(keys[0], messages[0], sig, 0x100));
     }
 
-    /// The cases of `leafZeroCases` are the files of `test/vectors/leaf0/verify`, one directory
+    /// The fixed cases at leaf zero are the files of `test/vectors/leaf0/verify`, one directory
     /// per case, which sys-asm copies for the tests of its verifier. A file that isn't the one
     /// built here fails, and so does a directory that isn't a case. To write the files again,
     /// after a change to the cases:
     ///   LEANXMSS_WRITE_VECTORS=true forge test --match-test test_LeafZeroCasesAreCommitted
     function test_LeafZeroCasesAreCommitted() public {
-        Case[] memory cases = leafZeroCases();
-        string memory root = LeanXmssVectors.LEAF_ZERO;
+        checkCommitted(fixedLeaves()[0]);
+    }
+
+    /// The same for the fixed cases at the last reserved leaf, in `test/vectors/leaf_last/verify`.
+    /// Their randomizers are in the files and nowhere else, so writing the files searches for
+    /// them, which takes a few minutes and about 40B gas for a leaf, more than a test has. After
+    /// a change to the cases or to the number of reserved leaves:
+    ///   LEANXMSS_WRITE_VECTORS=true FOUNDRY_GAS_LIMIT=200000000000 \
+    ///     forge test --match-test CasesAreCommitted
+    function test_LastLeafCasesAreCommitted() public {
+        checkCommitted(fixedLeaves()[1]);
+    }
+
+    /// The same for the fixed cases at the leaf between them, in `test/vectors/leaf_mixed/verify`.
+    function test_MixedLeafCasesAreCommitted() public {
+        checkCommitted(fixedLeaves()[2]);
+    }
+
+    /// Checks that the directory of the fixed cases at a leaf has the cases built here and no
+    /// other directory. With `LEANXMSS_WRITE_VECTORS` it writes them first. The cases at leaf
+    /// zero are written with the counters of their tables, and the ones at the other leaves
+    /// with the counters it finds.
+    function checkCommitted(LeanXmssVectors.FixedLeaf memory fixedAt) internal {
         bool write = vm.envOr("LEANXMSS_WRITE_VECTORS", false);
+        bool search = write && fixedAt.leaf != 0;
+        if (search) tries = type(uint32).max;
+        Case[] memory cases =
+            fixedCases(fixedAt, search ? new uint32[2][](FIXED_SEARCHED) : fixedCounters(fixedAt));
+        string memory root = LeanXmssVectors.fixedDir(fixedAt);
         if (write) {
             vm.createDir(root, true);
             Vm.DirEntry[] memory old = vm.readDir(root);
@@ -1052,7 +1253,7 @@ contract LeanXmssReferenceTest is AgainstReference {
             }
         }
         for (uint256 i; i < cases.length; i++) {
-            string memory dir = string.concat(root, "/verify_leaf0_", cases[i].name);
+            string memory dir = LeanXmssVectors.fixedCaseDir(fixedAt, cases[i].name);
             string memory file = string.concat(dir, "/data.yaml");
             if (write) {
                 vm.createDir(dir, true);
@@ -1077,7 +1278,7 @@ contract LeanXmssReferenceTest is AgainstReference {
     /// arm out. It takes four minutes and about 55B gas, which is more than a test has:
     ///   LEANXMSS_COUNTERS=true FOUNDRY_GAS_LIMIT=100000000000 \
     ///     forge test --match-test test_PrintCounters -vv
-    /// After pasting the counters, write the cases of `leafZeroCases` again.
+    /// After pasting the counters, write the fixed cases again, at the three leaves.
     function test_PrintCounters() public {
         vm.skip(!vm.envOr("LEANXMSS_COUNTERS", false));
         tries = type(uint32).max;
@@ -1092,21 +1293,22 @@ contract LeanXmssReferenceTest is AgainstReference {
         }
         assertEveryArm(taken);
         bool[4][58][2] memory takenAtZero;
-        for (uint256 i; i < LEAF_ZERO_VALID; i++) {
-            (uint32[2] memory used,,,, uint256[2] memory digests) = leafZeroValid(i, [uint32(0), 0]);
+        for (uint256 i; i < FIXED_VALID; i++) {
+            (uint32[2] memory used,,,, uint256[2] memory digests) = validAt(0, i, [uint32(0), 0]);
             emit log_string(row("leaf zero", used));
             take(takenAtZero, digests);
         }
         assertEveryLoopArm(takenAtZero);
         bool[4][58][2] memory takenLast;
         for (uint256 i; i < LAST_CHAINS; i++) {
-            (uint32[2] memory used,,,, uint256[2] memory digests) = lastChains(i, [uint32(0), 0]);
+            (uint32[2] memory used,,,, uint256[2] memory digests) =
+                lastChainsAt(0, i, [uint32(0), 0]);
             emit log_string(row("last chains", used));
             take(takenLast, digests);
         }
         assertLastChains(takenLast);
         for (uint256 i; i < CLOSE; i++) {
-            (uint32[2] memory used,,,) = checkClose(closeCase(i), i, [uint32(0), 0]);
+            (uint32[2] memory used,,,) = checkClose(closeCase(0, i), i, [uint32(0), 0]);
             emit log_string(row("close", used));
         }
     }

@@ -17,11 +17,14 @@ optimizer_runs = 1_000_000
 # compiler settings, not on comments, file paths, or source formatting.
 bytecode_hash = "none"
 cbor_metadata = false
-# Tests read the leanXMSS vectors: EthLib's cases, the proofs of possession from xmss/ and the
-# cases at leaf 0. One test writes the cases at leaf 0, with LEANXMSS_WRITE_VECTORS=true.
+# Tests read the leanXMSS vectors: EthLib's cases, the vectors from xmss/, the wrapper of
+# sys-asm and the cases that the tests build. The tests that check the fixed cases, which are at
+# three leaves, write them with LEANXMSS_WRITE_VECTORS=true.
 fs_permissions = [
     { access = "read", path = "./test/vectors" },
     { access = "read-write", path = "./test/vectors/leaf0" },
+    { access = "read-write", path = "./test/vectors/leaf_last" },
+    { access = "read-write", path = "./test/vectors/leaf_mixed" },
 ]
 
 # A long differential run of the verifier against its reference. A run builds a signature, which
