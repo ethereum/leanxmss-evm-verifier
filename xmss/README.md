@@ -28,7 +28,9 @@ M = K(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (32))
 
 with `K` Keccak-256, `DOMAIN = K("leanXMSS registration proof of possession v1")` and the chain
 ID a big-endian word. A leanXMSS signature carries its leaf index, and the registration contracts
-reject a signature at any other leaf.
+reject a signature at a leaf that isn't reserved. The reserved leaves of a key are its first
+ones, as many as `XMSS_RESERVED_LEAVES` in the consensus specs, and the contracts accept a
+signature of `M` at any of them.
 
 Leaf 0 is [EIP-8450](https://eips.ethereum.org/EIPS/eip-8450)'s `PQ_POSSESSION_XMSS_INDEX`,
 the leaf it reserves for proofs of possession. EIP-8450 signs an SSZ signing root instead of `M`,
@@ -47,27 +49,53 @@ same message, as in EIP-8450, and one proof registers the key for both.
 | Path | Contents | Written by |
 | --- | --- | --- |
 | `contracts/test/vectors/ethlib/xmss/` | EthLib's `verify` and `signature_index` cases | `./sync-vectors.sh <ethlib-commit>` |
-| `contracts/test/vectors/leanxmss_pop.json` | Proofs of possession, for the tests here and for the tests of the registration contracts in sys-asm | `cargo run --release` |
-| `contracts/test/vectors/leaf0/verify/` | `verify` cases at leaf 0, in EthLib's format, for the tests of the verifier in sys-asm | A test in `contracts/` |
+| `contracts/test/vectors/leanxmss_pop.json` | Proofs of possession, for the tests here and for the tests of the registration contracts in sys-asm, and the number of reserved leaves | `cargo run --release` |
+| `contracts/test/vectors/reserved/verify/` | `verify` cases at the reserved leaves and past them, in EthLib's format, signed under eight keys | `cargo run --release -- --reserved <directory>` |
+| `contracts/test/vectors/leaf0/verify/`, `leaf_last/verify/` and `leaf_mixed/verify/` | The same 66 `verify` cases at three reserved leaves, in EthLib's format, for the tests of the verifier in sys-asm | A test in `contracts/` |
+| `contracts/test/vectors/index_check/verify/` | `verify` cases that the verifier in sys-asm only rejects at its check of the leaf index | A test in `contracts/` |
 
 ```sh
 ./sync-vectors.sh <ethlib-commit>   # copies EthLib's cases at that commit and records it
 ./sync-vectors.sh --check           # checks the copy against the commit recorded (CI runs it)
 cargo run --release                 # ~30 s on 16 cores
+cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify   # ~30 s too
 ```
 
-The cases at leaf 0 are built in Solidity, without a secret key, and
+The fixed cases and the ones of the index check are built in Solidity, without a secret key, and
 [`contracts/README.md`](../contracts/README.md) says how to write them again. Their outputs are
 what the Solidity verifiers answer, and the generator checks them against leanVM's `verify`. Run
-this after writing them:
+this after writing any directory of cases:
 
 ```sh
-cargo run --release -- --check ../contracts/test/vectors/leaf0/verify
+for cases in leaf0 leaf_last leaf_mixed index_check reserved; do
+  cargo run --release -- --check ../contracts/test/vectors/$cases/verify
+done
 ```
 
 The generator (`src/main.rs`) signs with leanVM's Rust implementation of leanXMSS, at the commit
 pinned in [`Cargo.toml`](Cargo.toml). leanVM tests it on the same EthLib cases. The outputs are
 committed; CI does not regenerate them.
+
+It also signs at every reserved leaf of one key, for a test of `contracts/` that runs the
+verifier of sys-asm on all of them. That takes half an hour on 16 cores and 80 MB, which aren't
+committed. [`contracts/README.md`](../contracts/README.md) has the commands.
+
+### The number of reserved leaves
+
+The consensus specs haven't settled `XMSS_RESERVED_LEAVES`. Here the number is `RESERVED_LEAVES`
+in `src/main.rs`, and nowhere else: the generator writes it in `leanxmss_pop.json`, as
+`reservedLeaves`, and the tests of `contracts/` read it there. To change it, change that
+constant and write the vectors that depend on it again:
+
+```sh
+cargo run --release
+cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify
+(cd ../contracts && LEANXMSS_WRITE_VECTORS=true FOUNDRY_GAS_LIMIT=200000000000 \
+  forge test --match-test CasesAreCommitted)
+```
+
+Then check the cases with `--check`, as above, and run the tests of `contracts/`. The wrapper of
+sys-asm in `contracts/test/vectors/sys-asm` has to be one that verifies at that many leaves.
 
 A proof signs the chain ID, so tests that run on another chain need vectors of their own:
 
@@ -89,7 +117,7 @@ To follow a newer spec:
 4. A change to the hashing changes every digest, so the randomizers of the signatures that the
    tests build are no longer the right ones. `test_PrintCounters`, in
    `contracts/test/LeanXmssReference.t.sol`, finds them again, and its comment has the command.
-   Then write the cases at leaf 0 again and check them, as above.
+   Then write the fixed cases and the ones of the index check again and check them, as above.
 5. Change the verifier that the registration contracts include, which is
    `src/common/leanxmss.eas` in sys-asm. sys-asm copies the vectors from here again with its
    `scripts/pq_vectors.sh`. Then copy its test wrapper here and run the long profile on it, as

@@ -11,14 +11,18 @@ functions only, so a contract that uses it inlines it. It is [generated](#the-ve
 `src/pq_validator_registrations` for validators and `src/pq_builder_registrations` for builders.
 A request carries a leanXMSS proof of possession of the XMSS key it registers, so an invalid one
 reverts and never reaches the consensus layer. The contracts check the proof themselves: both
-include `src/common/leanxmss.eas`, a verifier that only verifies at leaf 0.
+include `src/common/leanxmss.eas`, a verifier that only verifies at the reserved leaves of a key.
+They are its first ones, as many as `XMSS_RESERVED_LEAVES` in the consensus specs, and
+`reservedLeaves` in `test/vectors/leanxmss_pop.json` has the number the tests run with.
 
 sys-asm tests that verifier with vectors from this repository, which its
 `scripts/pq_vectors.sh <path to leanxmss-evm-verifier>` copies: the proofs of possession in
 `test/vectors/leanxmss_pop.json`, the cases at leaf 0 in `test/vectors/leaf0/verify`, and EthLib's
-`verify` cases in `test/vectors/ethlib`, with the `COMMIT` of EthLib they come from. In the other
-direction, `scripts/copy-wrapper.sh` copies the bytecode of that verifier here, behind a test
-wrapper, and `test/LeanXmssWrapper.t.sol` runs it against the Solidity verifier with loops.
+`verify` cases in `test/vectors/ethlib`, with the `COMMIT` of EthLib they come from. The cases
+for the other reserved leaves are in four more directories of `test/vectors`: `leaf_last`,
+`leaf_mixed`, `reserved` and `index_check`. In the other direction, `scripts/copy-wrapper.sh`
+copies the bytecode of that verifier here, behind a test wrapper, and
+`test/LeanXmssWrapper.t.sol` runs it against the Solidity verifier with loops.
 [The verifier](#the-verifier) has more on the cases and on the wrapper.
 
 ## The proof of possession
@@ -35,9 +39,11 @@ A builder request is `bls_pubkey (48) ‖ xmss_pubkey (32) ‖ signature (2404)`
 has 32 more bytes of `pq_data` before the signature, which the proof doesn't sign.
 
 `test/ProofOfPossession.t.sol` checks that the proofs from the generator in [`xmss/`](../xmss/)
-are what they say, on both Solidity verifiers. Three of them sign `M` at leaf 0. The other two
-are what a registration must reject: a signature of `M` at leaf 1, and one at leaf 0 of the
-message without the domain. sys-asm tests its registration contracts with the same proofs.
+are what they say, on both Solidity verifiers. Three of them sign `M` at leaf 0. The registration
+contracts of sys-asm accept a signature of `M` at any reserved leaf, so two more sign the `M` of
+the first proof at leaf 1 and at the last reserved leaf. The other two are what a registration
+must reject: a signature of that `M` at the first leaf that isn't reserved, and one at leaf 0 of
+the message without the domain. sys-asm tests its registration contracts with the same proofs.
 
 ## The verifier
 
@@ -68,23 +74,36 @@ chain values and siblings, under the root the reference reaches:
   time. The fixed ones go over those indices more than once, and together they take every chain
   at each of its four digits, in both layers, so every branch of the unrolled chains runs on a
   signature that verifies.
-- Signatures at leaf 0 that verify, with random bytes in the whole of their randomizers. Four of
-  them have each digit at the last two chains.
-- Signatures that only the codeword check rejects, where one digest is off by a single bit past
-  its 58th digit, or by one in its sum.
-- Changed bits in valid cases: EthLib's, the proofs of possession from [`xmss/`](../xmss/) and the
-  fixed signatures at leaf 0.
+- Signatures that verify at three fixed leaves, with random bytes in the whole of their
+  randomizers: leaf 0, the last reserved leaf and a reserved leaf between them. At each leaf,
+  four of them have each digit at the last two chains.
+- Signatures that only the codeword check rejects, at the same three leaves, where one digest is
+  off by a single bit past its 58th digit, or by one in its sum.
+- Signatures that leanVM signed under eight keys, at reserved leaves and past them.
+- Changed bits in valid cases: EthLib's, the proofs of possession from [`xmss/`](../xmss/), the
+  fixed signatures at leaf 0 and 16 of the ones that leanVM signed at reserved leaves.
 - Memory that the caller allocated, which `verify` has to leave as it was.
 
-The fixed cases at leaf 0 are also files, in `test/vectors/leaf0/verify`: one `data.yaml` per
-case in the format of EthLib's `verify` cases, with a `format.md` that says what each kind
-covers. They are for a verifier that only verifies at leaf 0. Only two of EthLib's cases are at
-leaf 0, so such a verifier rejects the rest before most of its checks run. sys-asm copies the
-cases for the tests of the verifier that its registration contracts include. A test fails when
-a file isn't the one it builds, and writes them again with:
+The fixed cases are also files, 66 at each of the three leaves, in `test/vectors/leaf0/verify`,
+`test/vectors/leaf_last/verify` and `test/vectors/leaf_mixed/verify`: one `data.yaml` per case in
+the format of EthLib's `verify` cases, with a `format.md` that says what each kind covers. They
+are for a verifier that only verifies at the reserved leaves. Only two of EthLib's cases are at
+one, leaf 0, so such a verifier rejects the rest before most of its checks run. At leaf 0 every
+node of a path is a left child and the index in the addresses is zero, which is why the cases
+are also at two other leaves. sys-asm copies the cases for the tests of the verifier that its
+registration contracts include. A test fails when a file isn't the one it builds, and writes
+the ones at leaf 0 again with:
 
 ```sh
 LEANXMSS_WRITE_VECTORS=true forge test --match-test test_LeafZeroCasesAreCommitted
+```
+
+The two other leaves depend on the number of reserved leaves, so the randomizers of their cases
+are in the files and nowhere else. Writing those files searches for them, which takes more gas
+than a test has:
+
+```sh
+LEANXMSS_WRITE_VECTORS=true FOUNDRY_GAS_LIMIT=200000000000 forge test --match-test CasesAreCommitted
 ```
 
 A digest is a codeword about once in a million tries, so a random signature takes about 300M gas
@@ -96,16 +115,56 @@ FOUNDRY_PROFILE=deep forge test --match-contract LeanXmssReferenceTest --fuzz-se
 ```
 
 `test/LeanXmssWrapper.t.sol` runs the same tests on the verifier of sys-asm, which is written in
-geas and only verifies at leaf 0. The tests of sys-asm only replay fixed cases, so this is where
-its bytecode runs on random signatures. The bytecode is the test wrapper that sys-asm assembles
-around the verifier, in `test/vectors/sys-asm/leanxmss_test/main.hex`, and
-`test/vectors/sys-asm/COMMIT` has the commit it was copied from. The tests say nothing about a
-later commit. After any change to `src/common/leanxmss.eas` in sys-asm, copy the wrapper again
-and run the long profile on it:
+geas and only verifies at the reserved leaves. The tests of sys-asm only replay fixed cases, so
+this is where its bytecode runs on random signatures. Of every 16 signatures that verify, 12 are
+at a reserved leaf: 10 at a random one, one at the first and one at the last. The other 4 are at
+a leaf that isn't reserved, where the Solidity verifiers accept and the wrapper has to reject.
+
+The bytecode is the test wrapper that sys-asm assembles around the verifier, in
+`test/vectors/sys-asm/leanxmss_test/main.hex`, and `test/vectors/sys-asm/COMMIT` has the commit
+it was copied from. The tests say nothing about a later commit. After any change to
+`src/common/leanxmss.eas` in sys-asm, copy the wrapper again and run the long profile on it:
 
 ```sh
 ./scripts/copy-wrapper.sh <path to sys-asm>
 FOUNDRY_PROFILE=deep forge test --match-contract LeanXmssWrapperTest --fuzz-seed 1
+```
+
+The script needs geas, the assembler that `make geas` builds in sys-asm. It assembles the wrapper
+again with another mask in its check of the leaf index, for the tests below.
+
+### The check of the leaf index
+
+The verifier of sys-asm rejects a leaf that isn't reserved before anything else, with a mask over
+the four index bytes. Past the first bottom tree of a key, from leaf 2^16 on, the code after the
+mask doesn't follow the spec. A signature that verifies there is rejected with or without the
+mask, so it can't show that the mask has the bits of the last two index bytes.
+
+`test/helpers/LeanXmssSysAsmModel.sol` is a model of what that code computes from the index. With
+it the tests build signatures that the code after the mask accepts, one at each leaf `2^k` for `k`
+from 16 to 31. They are the 16 cases of `test/vectors/index_check/verify`, and their output is
+false, since they don't verify. The tests run them on the wrapper with other masks:
+
+- The wrapper rejects each case, and so do both Solidity verifiers.
+- The wrapper that the script assembles without the mask's bits for the last two index bytes
+  accepts it.
+- The wrapper whose mask lacks one bit accepts the case of that bit and no other.
+
+A fuzz test does the same at random leaves past the first bottom tree. The cases are files like
+the fixed ones, and `--match-test CasesAreCommitted` writes them again too.
+
+### Every reserved leaf
+
+`test_EveryReservedLeaf` runs the wrapper and the verifier with loops on a signature at every
+reserved leaf of one key, which leanVM signed. The signatures are 80 MB and aren't committed. The
+generator in [`xmss/`](../xmss/) writes them in half an hour, and the test prints the lowest and
+the highest gas that the wrapper executes in, with their leaves:
+
+```sh
+(cd ../xmss && cargo run --release -- \
+  --every-reserved-leaf ../contracts/test/vectors/every_reserved_leaf)
+LEANXMSS_EVERY_LEAF=true FOUNDRY_GAS_LIMIT=100000000000 \
+  forge test --match-test test_EveryReservedLeaf -vv
 ```
 
 ## Gas of a verification
@@ -121,10 +180,13 @@ costs 270, 208, 123 or 32. The 58 digits of a layer sum to 106, so its chains co
 7,675 gas, and two signatures at leaf 0 differ by at most 1,002 gas.
 
 The registration contracts of sys-asm verify the proof with their own code, whose chains run in
-a loop. Its test wrapper, in `test/vectors/sys-asm`, executes in 24,536 gas on the vector that
-takes 20,447 here, EthLib's `valid_first_leaf`. That is a single measurement. A registration also
-pays the calldata of the signature. Its 2404 bytes cost up to 38,464 gas, at 16 gas per nonzero
-byte and 4 per zero byte, and 153,856 at the calldata floor of 64 gas per byte.
+a loop. Its test wrapper, in `test/vectors/sys-asm`, executes in 26,716 gas on the vector that
+takes 20,447 here, EthLib's `valid_first_leaf`. Over a signature at each of the 32,768 reserved
+leaves of one key, it executes in 26,377 to 26,712 gas. The reserved leaves are in one bottom
+tree, so those signatures have the same top layer, and the range is the one of the bottom layer
+and of the leaf index. A registration also pays the calldata of the signature. Its 2404 bytes
+cost up to 38,464 gas, at 16 gas per nonzero byte and 4 per zero byte, and 153,856 at the
+calldata floor of 64 gas per byte.
 
 ## Development
 
