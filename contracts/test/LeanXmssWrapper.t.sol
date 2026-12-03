@@ -53,6 +53,9 @@ contract LeanXmssWrapperTest is AgainstReference {
         address(uint160(uint256(keccak256("leanxmss_test with another mask"))));
 
     string internal constant SYS_ASM = "test/vectors/sys-asm/";
+    /// The signatures at every reserved leaf, which aren't committed.
+    string internal constant EVERY_LEAF = "test/vectors/every_reserved_leaf/";
+    uint256 internal constant INPUT_LENGTH = 64 + SIGNATURE_LENGTH;
     /// How many cases `indexCheckCase` has: one for each bit of the last two index bytes.
     uint256 internal constant INDEX_CHECK = 16;
 
@@ -420,5 +423,77 @@ contract LeanXmssWrapperTest is AgainstReference {
         assertFalse(accepts(WRAPPER, input));
         assertFalse(model.verify(reservedMask(), key, message, sig));
         assertFalse(referenceHarness.verify(key, message, sig));
+    }
+
+    // --- Every reserved leaf -----------------------------------------------------------------
+
+    /// The wrapper and the reference accept a signature at every reserved leaf of one key, which
+    /// leanVM signed. The generator in `xmss/` writes the signatures, about 80 MB that aren't
+    /// committed, and the test takes about 4B gas, more than a test has:
+    ///   (cd ../xmss && cargo run --release -- \
+    ///     --every-reserved-leaf ../contracts/test/vectors/every_reserved_leaf)
+    ///   LEANXMSS_EVERY_LEAF=true FOUNDRY_GAS_LIMIT=100000000000 \
+    ///     forge test --match-test test_EveryReservedLeaf -vv
+    /// It prints the lowest and the highest gas that the wrapper executes in, and their leaves.
+    function test_EveryReservedLeaf() public {
+        vm.skip(!vm.envOr("LEANXMSS_EVERY_LEAF", false));
+        uint256 leaves;
+        uint256[2] memory low = [type(uint256).max, 0];
+        uint256[2] memory high;
+        for (uint256 file; vm.exists(everyLeafFile(file)); file++) {
+            (uint256 count, uint256[2] memory lowest, uint256[2] memory highest) =
+                this.runFile(file, leaves);
+            leaves += count;
+            if (lowest[0] < low[0]) low = lowest;
+            if (highest[0] > high[0]) high = highest;
+        }
+        assertEq(leaves, reservedLeaves);
+        emit log_named_uint("signatures", leaves);
+        emit log_named_uint("lowest gas", low[0]);
+        emit log_named_uint("at leaf", low[1]);
+        emit log_named_uint("highest gas", high[0]);
+        emit log_named_uint("at leaf", high[1]);
+    }
+
+    function everyLeafFile(uint256 file) internal pure returns (string memory) {
+        return string.concat(EVERY_LEAF, vm.toString(file), ".bin");
+    }
+
+    /// Runs the inputs of a file of `test_EveryReservedLeaf`, which are at the leaves from
+    /// `first` on. It reads the file in a call of its own, so that the test doesn't keep the
+    /// memory of every file, which is more than a test has.
+    function runFile(uint256 file, uint256 first)
+        external
+        view
+        returns (uint256 count, uint256[2] memory lowest, uint256[2] memory highest)
+    {
+        return this.runInputs(vm.readFileBinary(everyLeafFile(file)), first);
+    }
+
+    /// Runs inputs that are one after another, at the leaves from `first` on. Returns how many
+    /// they are, and the lowest and the highest gas that the wrapper executed in, each with its
+    /// leaf.
+    function runInputs(bytes calldata inputs, uint256 first)
+        external
+        view
+        returns (uint256 count, uint256[2] memory lowest, uint256[2] memory highest)
+    {
+        assertEq(inputs.length % INPUT_LENGTH, 0);
+        count = inputs.length / INPUT_LENGTH;
+        lowest[0] = type(uint256).max;
+        for (uint256 i; i < count; i++) {
+            bytes calldata input = inputs[i * INPUT_LENGTH:(i + 1) * INPUT_LENGTH];
+            uint256 leaf = first + i;
+            assertEq(leafOf(input[64:68]), leaf);
+            assertTrue(
+                referenceHarness.verify(bytes32(input[:32]), bytes32(input[32:64]), input[64:])
+            );
+            (bool ok, bytes memory out) = WRAPPER.staticcall(input);
+            uint256 gas = vm.lastFrameGas().gasTotalUsed;
+            assertTrue(ok);
+            assertEq(out, abi.encode(uint256(1)));
+            if (gas < lowest[0]) lowest = [gas, leaf];
+            if (gas > highest[0]) highest = [gas, leaf];
+        }
     }
 }
