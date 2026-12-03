@@ -211,6 +211,25 @@ contract LeanXmssWrapperTest is AgainstReference {
         assertEq(pastTheFirstTree, 16);
     }
 
+    /// The wrapper accepts the signatures of `leafPowersOfTwo` in `leanxmss_pop.json`: the
+    /// message of the first proof of possession, signed at each reserved leaf `2^k`. The
+    /// registration contracts of sys-asm accept a proof only at leaf 0, and these signatures
+    /// test their check of the leaf, bit by bit. That needs the verifier to accept each one.
+    function test_AcceptsTheLeafPowersOfTwo() public view {
+        string memory pop = vm.readFile(LeanXmssVectors.POP);
+        for (uint256 k; uint256(1) << k < reservedLeaves; k++) {
+            string memory at = string.concat(".leafPowersOfTwo[", vm.toString(k), "]");
+            bytes memory sig = vm.parseJsonBytes(pop, string.concat(at, ".signature"));
+            assertEq(leafOf(sig), 1 << k);
+            bytes memory input = bytes.concat(
+                vm.parseJsonBytes32(pop, string.concat(at, ".xmssPubkey")),
+                vm.parseJsonBytes32(pop, string.concat(at, ".message")),
+                sig
+            );
+            assertTrue(accepts(WRAPPER, input));
+        }
+    }
+
     // --- The check of the leaf index ---------------------------------------------------------
 
     /// The mask of the wrapper, `not_reserved` in sys-asm: the bits that the index of a reserved

@@ -28,9 +28,9 @@ M = K(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (32))
 
 with `K` Keccak-256, `DOMAIN = K("leanXMSS registration proof of possession v1")` and the chain
 ID a big-endian word. A leanXMSS signature carries its leaf index, and the registration contracts
-reject a signature at a leaf that isn't reserved. The reserved leaves of a key are its first
-ones, as many as `XMSS_RESERVED_LEAVES` in the consensus specs, and the contracts accept a
-signature of `M` at any of them.
+reject a proof at any other leaf than 0. They check the leaf themselves, since the verifier that
+they include accepts a signature at any reserved leaf. The reserved leaves of a key are its
+first ones, as many as `XMSS_RESERVED_LEAVES` in the consensus specs.
 
 Leaf 0 is [EIP-8450](https://eips.ethereum.org/EIPS/eip-8450)'s `PQ_POSSESSION_XMSS_INDEX`,
 the leaf it reserves for proofs of possession. EIP-8450 signs an SSZ signing root instead of `M`,
@@ -57,7 +57,7 @@ same message, as in EIP-8450, and one proof registers the key for both.
 ```sh
 ./sync-vectors.sh <ethlib-commit>   # copies EthLib's cases at that commit and records it
 ./sync-vectors.sh --check           # checks the copy against the commit recorded (CI runs it)
-./ethlib-verify.sh                  # runs EthLib's verify on every verify case (CI runs it)
+./ethlib-verify.sh                  # runs EthLib's verify on the cases and on leanxmss_pop.json (CI runs it)
 cargo run --release                 # ~30 s on 16 cores
 cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify   # ~30 s too
 ```
@@ -76,9 +76,9 @@ done
 The cases that aren't EthLib's are checked against the spec too. `./ethlib-verify.sh` builds the
 leanXMSS modules of EthLib at the commit in `COMMIT`, with the Lean toolchain that EthLib names
 there, and fails unless EthLib's `verify` gives the output of every case, in every directory
-named `verify`. It says which commit it ran. It needs `lake`, which
-[elan](https://lean-lang.org/install) installs, and takes seconds, since those modules don't
-import Mathlib.
+named `verify`, and accepts every signature of `leanxmss_pop.json`. It says which commit it ran.
+It needs `lake`, which [elan](https://lean-lang.org/install) installs, and takes seconds, since
+those modules don't import Mathlib.
 
 The generator (`src/main.rs`) signs with leanVM's Rust implementation of leanXMSS, at the commit
 pinned in [`Cargo.toml`](Cargo.toml). leanVM tests it on the same EthLib cases. The outputs are

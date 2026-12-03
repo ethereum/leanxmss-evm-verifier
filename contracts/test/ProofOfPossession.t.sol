@@ -8,7 +8,8 @@ import {LeanXmssHarness, LeanXmssReferenceHarness} from "./LeanXmss.t.sol";
 /// They come from the generator in xmss/, and the registration contracts of ethereum/sys-asm are
 /// tested with them. A proof is a signature at leaf 0, by the XMSS key, of
 /// `M = keccak256(POP_DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey)`. Those contracts accept a
-/// signature of `M` at any reserved leaf, so the vectors also have `M` signed at other leaves.
+/// proof only at leaf 0, and the verifier they include accepts a signature at any reserved leaf.
+/// So the vectors also have `M` signed at other leaves, which a contract has to reject.
 /// Every signature is checked on the unrolled verifier and on the one with loops.
 contract ProofOfPossessionTest is Test {
     struct Proof {
@@ -73,12 +74,13 @@ contract ProofOfPossessionTest is Test {
         }
     }
 
-    /// One changed bit of a proof reaches each of the four checks of a verifier that only
-    /// verifies at the reserved leaves, in the order it makes them: the leaf index, the bottom
-    /// layer's codeword, the top layer's codeword and the root. The registration contracts of
-    /// sys-asm have a test with one request for each check, which changes bit 0 of these bytes
-    /// of the signature. `roots` shows what each change does:
-    /// - Byte 3, of the leaf index. The signature is no longer at a reserved leaf.
+    /// One changed bit of a proof reaches each of the four checks that the registration
+    /// contracts of sys-asm make on it, in the order they make them: the leaf index, the bottom
+    /// layer's codeword, the top layer's codeword and the root. They have a test with one
+    /// request for each check, which changes bit 0 of these bytes of the signature. `roots`
+    /// shows what each change does:
+    /// - Byte 3, of the leaf index. The signature is no longer at leaf 0, where a proof has to
+    ///   be, and its leaf isn't a reserved one either.
     /// - Byte 4, of the bottom randomizer. The bottom layer's digest isn't a codeword.
     /// - Byte 20, of the first bottom chain value. The bottom digest is the same codeword and
     ///   the bottom tree has another root, so the top layer's digest isn't a codeword.
@@ -135,20 +137,45 @@ contract ProofOfPossessionTest is Test {
 
     /// `leafOne`, `lastReservedLeaf` and `notReservedLeaf` are valid signatures of the `M` of the
     /// first proof, by its key, at three other leaves: the second reserved leaf, the last one,
-    /// and the first leaf that isn't reserved. The registration contracts of sys-asm accept the
-    /// first two and must reject the third.
+    /// and the first leaf that isn't reserved. The registration contracts of sys-asm must reject
+    /// the three, since none is at leaf 0. Their verifier accepts the first two, so it is a
+    /// contract's own check of the leaf that rejects those.
     function test_OtherLeavesSignTheMessageOfTheFirstProof() public view {
         string[3] memory names = [".leafOne", ".lastReservedLeaf", ".notReservedLeaf"];
         uint256[3] memory leaves = [1, reservedLeaves - 1, reservedLeaves];
-        Proof memory first = proof(0);
         for (uint256 i; i < names.length; i++) {
-            Proof memory p = proofAt(names[i]);
-            assertEq(p.blsPubkey, first.blsPubkey);
-            assertEq(p.xmssPubkey, first.xmssPubkey);
-            assertEq(p.message, popMessage(p));
-            assertEq(p.leafIndex, leaves[i]);
-            assertEq(harness.signatureIndex(p.signature), leaves[i]);
-            assertTrue(verifies(p, p.message));
+            assertSignsTheFirstMessageAt(names[i], leaves[i]);
         }
+    }
+
+    /// `leafPowersOfTwo` has a valid signature of the `M` of the first proof, by its key, at
+    /// every reserved leaf whose index has one bit set: leaf `2^k` at position `k`. The verifier
+    /// of sys-asm accepts each one, so a contract whose check of the leaf left out bit `k` of
+    /// the index would accept the one at position `k`. `leafOne` and `lastReservedLeaf` aren't
+    /// enough for that: a check that only reads the first byte of the index rejects both.
+    function test_LeafPowersOfTwoSignTheMessageOfTheFirstProof() public view {
+        uint256 k;
+        for (; vm.keyExistsJson(vectors, leafPowerOfTwo(k)); k++) {
+            assertSignsTheFirstMessageAt(leafPowerOfTwo(k), 1 << k);
+        }
+        // One for each bit of the index of a reserved leaf.
+        assertEq(1 << k, reservedLeaves);
+    }
+
+    function leafPowerOfTwo(uint256 k) internal pure returns (string memory) {
+        return string.concat(".leafPowersOfTwo[", vm.toString(k), "]");
+    }
+
+    /// The vector at `key` is a valid signature of the `M` of the first proof, by its key, at
+    /// `leaf`.
+    function assertSignsTheFirstMessageAt(string memory key, uint256 leaf) internal view {
+        Proof memory first = proof(0);
+        Proof memory p = proofAt(key);
+        assertEq(p.blsPubkey, first.blsPubkey);
+        assertEq(p.xmssPubkey, first.xmssPubkey);
+        assertEq(p.message, popMessage(p));
+        assertEq(p.leafIndex, leaf);
+        assertEq(harness.signatureIndex(p.signature), leaf);
+        assertTrue(verifies(p, p.message));
     }
 }

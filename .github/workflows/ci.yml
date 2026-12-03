@@ -39,7 +39,7 @@ jobs:
 
   # The EthLib cases must be the ones of the commit in COMMIT, unchanged and complete. And
   # EthLib's `verify`, at that commit, must give the output of every `verify` case, also of the
-  # ones that aren't EthLib's.
+  # ones that aren't EthLib's, and accept every signature of leanxmss_pop.json.
   vectors:
     runs-on: ubuntu-latest
     steps:
