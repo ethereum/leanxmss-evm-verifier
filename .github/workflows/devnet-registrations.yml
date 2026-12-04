@@ -1,0 +1,88 @@
+name: devnet registrations
+
+# Registers post-quantum keys on a live devnet, with proofs of possession that leanVM signs.
+# devnet/registrations.sh starts the devnet with Kurtosis, with a node of each execution client,
+# sends the requests to the two contracts of EIP-8483 and checks what came of them. The summary
+# of the job has what was registered.
+#
+# It runs on every pull request, with the released image of the genesis generator that the
+# script names. A run with the contracts of another generator is one that someone starts, from
+# the Actions tab or with
+#   gh workflow run devnet-registrations.yml -f generator_ref=refs/pull/<number>/head
+# It builds the image from that ref of ethpandaops/ethereum-genesis-generator, so the contracts
+# of a pull request there can be tried on a devnet before it is merged.
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      generator_ref:
+        description: >-
+          Ref of ethpandaops/ethereum-genesis-generator to build the genesis image from. Leave
+          it empty for the released image.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# A new commit of a pull request stops the run of the one before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.generator_ref }}
+  cancel-in-progress: true
+
+jobs:
+  registrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.9.0
+
+      - name: Kurtosis
+        run: |
+          echo "deb [trusted=yes] https://sdk.kurtosis.com/kurtosis-cli-release-artifacts/ /" |
+            sudo tee /etc/apt/sources.list.d/kurtosis.list
+          sudo apt-get update
+          sudo apt-get install -y kurtosis-cli=1.23.0
+          kurtosis analytics disable
+
+      - name: Check out the genesis generator
+        if: inputs.generator_ref != ''
+        uses: actions/checkout@v5
+        with:
+          repository: ethpandaops/ethereum-genesis-generator
+          ref: ${{ inputs.generator_ref }}
+          path: genesis-generator
+
+      # Kurtosis uses an image that Docker already has, so the devnet gets this one.
+      - name: Build the genesis generator
+        if: inputs.generator_ref != ''
+        run: |
+          docker build -t genesis-generator:devnet genesis-generator
+          echo "GENESIS_GENERATOR=genesis-generator:devnet" >>"$GITHUB_ENV"
+
+      # With `shell: bash` the step fails when the script does, although `tee` reads its output.
+      # The enclave is kept, so that a run that fails can save its logs.
+      - name: Registrations
+        shell: bash
+        run: |
+          devnet/registrations.sh --keep | tee "$RUNNER_TEMP/run.log"
+          {
+            echo '```'
+            sed -n '/^registrations on a devnet:$/,$p' "$RUNNER_TEMP/run.log"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Save the logs of the devnet
+        if: failure()
+        run: kurtosis enclave dump leanxmss-registrations "$RUNNER_TEMP/enclave"
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: enclave
+          path: ${{ runner.temp }}/enclave
+          retention-days: 7
