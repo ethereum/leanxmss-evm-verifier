@@ -17,8 +17,11 @@ has what that verifier is tested with:
   and past them, and proofs of possession.
 - Tests that run the bytecode of the verifier of sys-asm against the one with loops, on random
   signatures.
+- A script that registers keys in both contracts on a live devnet, with proofs of possession
+  that leanVM signs.
 
 | Directory | Contents |
 | --- | --- |
 | [`contracts/`](contracts/) | Foundry project: the Solidity verifiers, their tests, and the tests of the verifier of sys-asm. |
 | [`xmss/`](xmss/) | leanXMSS, the signature scheme of the proofs of possession. EthLib specifies it. This directory says which EthLib commit is followed here, defines the proof-of-possession format, and has the generator of the proofs of possession that the tests use. |
+| [`devnet/`](devnet/) | The script that starts a devnet with Kurtosis and registers keys on it, before the fork that reads the registrations. |
