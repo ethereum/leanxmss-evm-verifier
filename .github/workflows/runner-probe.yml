@@ -1,0 +1,128 @@
+name: runner-probe
+
+# Prints the hardware of each runner label and exits. It only runs on this
+# branch, to find out which EF DevOps self-hosted runners this repo can use.
+on:
+  push:
+    branches: [jsign/ci-runner-probe]
+
+permissions: {}
+
+jobs:
+  probe:
+    name: probe (${{ matrix.name }})
+    runs-on: ${{ fromJSON(matrix.runner) }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ubuntu-latest, runner: '["ubuntu-latest"]' }
+          - { name: xs-x64, runner: '["self-hosted-ghr","size-xs-x64"]' }
+          - { name: s-x64, runner: '["self-hosted-ghr","size-s-x64"]' }
+          - { name: m-x64, runner: '["self-hosted-ghr","size-m-x64"]' }
+          - { name: l-x64, runner: '["self-hosted-ghr","size-l-x64"]' }
+          - { name: xl-x64, runner: '["self-hosted-ghr","size-xl-x64"]' }
+          - { name: gigachungus-x64, runner: '["self-hosted-ghr","size-gigachungus-x64"]' }
+          - { name: ccx13-x64, runner: '["self-hosted-ghr","size-ccx13-x64"]' }
+          - { name: ccx23-x64, runner: '["self-hosted-ghr","size-ccx23-x64"]' }
+          - { name: ccx33-x64, runner: '["self-hosted-ghr","size-ccx33-x64"]' }
+          - { name: ccx43-x64, runner: '["self-hosted-ghr","size-ccx43-x64"]' }
+          - { name: l-do-x64, runner: '["self-hosted-ghr-size-l-do-x64"]' }
+          - { name: xl-do-x64, runner: '["self-hosted-ghr-size-xl-do-x64"]' }
+          - { name: attester7870-arm64, runner: '["self-hosted-ghr-size-attester7870-arm64"]' }
+    steps:
+      - name: Print hardware
+        shell: bash
+        env:
+          PROBE_NAME: ${{ matrix.name }}
+          PROBE_LABELS: ${{ matrix.runner }}
+        run: |
+          set +e
+          probe() {
+            section() { echo; echo "== $1 =="; }
+
+            section "runner"
+            echo "probe:       $PROBE_NAME"
+            echo "labels:      $PROBE_LABELS"
+            echo "RUNNER_NAME: $RUNNER_NAME"
+            echo "RUNNER_OS:   $RUNNER_OS / $RUNNER_ARCH"
+            echo "RUNNER_ENVIRONMENT: $RUNNER_ENVIRONMENT"
+            echo "workspace:   $GITHUB_WORKSPACE"
+            echo "user:        $(id -un 2>/dev/null || true) ($(id -u 2>/dev/null || true))"
+
+            section "uname -a"
+            uname -a || true
+
+            section "/etc/os-release"
+            cat /etc/os-release 2>/dev/null || true
+
+            section "nproc"
+            echo "nproc:       $(nproc 2>/dev/null || true)"
+            echo "nproc --all: $(nproc --all 2>/dev/null || true)"
+
+            section "lscpu"
+            lscpu 2>/dev/null | grep -E '^(Architecture|CPU\(s\)|Vendor ID|Model name|Socket\(s\)|Core\(s\) per socket|Core\(s\) per cluster|Cluster\(s\)|Thread\(s\) per core|Hypervisor vendor|Virtualization type|CPU max MHz|BogoMIPS):' || true
+
+            section "memory"
+            free -h 2>/dev/null || true
+            grep -E '^(MemTotal|MemAvailable|SwapTotal):' /proc/meminfo 2>/dev/null || true
+
+            section "cgroup limits"
+            for f in /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max \
+                     /sys/fs/cgroup/cpu/cpu.cfs_quota_us /sys/fs/cgroup/memory/memory.limit_in_bytes; do
+              [ -r "$f" ] && echo "$f: $(cat "$f" 2>/dev/null || true)"
+            done
+            true
+
+            section "df -h /"
+            df -h / 2>/dev/null || true
+
+            section "df -h workspace"
+            df -h "${GITHUB_WORKSPACE:-.}" 2>/dev/null || true
+
+            section "lsblk"
+            if command -v lsblk >/dev/null 2>&1; then
+              lsblk -e 7 -o NAME,SIZE,TYPE,ROTA,MOUNTPOINT 2>/dev/null || lsblk 2>/dev/null || true
+            else
+              echo "lsblk: not present"
+            fi
+
+            section "dmi"
+            echo "sys_vendor:   $(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || echo unavailable)"
+            echo "product_name: $(cat /sys/class/dmi/id/product_name 2>/dev/null || echo unavailable)"
+            virt="$(systemd-detect-virt 2>/dev/null || true)"
+            echo "virt:         ${virt:-unavailable}"
+
+            section "tools"
+            if command -v docker >/dev/null 2>&1; then
+              echo "docker: present, $(docker --version 2>/dev/null || true)"
+              echo "docker daemon: $(docker info --format '{{.ServerVersion}}' 2>/dev/null || echo 'not reachable')"
+            else
+              echo "docker: not present"
+            fi
+            if command -v nvidia-smi >/dev/null 2>&1; then
+              echo "nvidia-smi: present"
+              nvidia-smi -L 2>/dev/null || true
+            else
+              echo "nvidia-smi: not present"
+            fi
+            if command -v sudo >/dev/null 2>&1; then
+              if sudo -n true 2>/dev/null; then
+                echo "sudo: passwordless"
+              else
+                echo "sudo: present, needs a password"
+              fi
+            else
+              echo "sudo: not present"
+            fi
+          }
+
+          {
+            echo "### probe: $PROBE_NAME"
+            echo
+            echo '```'
+            probe 2>&1
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" || true
+          exit 0
