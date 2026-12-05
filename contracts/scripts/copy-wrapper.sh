@@ -9,11 +9,11 @@
 # test/LeanXmssWrapper.t.sol runs the tests of the verifier with loops on that bytecode.
 #
 # This script writes the wrapper's runtime code, as sys-asm builds it, to
-# test/vectors/sys-asm/leanxmss_test/main.hex, and the commit it comes from to COMMIT next to
+# test/sys-asm/leanxmss_test/main.hex, and the commit it comes from to COMMIT next to
 # it. Run it again after any change to src/common/leanxmss.eas in sys-asm, and then the tests.
 #
 # It also assembles the wrapper with another mask in the check of the leaf index, to
-# test/vectors/sys-asm/leanxmss_test_two_byte_mask/main.hex. The verifier rejects a leaf that
+# test/sys-asm/leanxmss_test_two_byte_mask/main.hex. The verifier rejects a leaf that
 # isn't reserved with a mask over the four index bytes, `not_reserved`. That wrapper has the
 # mask without the bits of the last two bytes, so it accepts a signature past the first bottom
 # tree when the rest of the code does, which the tests of the index check need.
@@ -22,7 +22,7 @@
 set -euo pipefail
 
 src=$(cd "${1:?usage: copy-wrapper.sh <path to sys-asm>}" && pwd)
-dest="$(cd "$(dirname "$0")/.." && pwd)/test/vectors/sys-asm"
+dest="$(cd "$(dirname "$0")/.." && pwd)/test/sys-asm"
 # What the wrapper is built from, and what it is built to.
 built=(bytecode/leanxmss_test src/common)
 

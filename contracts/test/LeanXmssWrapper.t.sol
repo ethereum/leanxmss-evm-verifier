@@ -32,11 +32,10 @@ contract LeanXmssSysAsmModelHarness {
 /// cases, so the signatures built here are the random ones it runs on.
 ///
 /// The bytecode is the test wrapper that sys-asm assembles around the verifier, in
-/// `test/vectors/sys-asm/leanxmss_test/main.hex`. `scripts/copy-wrapper.sh` copies it from a
-/// checkout of sys-asm at the commit in `test/vectors/sys-asm/COMMIT`, so these tests say nothing
-/// about a later commit. Its calldata is `key (32) ‖ message (32) ‖ signature (2404)`. It returns
-/// the word 1 for a signature that verifies at a reserved leaf, and reverts with no data for
-/// anything else.
+/// `test/sys-asm/leanxmss_test/main.hex`. `scripts/copy-wrapper.sh` copies it from a checkout
+/// of sys-asm at the commit in `test/sys-asm/COMMIT`, so these tests say nothing about a later
+/// commit. Its calldata is `key (32) ‖ message (32) ‖ signature (2404)`. It returns the word 1
+/// for a signature that verifies at a reserved leaf, and reverts with no data for anything else.
 ///
 /// The verifier checks that the leaf is reserved before anything else, with a mask over the four
 /// index bytes. Past the first bottom tree it doesn't follow the spec, so there the tests above
@@ -52,9 +51,9 @@ contract LeanXmssWrapperTest is AgainstReference {
     address internal constant OTHER_MASK =
         address(uint160(uint256(keccak256("leanxmss_test with another mask"))));
 
-    string internal constant SYS_ASM = "test/vectors/sys-asm/";
+    string internal constant SYS_ASM = "test/sys-asm/";
     /// The signatures at every reserved leaf, which aren't committed.
-    string internal constant EVERY_LEAF = "test/vectors/every_reserved_leaf/";
+    string internal constant EVERY_LEAF = "test/sys-asm/every_reserved_leaf/";
     /// How many signatures a file of `EVERY_LEAF` has, which is `FILE_LEAVES` in the generator.
     uint256 internal constant EVERY_LEAF_FILE = 256;
     uint256 internal constant INPUT_LENGTH = 64 + SIGNATURE_LENGTH;
@@ -73,7 +72,7 @@ contract LeanXmssWrapperTest is AgainstReference {
         assertEq(keys.length, 11 + LeanXmssVectors.DRAWN_LEAVES);
     }
 
-    /// The runtime code of a wrapper of `test/vectors/sys-asm`.
+    /// The runtime code of a wrapper of `test/sys-asm`.
     function code(string memory name) internal view returns (bytes memory) {
         string memory file = string.concat(SYS_ASM, name, "/main.hex");
         return vm.parseBytes(string.concat("0x", vm.trim(vm.readFile(file))));

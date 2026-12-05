@@ -20,8 +20,8 @@ contract LeanXmssHarness {
     }
 }
 
-/// The verifier written with loops. `root` and `bottomRoot` let a test build a signature that
-/// verifies, at any leaf index, without a secret key.
+/// The verifier written with loops. `root` lets a test build a signature that verifies, at any
+/// leaf index, without a secret key, and tell which check rejects one that doesn't.
 contract LeanXmssReferenceHarness {
     function verify(bytes32 publicKey, bytes32 message, bytes calldata signature)
         external
@@ -39,20 +39,8 @@ contract LeanXmssReferenceHarness {
         return LeanXmssReference.root(publicKey, message, signature);
     }
 
-    function bottomRoot(bytes32 publicKey, bytes32 message, bytes calldata signature)
-        external
-        pure
-        returns (bool, bytes16)
-    {
-        return LeanXmssReference.bottomRoot(publicKey, message, signature);
-    }
-
-    function roots(bytes32 publicKey, bytes32 message, bytes calldata signature)
-        external
-        pure
-        returns (bool, bytes16, bool, bytes16)
-    {
-        return LeanXmssReference.roots(publicKey, message, signature);
+    function leafIndex(bytes calldata signature) external pure returns (uint32) {
+        return LeanXmssReference.leafIndex(signature);
     }
 }
 

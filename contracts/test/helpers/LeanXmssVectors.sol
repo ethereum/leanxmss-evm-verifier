@@ -12,9 +12,9 @@ library LeanXmssVectors {
     // forge-lint: disable-next-line(screaming-snake-case-const)
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
-    string internal constant DIR = "test/vectors/leanvm/xmss/";
+    string internal constant DIR = "../vectors/leanvm/xmss/";
     /// The proofs of possession, which also have the number of reserved leaves.
-    string internal constant POP = "test/vectors/leanxmss_pop.json";
+    string internal constant POP = "../vectors/leanxmss_pop.json";
     /// The `verify` cases at the reserved leaves and past them, which leanVM signed.
     string internal constant RESERVED = "test/vectors/reserved/verify";
     /// How many of those cases are at reserved leaves drawn from a hash, under their second

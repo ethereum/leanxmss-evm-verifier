@@ -1,0 +1,123 @@
+{
+  "cases": [
+    {
+      "path": "leanvm/xmss/verify/verify_valid",
+      "suite": "leanvm",
+      "family": "valid",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": true,
+      "fails": []
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_leaf_index",
+      "suite": "leanvm",
+      "family": "changed_byte",
+      "leaf": 2781052440,
+      "key": "full",
+      "output": false,
+      "fails": ["codeword", "root"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_randomizer",
+      "suite": "leanvm",
+      "family": "changed_byte",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": false,
+      "fails": ["codeword", "root"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_first_chain_value",
+      "suite": "leanvm",
+      "family": "changed_byte",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": false,
+      "fails": ["root"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_last_chain_value",
+      "suite": "leanvm",
+      "family": "changed_byte",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": false,
+      "fails": ["root"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_first_path_node",
+      "suite": "leanvm",
+      "family": "changed_byte",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": false,
+      "fails": ["root"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_last_path_node",
+      "suite": "leanvm",
+      "family": "changed_byte",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": false,
+      "fails": ["root"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_root",
+      "suite": "leanvm",
+      "family": "changed_byte",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": false,
+      "fails": ["root"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_public_param",
+      "suite": "leanvm",
+      "family": "changed_byte",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": false,
+      "fails": ["codeword", "root"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_message",
+      "suite": "leanvm",
+      "family": "changed_byte",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": false,
+      "fails": ["codeword", "root"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_digit_sum_132",
+      "suite": "leanvm",
+      "family": "digit_sum",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": false,
+      "fails": ["codeword"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    },
+    {
+      "path": "leanvm/xmss/verify/verify_reject_digit_sum_134",
+      "suite": "leanvm",
+      "family": "digit_sum",
+      "leaf": 2781052441,
+      "key": "full",
+      "output": false,
+      "fails": ["codeword"],
+      "base": "leanvm/xmss/verify/verify_valid"
+    }
+  ]
+}

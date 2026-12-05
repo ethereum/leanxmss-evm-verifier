@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# Run the `verify` of leanVM's statement of leanXMSS on every `verify` case of
-# contracts/test/vectors, and on the signatures of leanxmss_pop.json.
+# Run the `verify` of leanVM's statement of leanXMSS on every case of vectors/cases.json, and on
+# the signatures of leanxmss_pop.json.
 #
 #     xmss/leanvm-verify.sh [<leanvm-commit>]
 #
 # The statement is `formal/Statement/LeanXmss.lean` of leanVM, the Lean definition of the scheme
 # that its security proof is about. This fails unless its `verifyWithKeccak` gives the output of
-# every case, in every directory named `verify` under contracts/test/vectors, and accepts every
-# signature of leanxmss_pop.json.
+# every case, and accepts every signature of leanxmss_pop.json. The file of signatures is
+# checked when vectors/ has one.
 #
-# leanVM is the one at the commit in contracts/test/vectors/leanvm/COMMIT, which is also the
-# one that the generator signs with. Another commit can be given, to try a newer leanVM before
-# following it.
+# It runs every case of each directory that has a case of cases.json. The generator's `check`
+# fails on a case of those directories that the list doesn't have.
+#
+# leanVM is the one at the commit in vectors/leanvm/COMMIT, which is also the one that the
+# generator signs with. Another commit can be given, to try a newer leanVM before following it.
 #
 # It needs `lake`, which elan installs with the Lean toolchain that the statement names at that
 # commit. The statement imports Mathlib and VCVio. Mathlib comes built, from its cache, and
@@ -21,7 +23,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
-vectors=$root/contracts/test/vectors
+vectors=$root/vectors
 build=${LEANVM_VERIFY_BUILD:-$here/leanvm-verify/build}
 
 die() {
@@ -32,6 +34,12 @@ die() {
 command -v lake >/dev/null || die "no lake: install elan, from https://lean-lang.org/install"
 
 commit=${1:-$(<"$vectors/leanvm/COMMIT")}
+
+# The directories of the cases, from the `path` of each one in the list.
+mapfile -t dirs < <(grep -o '"path": "[^"]*"' "$vectors/cases.json" | cut -d'"' -f4 |
+  sed 's|/[^/]*$||' | LC_ALL=C sort -u)
+[[ ${#dirs[@]} -gt 0 ]] || die "no cases in $vectors/cases.json"
+dirs=("${dirs[@]/#/$vectors/}")
 
 # The statement and `fast_fields`, which it requires by path, from one archive of leanVM at
 # that commit. Retried, so that a transient network error does not fail CI.
@@ -67,7 +75,8 @@ diff <(revisions "$statement/lake-manifest.json") <(revisions lake-manifest.json
 lake -q exe cache get >/dev/null
 lake -q build VerifyCases
 
-mapfile -t dirs < <(find "$vectors" -type d -name verify | sort)
+signatures=()
+[[ ! -f $vectors/leanxmss_pop.json ]] || signatures=("$vectors/leanxmss_pop.json")
 echo "leanVM's statement at $commit, with $(<lean-toolchain):"
-lake env lean --run VerifyCases.lean "${dirs[@]}" "$vectors/leanxmss_pop.json"
+lake env lean --run VerifyCases.lean "${dirs[@]}" "${signatures[@]}"
 echo "it gives the output of every case and accepts every signature"

@@ -4,7 +4,7 @@ pragma solidity 0.8.38;
 import {Test} from "forge-std/Test.sol";
 import {LeanXmssHarness, LeanXmssReferenceHarness} from "./LeanXmss.t.sol";
 
-/// Tests that the proofs of possession of `test/vectors/leanxmss_pop.json` are what they say.
+/// Tests that the proofs of possession of `vectors/leanxmss_pop.json` are what they say.
 /// They come from the generator in xmss/, and the registration contracts of ethereum/sys-asm are
 /// tested with them. A proof is a signature at leaf 0, by the XMSS key, of
 /// `M = keccak256(POP_DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey)`. Those contracts accept a
@@ -32,7 +32,7 @@ contract ProofOfPossessionTest is Test {
     function setUp() public {
         harness = new LeanXmssHarness();
         referenceHarness = new LeanXmssReferenceHarness();
-        vectors = vm.readFile("test/vectors/leanxmss_pop.json");
+        vectors = vm.readFile("../vectors/leanxmss_pop.json");
         assertEq(block.chainid, vm.parseJsonUint(vectors, ".chainId"));
         reservedLeaves = vm.parseJsonUint(vectors, ".reservedLeaves");
     }

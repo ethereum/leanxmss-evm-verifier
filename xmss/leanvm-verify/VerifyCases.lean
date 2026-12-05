@@ -60,17 +60,16 @@ def digestAt (bytes : ByteArray) (offset : Nat) : Digest :=
 /-- A public key from its 32 bytes: the root, and then the public parameter. -/
 def publicKeyOf (bytes : ByteArray) : PublicKey := ⟨digestAt bytes 0, digestAt bytes 16⟩
 
-/-- A signature from its 2404 bytes: the leaf index in 4 bytes, and then the bottom and the top
-layer, each one a randomizer, 58 chain values and the 16 siblings of the path. -/
+/-- A signature from its 1556 bytes: the leaf index in 4 bytes, the randomizer, the 64 chain
+values, and the 32 siblings of the path from the leaf up. -/
 def signatureOf (bytes : ByteArray) : LeanXmss.Signature :=
-  let start (layer : LeanXmss.Layer) : Nat := 4 + 1200 * layer.val
   ⟨(BitVec.ofNat 32 (numberAt bytes 0 4)).toFin,
-    fun layer ↦ ⟨digestAt bytes (start layer),
-      fun chain ↦ digestAt bytes (start layer + 16 + 16 * chain.val),
-      fun level ↦ digestAt bytes (start layer + 16 + 16 * 58 + 16 * level.val)⟩⟩
+    digestAt bytes 4,
+    fun chain ↦ digestAt bytes (20 + 16 * chain.val),
+    fun level ↦ digestAt bytes (20 + 16 * 64 + 16 * level.val)⟩
 
 def answer (key message signature : ByteArray) : String :=
-  if key.size ≠ 32 ∨ message.size ≠ 32 ∨ signature.size ≠ 2404 then "null"
+  if key.size ≠ 32 ∨ message.size ≠ 32 ∨ signature.size ≠ 1556 then "null"
   else if LeanXmss.verifyWithKeccak (publicKeyOf key) (BitVec.ofNat 256 (numberAt message 0 32))
       (signatureOf signature) then "true"
   else "false"
