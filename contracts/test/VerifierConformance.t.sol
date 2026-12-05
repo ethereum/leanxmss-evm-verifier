@@ -73,6 +73,82 @@ abstract contract VerifierConformance is Test {
         }
         assertEq(LeanXmssVectors.loadVerify().length, cases.length);
     }
+
+    // --- A window of consecutive leaves ------------------------------------------------------
+
+    /// The bytes of an input of a sweep: `key (32) ‖ message (32) ‖ signature (1556)`.
+    uint256 internal constant SWEEP_INPUT = 1620;
+
+    /// The verifier accepts a signature at each leaf of a window of consecutive leaves, which
+    /// leanVM signed under one key. The generator in `xmss/` writes the signatures, which aren't
+    /// committed, and a window takes more gas than a test has. So the test only runs when
+    /// `LEANXMSS_SWEEP` has the directory of the signatures, from `contracts/`. A script signs
+    /// a window and runs the test:
+    ///   ./scripts/sweep.sh [--from <leaf>] [--count <n>] [--key <name>] [--part <i>/<n>]
+    ///
+    /// The directory has the files `0.bin`, `1.bin` and so on, with the inputs one after
+    /// another. The first leaf of the window is the one of the first signature, and every
+    /// signature after it has to be at the next leaf, under the same key.
+    function test_Sweep() public {
+        string memory dir = vm.envOr("LEANXMSS_SWEEP", string(""));
+        vm.skip(bytes(dir).length == 0);
+        uint256 signatures;
+        uint256 first;
+        bytes32 key;
+        for (uint256 file; vm.exists(sweepFile(dir, file)); file++) {
+            (uint256 count, uint256 firstOfFile, bytes32 keyOfFile) =
+                this.runSweepFile(sweepFile(dir, file));
+            if (file == 0) (first, key) = (firstOfFile, keyOfFile);
+            assertEq(firstOfFile, first + signatures, "the leaves are one after another");
+            assertEq(keyOfFile, key, "one key signs the window");
+            signatures += count;
+        }
+        assertGt(signatures, 0, "no signatures");
+        emit log_named_uint("first leaf", first);
+        emit log_named_uint("last leaf", first + signatures - 1);
+        emit log_named_uint("signatures", signatures);
+    }
+
+    function sweepFile(string memory dir, uint256 file) internal pure returns (string memory) {
+        return string.concat(dir, "/", vm.toString(file), ".bin");
+    }
+
+    /// Runs the inputs of a file of a sweep. It reads the file in a call of its own, so that
+    /// the test doesn't keep the memory of every file.
+    function runSweepFile(string memory path)
+        external
+        view
+        returns (uint256 count, uint256 first, bytes32 key)
+    {
+        return this.runSweepInputs(vm.readFileBinary(path));
+    }
+
+    /// Runs inputs that are one after another. Returns how many they are, the leaf of the first
+    /// one and their key.
+    function runSweepInputs(bytes calldata inputs)
+        external
+        view
+        returns (uint256 count, uint256 first, bytes32 key)
+    {
+        assertGt(inputs.length, 0);
+        assertEq(inputs.length % SWEEP_INPUT, 0);
+        count = inputs.length / SWEEP_INPUT;
+        key = bytes32(inputs[:32]);
+        first = leafOf(inputs[64:68]);
+        for (uint256 i; i < count; i++) {
+            bytes calldata input = inputs[i * SWEEP_INPUT:(i + 1) * SWEEP_INPUT];
+            assertEq(bytes32(input[:32]), key);
+            assertEq(leafOf(input[64:68]), first + i);
+            assertTrue(verifies(key, bytes32(input[32:64]), input[64:]));
+        }
+    }
+
+    /// The leaf index that a signature starts with, which is little-endian.
+    function leafOf(bytes calldata index) internal pure returns (uint256 leaf) {
+        for (uint256 i; i < 4; i++) {
+            leaf |= uint256(uint8(index[i])) << (8 * i);
+        }
+    }
 }
 
 /// Runs the tests of `VerifierConformance` on the verifier with loops, and has the tests of what

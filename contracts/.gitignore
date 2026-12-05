@@ -2,6 +2,5 @@ out/
 cache/
 broadcast/
 .env
-# The signatures at every reserved leaf, which `cargo run --release -- --every-reserved-leaf`
-# writes for `test_EveryReservedLeaf`.
-test/sys-asm/every_reserved_leaf/
+# The signatures at the leaves of a window, which `scripts/sweep.sh` writes for `test_Sweep`.
+test/sys-asm/sweep/
