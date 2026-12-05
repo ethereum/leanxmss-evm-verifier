@@ -38,8 +38,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use primitives::hash::hash;
-use signatures::lean_xmss::*;
+use keccak256::hash;
+use lean_xmss::*;
 
 const CONTRACT_VECTORS: &str = "../contracts/test/vectors/leanxmss_pop.json";
 
@@ -220,12 +220,12 @@ fn check(dir: &Path) {
             "{name}: unexpected data.yaml"
         );
         let expected = output.trim().strip_prefix("output: ").unwrap();
-        let (answer, why) = answer(&unhex(key), &unhex(message), &unhex(signature));
+        let answer = answer(&unhex(key), &unhex(message), &unhex(signature));
         if answer == expected {
-            println!("{name}: {answer}{why}");
+            println!("{name}: {answer}");
         } else {
             wrong += 1;
-            println!("{name}: {answer}{why} <- the case says {expected}");
+            println!("{name}: {answer} <- the case says {expected}");
         }
     }
     if wrong != 0 {
@@ -236,19 +236,19 @@ fn check(dir: &Path) {
 }
 
 /// What leanVM answers for an input, as the output of a case: null for a field of the wrong
-/// length, true, or false with the check that failed.
-fn answer(key: &[u8], message: &[u8], signature: &[u8]) -> (&'static str, String) {
+/// length, and otherwise what its `verify` returns.
+fn answer(key: &[u8], message: &[u8], signature: &[u8]) -> &'static str {
     let (Ok(key), Ok(message), Ok(signature)) = (
         <&[u8; PUB_KEY_SIZE]>::try_from(key),
         <&Message>::try_from(message),
         <&[u8; SIG_SIZE]>::try_from(signature),
     ) else {
-        return ("null", String::new());
+        return "null";
     };
     let key = LeanXmssPublicKey::from_bytes(key);
     match verify(&key, message, &LeanXmssSignature::from_bytes(signature)) {
-        Ok(()) => ("true", String::new()),
-        Err(e) => ("false", format!(" ({e})")),
+        true => "true",
+        false => "false",
     }
 }
 
@@ -361,15 +361,15 @@ fn reserved(dir: &Path) {
     let keys: HashMap<char, _> = letters
         .iter()
         .copied()
-        .zip(parallel(&letters, |letter| key_gen_from_seed(seed(letter))))
+        .zip(parallel(&letters, |letter| key_gen(&seed(letter))))
         .collect();
 
     let sign_case = |case: &&ReservedCase| {
         let (sk, pk) = &keys[&case.key];
         let name = format!("verify_reserved_{}", case.name);
         let message = hash(format!("leanxmss-evm-verifier {name}").as_bytes());
-        let signature = sign(sk, &message, case.leaf).unwrap();
-        verify(pk, &message, &signature).expect("the signature verifies");
+        let signature = sign(sk, &message, case.leaf);
+        assert!(verify(pk, &message, &signature), "the signature verifies");
         (name, pk.to_bytes(), message, signature.to_bytes())
     };
 
@@ -377,7 +377,7 @@ fn reserved(dir: &Path) {
     // built. Most cases are in the first tree, so each key builds it before any of them is
     // signed, and two threads never build the same one. Each of the other trees has one case.
     let (first, others): (Vec<_>, Vec<_>) = cases.iter().partition(|case| case.leaf >> 16 == 0);
-    parallel(&letters, |letter| keys[letter].0.prepare(0).unwrap());
+    parallel(&letters, |letter| keys[letter].0.prepare(0));
     let mut signed = parallel(&first, sign_case);
     signed.extend(parallel(&others, sign_case));
 
@@ -438,8 +438,8 @@ fn every_reserved_leaf(dir: &Path, name: Option<&str>, part: Option<Part>) {
     if let Some(name) = name {
         label = format!("{label} {name}");
     }
-    let (sk, pk) = key_gen_from_seed(hash(label.as_bytes()));
-    sk.prepare(0).unwrap();
+    let (sk, pk) = key_gen(&hash(label.as_bytes()));
+    sk.prepare(0);
 
     fs::create_dir_all(dir).unwrap();
     for entry in fs::read_dir(dir).unwrap() {
@@ -452,8 +452,8 @@ fn every_reserved_leaf(dir: &Path, name: Option<&str>, part: Option<Part>) {
         let inputs = parallel(files[file], |&leaf| {
             let message =
                 hash(format!("leanxmss-evm-verifier every reserved leaf {leaf}").as_bytes());
-            let signature = sign(&sk, &message, leaf).unwrap();
-            verify(&pk, &message, &signature).expect("the signature verifies");
+            let signature = sign(&sk, &message, leaf);
+            assert!(verify(&pk, &message, &signature), "the signature verifies");
             [&pk.to_bytes()[..], &message, &signature.to_bytes()].concat()
         });
         fs::write(dir.join(format!("{file}.bin")), inputs.concat()).unwrap();
@@ -510,7 +510,7 @@ fn proof_letters() -> impl Iterator<Item = char> {
 
 /// A key's seed, from its letter: these keys are public. Leaf 0 of a key signs for one chain only,
 /// so the keys of any chain but forge's have the chain ID in their label.
-fn seed(chain_id: u64, letter: char) -> Seed {
+fn seed(chain_id: u64, letter: char) -> SecretKey {
     let label = match chain_id {
         FORGE_CHAIN_ID => format!("test key {letter}"),
         _ => format!("test key {letter} for chain {chain_id}"),
@@ -553,14 +553,14 @@ fn word(value: u64) -> [u8; 32] {
 /// Signs with one key for one chain, and refuses to sign two different messages at one leaf index.
 struct Signer {
     chain_id: u64,
-    sk: LeanXmssSecretKey,
+    sk: LeanXmssExpandedSecretKey,
     pubkey: [u8; PUB_KEY_SIZE],
     used: HashMap<LeafIndex, Message>,
 }
 
 impl Signer {
     fn new(chain_id: u64, letter: char) -> Self {
-        let (sk, pk) = key_gen_from_seed(seed(chain_id, letter));
+        let (sk, pk) = key_gen(&seed(chain_id, letter));
         Self {
             chain_id,
             sk,
@@ -575,13 +575,9 @@ impl Signer {
             signed, message,
             "leaf index {leaf_index:#x} already signed another message"
         );
-        let signature = sign(&self.sk, message, leaf_index).unwrap();
-        verify(
-            &LeanXmssPublicKey::from_bytes(&self.pubkey),
-            message,
-            &signature,
-        )
-        .expect("the signature verifies");
+        let signature = sign(&self.sk, message, leaf_index);
+        let key = LeanXmssPublicKey::from_bytes(&self.pubkey);
+        assert!(verify(&key, message, &signature), "the signature verifies");
         signature.to_bytes()
     }
 

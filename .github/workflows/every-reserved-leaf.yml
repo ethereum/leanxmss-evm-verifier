@@ -1,6 +1,6 @@
 name: every reserved leaf
 
-# Runs the verifier of sys-asm at every reserved leaf of a key. Signing takes about 7 hours of
+# Runs the verifier of sys-asm at every reserved leaf of a key. Signing takes about 3 hours of
 # CPU time, so the leaves are split in 8 parts, and each part is signed and run in a job of its
 # own. A part takes 10 to 17 minutes on a runner of GitHub. The summary of a job has the lowest
 # and the highest gas of the wrapper in its part.
@@ -43,6 +43,11 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: v1.9.0
+
+      # The Rust that xmss/rust-toolchain.toml names, which builds the generator.
+      - name: Rust
+        working-directory: xmss
+        run: rustup toolchain install
 
       # With `shell: bash` the step fails when the script does, although `tee` reads its output.
       - name: Every reserved leaf

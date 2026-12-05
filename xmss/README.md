@@ -58,8 +58,8 @@ same message, as in EIP-8450, and one proof registers the key for both.
 ./sync-vectors.sh <ethlib-commit>   # copies EthLib's cases at that commit and records it
 ./sync-vectors.sh --check           # checks the copy against the commit recorded (CI runs it)
 ./ethlib-verify.sh                  # runs EthLib's verify on the cases and on leanxmss_pop.json (CI runs it)
-cargo run --release                 # ~30 s on 16 cores
-cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify   # ~30 s too
+cargo run --release                 # ~5 s on 16 cores
+cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify   # ~10 s
 ```
 
 The fixed cases and the ones of the index check are built in Solidity, without a secret key, and
@@ -81,11 +81,12 @@ It needs `lake`, which [elan](https://lean-lang.org/install) installs, and takes
 those modules don't import Mathlib.
 
 The generator (`src/main.rs`) signs with leanVM's Rust implementation of leanXMSS, at the commit
-pinned in [`Cargo.toml`](Cargo.toml). leanVM tests it on the same EthLib cases. The outputs are
-committed; CI does not regenerate them.
+pinned in [`Cargo.toml`](Cargo.toml). leanVM tests it on the same EthLib cases. It builds with
+the Rust that [`rust-toolchain.toml`](rust-toolchain.toml) names, which rustup installs on the
+first run. The outputs are committed; CI does not regenerate them.
 
 It also signs at every reserved leaf of one key, for a test of `contracts/` that runs the
-verifier of sys-asm on all of them. That takes half an hour on 16 cores and 80 MB, which aren't
+verifier of sys-asm on all of them. That takes 12 minutes on 16 cores and 80 MB, which aren't
 committed. `--key <name>` signs under another key, and `--part <i>/<n>` signs only one of `n`
 parts of the leaves. `contracts/scripts/every-reserved-leaf.sh` signs and runs the test, and
 [`contracts/README.md`](../contracts/README.md) has more on it.

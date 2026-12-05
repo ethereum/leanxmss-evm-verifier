@@ -167,7 +167,7 @@ the fixed ones, and `--match-test CasesAreCommitted` writes them again too.
 `test_EveryReservedLeaf` runs the wrapper and the verifier with loops on a signature at every
 reserved leaf of one key, which leanVM signed. The signatures are 80 MB and aren't committed, so
 the test only runs when it is asked to. `scripts/every-reserved-leaf.sh` signs them with the
-generator in [`xmss/`](../xmss/), which takes half an hour on 16 cores, and runs the test. The
+generator in [`xmss/`](../xmss/), which takes 12 minutes on 16 cores, and runs the test. The
 test prints the lowest and the highest gas that the wrapper executes in, with their leaves. A
 name gives another key, so the run can be repeated under more of them. A part is one of `n`
 parts of the leaves, which the script signs and runs alone, so the parts can run on different
@@ -179,7 +179,7 @@ machines:
 ./scripts/every-reserved-leaf.sh --part 3/8     # the third of 8 parts of the leaves
 ```
 
-Signing takes about 7 hours of CPU time, so the workflow `every reserved leaf` runs the 8 parts
+Signing takes about 3 hours of CPU time, so the workflow `every reserved leaf` runs the 8 parts
 of `--part <i>/8`, each in a job of its own, which takes 10 to 17 minutes. It runs on every pull
 request, under the default key, and the summary of a job has the gas of its part. A run under
 another key is one that someone starts, from the Actions tab or with
