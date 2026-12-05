@@ -2,8 +2,9 @@
 //!
 //! The output of these is `null`. A verifier of the EVM reads its input from calldata, where
 //! bytes past the end read as zeros, so a verifier with no size check accepts a signature that
-//! lost zeros at its end. One case has the right sizes and the output `false`: the first 1556
-//! bytes of a two-layer signature.
+//! lost zeros at its end. A verifier that reads the first 1556 bytes of whatever it is given
+//! accepts a signature with more bytes after it. One case has the right sizes and the output
+//! `false`: the first 1556 bytes of a two-layer signature.
 
 use crate::case::{Case, Input, Kind, Meant, Vectors};
 use crate::explain::Check;
@@ -19,9 +20,17 @@ const ZERO_END: &str = "last_sibling_zeros";
 /// The case of `valid` that the other cases change.
 const BASE: &str = "leaf_00000000";
 
-/// How many bytes the `longer` family adds to a signature: one, a hash value, a word, and a
-/// whole signature.
-const ADDED: [usize; 4] = [1, N, 32, SIGNATURE_SIZE];
+/// How many bytes the `longer` family adds to a signature: one, a hash value, a word, 256, the
+/// 848 that a two-layer signature had more, and a whole signature. With 256 more bytes the size
+/// has the low byte of the right one.
+const ADDED: [usize; 6] = [
+    1,
+    N,
+    32,
+    256,
+    fixtures::TWO_LAYER_SIZE - SIGNATURE_SIZE,
+    SIGNATURE_SIZE,
+];
 
 pub fn add(vectors: &mut Vectors, valid: &Valid) {
     let size = || Meant::Fails(vec![Check::Size]);

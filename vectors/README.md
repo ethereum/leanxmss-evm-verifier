@@ -47,7 +47,7 @@ The output is what the spec answers, and every verifier has to give it:
 | `false` | It doesn't | Returns false, or reverts |
 | `null` | A field has another size than 32, 32 and 1556 bytes, so the spec has no answer | Returns false, or reverts |
 
-There are 750 cases: 232 verify, and 518 are rejected.
+There are 754 cases: 232 verify, and 522 are rejected.
 
 | Suite | Cases | What it has |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ There are 750 cases: 232 verify, and 518 are rejected.
 | [`tampered`](verify/tampered/format.md) | 141 | A signature that verifies, with a change to one part of the input |
 | [`transplant`](verify/transplant/format.md) | 58 | A signature that verifies, with a part moved: along its chain, swapped with another, or taken from another signature of the key |
 | [`root`](verify/root/format.md) | 157 | A key whose root the signature doesn't reach: zeros, a changed bit, a value on the way |
-| [`length`](verify/length/format.md) | 18 | A field of another size |
+| [`length`](verify/length/format.md) | 22 | A field of another size |
 | [`degenerate`](verify/degenerate/format.md) | 2 | Every byte at zero, and at `0xff` |
 | [`full_key`](verify/full_key/format.md) | 9 | A second signature under leanVM's test key, and parts moved between the two |
 

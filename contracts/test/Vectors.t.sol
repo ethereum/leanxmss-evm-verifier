@@ -43,11 +43,11 @@ contract VectorsTest is Test {
             if (output == LeanXmssVectors.Output.True) assertEq(accepted[seen[1]++], path);
             if (output == LeanXmssVectors.Output.False) assertEq(rejected[seen[2]++], path);
         }
-        // The cases in none of the two lists have an output of null, and they are 21.
+        // The cases in none of the two lists have an output of null, and they are 25.
         assertEq(withLeaf.length, seen[0]);
         assertEq(accepted.length, seen[1]);
         assertEq(rejected.length, seen[2]);
-        assertEq(cases.length - seen[1] - seen[2], 21);
+        assertEq(cases.length - seen[1] - seen[2], 25);
     }
 
     /// The strings that a path with several matches gives in a JSON document.

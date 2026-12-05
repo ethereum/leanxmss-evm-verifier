@@ -4,7 +4,8 @@ Check a signature of a 32-byte message under a public key, where a field has ano
 The spec has no answer for these inputs, so their output is `null`, and a verifier has to reject them.
 
 A verifier of the EVM reads its input from calldata, where the bytes past the end read as zeros.
-One with no check of the size accepts a signature that lost zeros at its end, and one that checks the size on its low bytes accepts a longer one.
+One with no check of the size accepts a signature that lost zeros at its end.
+One that reads the first 1556 bytes of a longer input accepts a signature with more bytes after it, when its check lets that size through: no check, `>=`, the low byte of the size, or the size of the two-layer scheme too.
 
 One case has the three sizes right and the output `false`: the first 1556 bytes of a two-layer signature.
 
@@ -24,12 +25,12 @@ A public key is 32 bytes, a message 32 and a signature 1556.
 
 ## Cases
 
-There are 18 cases.
+There are 22 cases.
 
 | Family | Cases | What the case has |
 | --- | --- | --- |
 | `shorter` | 2 | A signature that verifies and ends with zeros, without its last byte in `without_last_byte`, of 1555 bytes, and without its last sibling in `without_last_sibling`, of 1540 |
-| `longer` | 9 | A signature that verifies, with more bytes after it |
+| `longer` | 13 | A signature that verifies, with more bytes after it |
 | `old_size` | 2 | A two-layer signature, of 2404 bytes, and its first 1556 bytes |
 | `key_or_message` | 5 | A key or a message of 31 or of 33 bytes, and no signature |
 
@@ -41,8 +42,13 @@ A verifier that reads the missing bytes as zeros computes what it computes for t
 ### Longer
 
 The base is `leaf_00000000` of `valid`.
-`more_<n>_zeros` has `n` zero bytes after the signature, and `more_<n>_ones` has `n` bytes of `0xff`, for 1, 16, 32 and 1556 bytes.
+`more_<n>_zeros` has `n` zero bytes after the signature, and `more_<n>_ones` has `n` bytes of `0xff`, for 1, 16, 32, 256, 848 and 1556 bytes.
 `signature_twice` has the signature followed by itself.
+
+Two of those sizes are for a check that is wrong in one way.
+With 256 more bytes the size is 1812, which has the low byte of 1556, so a check of that byte alone lets it through.
+With 848 more it is 2404, the size of a two-layer signature.
+A verifier that still lets the old size through, and then verifies its first 1556 bytes as a signature of today, accepts it.
 
 ### The old size
 
@@ -71,4 +77,5 @@ A verifier that takes the bytes in a row has to reject them.
 ## What the cases don't cover
 
 They don't have every size.
-A test can try every size around the right one, and the right one plus 256 and plus 65,536, which a comparison on one or two bytes takes for the right one.
+A test can try every size around the right one, and the right one plus 65,536, which a comparison of the two low bytes of the size takes for the right one.
+A case with that signature would be 134 kB.

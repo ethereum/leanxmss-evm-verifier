@@ -481,7 +481,7 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
 
     add("length", "shorter", "without_last_byte".to_string());
     add("length", "shorter", "without_last_sibling".to_string());
-    for added in ["0001", "0016", "0032", "1556"] {
+    for added in ["0001", "0016", "0032", "0256", "0848", "1556"] {
         add("length", "longer", format!("more_{added}_zeros"));
         add("length", "longer", format!("more_{added}_ones"));
     }

@@ -33,7 +33,7 @@ library LeanXmssSuites {
     uint32 internal constant LAST = 0xffffffff;
     uint32 internal constant MIXED = 0xa5c37e19;
 
-    uint256 internal constant CASES = 750;
+    uint256 internal constant CASES = 754;
     /// How many of the cases verify.
     uint256 internal constant VALID = 232;
 
@@ -405,7 +405,9 @@ library LeanXmssSuites {
         add(list, "without_last_byte", FIRST, SIZE);
         add(list, "without_last_sibling", FIRST, SIZE);
         list.family = "longer";
-        uint16[4] memory more = [uint16(1), 16, 32, 1556];
+        // 256 more bytes keep the low byte of the size, and 848 more give the size of a two-layer
+        // signature.
+        uint16[6] memory more = [uint16(1), 16, 32, 256, 848, 1556];
         for (uint256 i; i < more.length; i++) {
             string memory name = string.concat("more_", padded(more[i], 4));
             add(list, string.concat(name, "_zeros"), FIRST, SIZE);

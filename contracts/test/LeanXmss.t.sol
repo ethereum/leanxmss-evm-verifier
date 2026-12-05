@@ -26,8 +26,8 @@ contract LeanXmssTest is Test {
         for (uint256 i; i < cases.length; i++) {
             if (this.signatureIndexOfCase(cases[i])) read++;
         }
-        // 17 cases have a signature of another size.
-        assertEq(read, cases.length - 17);
+        // 21 cases have a signature of another size.
+        assertEq(read, cases.length - 21);
     }
 
     /// Reads the index of a case. Returns false for a signature of another size, which has to

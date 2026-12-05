@@ -7036,6 +7036,46 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
+      "path": "verify/length/more_0256_zeros",
+      "suite": "length",
+      "family": "longer",
+      "leaf": 0,
+      "key": "pruned",
+      "output": null,
+      "fails": ["size"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/length/more_0256_ones",
+      "suite": "length",
+      "family": "longer",
+      "leaf": 0,
+      "key": "pruned",
+      "output": null,
+      "fails": ["size"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/length/more_0848_zeros",
+      "suite": "length",
+      "family": "longer",
+      "leaf": 0,
+      "key": "pruned",
+      "output": null,
+      "fails": ["size"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/length/more_0848_ones",
+      "suite": "length",
+      "family": "longer",
+      "leaf": 0,
+      "key": "pruned",
+      "output": null,
+      "fails": ["size"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
       "path": "verify/length/more_1556_zeros",
       "suite": "length",
       "family": "longer",
