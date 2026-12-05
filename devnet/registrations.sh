@@ -11,8 +11,8 @@
 #  1. It starts a devnet with Kurtosis and ethereum-package, with a node of each execution
 #     client in EL_CLIENTS. The genesis generator puts the two contracts in genesis.
 #  2. It signs proofs of possession for the chain ID of the devnet, with the generator in xmss/.
-#  3. It sends each contract the valid proofs, and requests that it has to reject: a proof at
-#     another leaf than 0, one without the domain, one for another chain, and a valid one that
+#  3. It sends each contract the valid proofs, and requests that it has to reject: proofs at
+#     other leaves than 0, one without the domain, one for another chain, and a valid one that
 #     pays less than the fee. Every request is a transaction, so the rejected ones are in
 #     blocks too.
 #  4. It fails unless each valid request logged its record and is in the queue, in the storage
@@ -32,6 +32,10 @@
 #                      contracts are at the addresses that this image has.
 #   EL_CLIENTS         the execution clients, one node each
 set -euo pipefail
+# A command that fails inside $(...) stops the script too. Without it, a field that a file of
+# proofs doesn't have would be sent as no bytes, and the contract would reject the request for
+# its size.
+shopt -s inherit_errexit
 
 # ethereum-package has no release with the switch for the contracts yet, so this is a commit.
 ETHEREUM_PACKAGE=${ETHEREUM_PACKAGE:-github.com/ethpandaops/ethereum-package@8cd8b0fbb7a55cfef098b12b48439bb9eb2b333d}
@@ -65,6 +69,9 @@ QUEUE_OFFSET=4
 declare -A item_slots=([validator]=5 [builder]=4)
 
 VALID_PROOFS=3
+# The bits of the leaves of the proofs that are right in everything but their leaf: one in each
+# byte of the index.
+LEAF_BITS=(0 8 16 31)
 # The seconds to wait for the chain to start, and for a transaction to be in a block.
 TIMEOUT=600
 
@@ -169,16 +176,23 @@ for i in "${!clients[@]}"; do
 done
 
 chain_id=$(cast chain-id --rpc-url "$rpc")
-committed=$root/vectors/leanxmss_pop.json
-other_chain_id=$(jq -er .chainId "$committed")
-[[ $chain_id != "$other_chain_id" ]] ||
-  die "the devnet has the chain ID of the committed proofs, $chain_id"
+# A proof for this chain has to be rejected on the devnet.
+other_chain_id=$((chain_id + 1))
 
 # --- The requests -------------------------------------------------------------------------
 
+# The proofs for the devnet, and a proof for the other chain.
 vectors=$work/leanxmss_pop.json
+other_chain=$work/other_chain.json
 (cd "$root/xmss" &&
-  cargo run --release -- --chain-id "$chain_id" --proofs "$VALID_PROOFS" --out "$vectors")
+  cargo run --release --locked -- pop \
+    --chain-id "$chain_id" --proofs "$VALID_PROOFS" --out "$vectors" &&
+  cargo run --release --locked -- pop --chain-id "$other_chain_id" --proofs 1 --out "$other_chain")
+# A file has its chain ID in hex.
+[[ $(($(jq -er .chainId "$vectors"))) -eq $chain_id ]] ||
+  die "the proofs aren't for the chain of the devnet, $chain_id"
+[[ $(($(jq -er .chainId "$other_chain"))) -eq $other_chain_id ]] ||
+  die "the proof for another chain isn't for the chain $other_chain_id"
 
 # A field of a proof of a vectors file, without its 0x.
 field() { # <file> <proof> <field>
@@ -242,7 +256,10 @@ submit() { # <role> <name> <value> <request> <record>
 
 # Sends the request of a proof that the contract has to reject.
 reject() { # <role> <name> <file> <proof> <value>
-  submit "$1" "$2" "$5" "0x$(input "$1" "$3" "$4")$(field "$3" "$4" signature)" ""
+  local bytes signature
+  bytes=$(input "$1" "$3" "$4")
+  signature=$(field "$3" "$4" signature)
+  submit "$1" "$2" "$5" "0x$bytes$signature" ""
 }
 
 for role in validator builder; do
@@ -251,14 +268,18 @@ for role in validator builder; do
   for ((i = 0; i < VALID_PROOFS; i++)); do
     proof=".proofs[$i]"
     bytes=$(input "$role" "$vectors" "$proof")
-    submit "$role" "proof $i" "$paid" \
-      "0x$bytes$(field "$vectors" "$proof" signature)" "0x${address#0x}$bytes"
+    signature=$(field "$vectors" "$proof" signature)
+    submit "$role" "proof $i" "$paid" "0x$bytes$signature" "0x${address#0x}$bytes"
   done
-  reject "$role" "the proof at leaf 1" "$vectors" .leafOne "$paid"
-  reject "$role" "the proof at the last reserved leaf" "$vectors" .lastReservedLeaf "$paid"
-  reject "$role" "the proof at a leaf that isn't reserved" "$vectors" .notReservedLeaf "$paid"
-  reject "$role" "the proof without the domain" "$vectors" .noDomain "$paid"
-  reject "$role" "the proof for chain $other_chain_id" "$committed" ".proofs[0]" "$paid"
+  for bit in "${LEAF_BITS[@]}"; do
+    proof=".leafPowersOfTwo[$bit]"
+    leaf=$(jq -er "$proof.leafIndex" "$vectors")
+    [[ $leaf -eq $((1 << bit)) ]] || die "$proof of the proofs is at leaf $leaf"
+    reject "$role" "the proof at leaf $leaf" "$vectors" "$proof" "$paid"
+  done
+  reject "$role" "the proof without the domain" "$vectors" \
+    '(.wrongMessage[] | select(.name == "noDomain"))' "$paid"
+  reject "$role" "the proof for chain $other_chain_id" "$other_chain" ".proofs[0]" "$paid"
   reject "$role" "proof 0 with less than the fee" "$vectors" ".proofs[0]" "$((paid - 1))"
 done
 echo "sent ${#tx_hash[@]} requests"
