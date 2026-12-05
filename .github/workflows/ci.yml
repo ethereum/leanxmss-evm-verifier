@@ -100,6 +100,7 @@ jobs:
         working-directory: xmss
         run: cargo run --release --locked -- vectors --check
 
-      - name: leanVM's Rust verify on every case
+      # It also computes each entry of the proofs of possession again from its bytes.
+      - name: leanVM's Rust verify on every case and on the proofs of possession
         working-directory: xmss
-        run: cargo run --release --locked -- check ../vectors/cases.json
+        run: cargo run --release --locked -- check ../vectors/cases.json ../vectors/leanxmss_pop.json
