@@ -11,7 +11,7 @@ pragma solidity 0.8.38;
 ///      and the order of the note, and each hash has its formula from the note above it.
 ///
 ///      It is written to be read next to the note, so it has no assembly and it builds every
-///      hash input in new memory. It costs about 780k gas for a signature that verifies.
+///      hash input in new memory. It costs about 740k gas for a signature that verifies.
 ///
 ///      The public key is `root ‖ P`, 16 bytes each. A signature is
 ///      `LE_32(idx) ‖ ρ ‖ y_0 ‖ … ‖ y_63 ‖ π_0 ‖ … ‖ π_31`, which is 4 + 16 (1 + v + h) bytes: the
@@ -71,10 +71,8 @@ library LeanXmssReference {
         bytes32 message,
         bytes16 randomizer,
         bytes calldata values
-    ) private pure returns (bool codeword, bytes16 leaf) {
-        // D = Th(P, A_msg(e), M ‖ ρ), and A_msg(e) = enc(12, 0, 0, e).
-        bytes16 digest = th(parameter, enc(12, 0, 0, e), bytes.concat(message, randomizer));
-        uint256[CHAINS] memory x = digits(digest);
+    ) internal pure returns (bool codeword, bytes16 leaf) {
+        uint256[CHAINS] memory x = digits(messageDigest(parameter, e, message, randomizer));
 
         // D is a codeword when its v digits sum to T.
         uint256 sum;
@@ -87,8 +85,18 @@ library LeanXmssReference {
         leaf = th(parameter, enc(2, 0, 0, e), chainEnds(parameter, e, x, values));
     }
 
+    /// `D = Th(P, A_msg(e), M ‖ ρ)`: the digest of the message `M` and the randomizer `ρ` for the
+    /// one-time key `e`, and `A_msg(e) = enc(12, 0, 0, e)`.
+    function messageDigest(bytes16 parameter, uint256 e, bytes32 message, bytes16 randomizer)
+        internal
+        pure
+        returns (bytes16)
+    {
+        return th(parameter, enc(12, 0, 0, e), bytes.concat(message, randomizer));
+    }
+
     /// The `v` digits of a digest: x_i = ⌊LE⁻¹(D) / 4^i⌋ mod 4.
-    function digits(bytes16 digest) private pure returns (uint256[CHAINS] memory x) {
+    function digits(bytes16 digest) internal pure returns (uint256[CHAINS] memory x) {
         uint256 number = fromLe(bytes.concat(digest));
         for (uint256 i; i < CHAINS; i++) {
             x[i] = (number / 4 ** i) % 4;
@@ -102,7 +110,7 @@ library LeanXmssReference {
         uint256 e,
         uint256[CHAINS] memory x,
         bytes calldata values
-    ) private pure returns (bytes memory ends) {
+    ) internal pure returns (bytes memory ends) {
         for (uint256 i; i < CHAINS; i++) {
             bytes16 value = bytes16(values[16 * i:16 * i + 16]);
             // C_{i,μ+1} = Th(P, A_chain(e, μ), C_{i,μ} ‖ LE_128(i)), and
@@ -122,17 +130,25 @@ library LeanXmssReference {
         returns (bytes16)
     {
         for (uint256 level; level < HEIGHT; level++) {
-            bytes16 sibling = bytes16(path[16 * level:16 * level + 16]);
-            // V_{λ+1} = Th(P, A_node(λ + 1, ⌊e / 2^{λ+1}⌋), V_λ ‖ π_λ), the two children swapped
-            // when bit λ of e is one, and A_node(λ, j) = enc(3, 0, λ, j).
-            bool swapped = (e / 2 ** level) % 2 == 1;
-            node = th(
-                parameter,
-                enc(3, 0, level + 1, e / 2 ** (level + 1)),
-                swapped ? bytes.concat(sibling, node) : bytes.concat(node, sibling)
-            );
+            node = parent(parameter, e, level, node, bytes16(path[16 * level:16 * level + 16]));
         }
         return node;
+    }
+
+    /// `V_{λ+1} = Th(P, A_node(λ + 1, ⌊e / 2^{λ+1}⌋), V_λ ‖ π_λ)`: the node above `V_λ`, the node
+    /// at level `λ` of the path of key `e`, from its sibling `π_λ`. The two children are swapped
+    /// when bit `λ` of `e` is one, and `A_node(λ, j) = enc(3, 0, λ, j)`.
+    function parent(bytes16 parameter, uint256 e, uint256 level, bytes16 node, bytes16 sibling)
+        internal
+        pure
+        returns (bytes16)
+    {
+        bool swapped = (e / 2 ** level) % 2 == 1;
+        return th(
+            parameter,
+            enc(3, 0, level + 1, e / 2 ** (level + 1)),
+            swapped ? bytes.concat(sibling, node) : bytes.concat(node, sibling)
+        );
     }
 
     /// `Th(P, A, M) = H_0(P ‖ A ‖ M)`: the first 16 bytes of the Keccak-256 of the three.
