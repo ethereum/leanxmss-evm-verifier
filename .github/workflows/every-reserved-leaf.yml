@@ -1,13 +1,21 @@
 name: every reserved leaf
 
-# Runs the two Solidity verifiers on a signature at each of the first 2^15 leaves of a key, which
-# leanVM signs. Signing takes about 45 minutes of CPU time, so the leaves are split in 8 parts,
-# and each part is signed and run in a job of its own. The summary of a job has the leaves of
-# its part, once for each verifier.
+# Runs the verifiers on a signature at each of the first 2^15 leaves of a key, which leanVM
+# signs. Signing takes about 45 minutes of CPU time, so the leaves are split in 8 parts, and
+# each part is signed and run in a job of its own. The summary of a job has the leaves of its
+# part, once for each verifier.
 #
-# It runs on every pull request, under the default key. A run under another key is one that
-# someone starts, from the Actions tab or with
-#   gh workflow run every-reserved-leaf.yml -f key=<name>
+# Those leaves were the reserved ones, the only leaves that the two-layer verifier of sys-asm
+# accepted, so the run covered every leaf of that verifier. The verifier for one tree takes any
+# leaf, and the vectors have leaves chosen over the whole tree.
+#
+# So on a pull request it does nothing while contracts/test/sys-asm/PENDING exists, which is
+# until this repository has the wrapper of sys-asm's verifier for one tree. Its jobs still run,
+# and say that they skip: a required check that never runs blocks a pull request.
+#
+# A run that someone starts always runs, on the two verifiers in Solidity, from the Actions tab
+# or with
+#   gh workflow run every-reserved-leaf.yml [-f key=<name>]
 on:
   pull_request:
   workflow_dispatch:
@@ -40,17 +48,30 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Whether the part runs
+        id: gate
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -f contracts/test/sys-asm/PENDING ]; then
+            echo "::notice file=contracts/test/sys-asm/PENDING::The sweep is skipped on a pull request while this file exists."
+            echo "Skipped: \`contracts/test/sys-asm/PENDING\` exists." >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >>"$GITHUB_OUTPUT"
+          fi
+
       - uses: foundry-rs/foundry-toolchain@v1
+        if: steps.gate.outputs.run == 'true'
         with:
           version: v1.9.0
 
       # The Rust that xmss/rust-toolchain.toml names, which builds the generator.
       - name: Rust
+        if: steps.gate.outputs.run == 'true'
         working-directory: xmss
         run: rustup toolchain install
 
       # With `shell: bash` the step fails when the script does, although `tee` reads its output.
       - name: Every reserved leaf
+        if: steps.gate.outputs.run == 'true'
         shell: bash
         env:
           KEY: ${{ inputs.key }}

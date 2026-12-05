@@ -11,6 +11,12 @@ name: devnet registrations
 #   gh workflow run devnet-registrations.yml -f generator_ref=refs/pull/<number>/head
 # It builds the image from that ref of ethpandaops/ethereum-genesis-generator, so the contracts
 # of a pull request there can be tried on a devnet before it is merged.
+#
+# On a pull request it does nothing while devnet/PENDING exists: the released image still has
+# the contracts of the two-layer leanXMSS, which reject every proof that is signed here. Its job
+# still runs, and says that it skips: a required check that never runs blocks a pull request.
+# A run that someone starts always runs, so a run without a ref says whether the released image
+# has the new contracts, and the file can go.
 on:
   pull_request:
   workflow_dispatch:
@@ -37,16 +43,29 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Whether the devnet runs
+        id: gate
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -f devnet/PENDING ]; then
+            echo "::warning file=devnet/PENDING::The registrations on a devnet are skipped on a pull request while this file exists: the released genesis generator has the contracts of the two-layer scheme."
+            echo "Skipped: \`devnet/PENDING\` exists." >>"$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >>"$GITHUB_OUTPUT"
+          fi
+
       - uses: foundry-rs/foundry-toolchain@v1
+        if: steps.gate.outputs.run == 'true'
         with:
           version: v1.9.0
 
       # The Rust that xmss/rust-toolchain.toml names, which builds the generator.
       - name: Rust
+        if: steps.gate.outputs.run == 'true'
         working-directory: xmss
         run: rustup toolchain install
 
       - name: Kurtosis
+        if: steps.gate.outputs.run == 'true'
         run: |
           echo "deb [trusted=yes] https://sdk.kurtosis.com/kurtosis-cli-release-artifacts/ /" |
             sudo tee /etc/apt/sources.list.d/kurtosis.list
@@ -55,7 +74,7 @@ jobs:
           kurtosis analytics disable
 
       - name: Check out the genesis generator
-        if: inputs.generator_ref != ''
+        if: steps.gate.outputs.run == 'true' && inputs.generator_ref != ''
         uses: actions/checkout@v5
         with:
           repository: ethpandaops/ethereum-genesis-generator
@@ -64,7 +83,7 @@ jobs:
 
       # Kurtosis uses an image that Docker already has, so the devnet gets this one.
       - name: Build the genesis generator
-        if: inputs.generator_ref != ''
+        if: steps.gate.outputs.run == 'true' && inputs.generator_ref != ''
         run: |
           docker build -t genesis-generator:devnet genesis-generator
           echo "GENESIS_GENERATOR=genesis-generator:devnet" >>"$GITHUB_ENV"
@@ -72,6 +91,7 @@ jobs:
       # With `shell: bash` the step fails when the script does, although `tee` reads its output.
       # The enclave is kept, so that a run that fails can save its logs.
       - name: Registrations
+        if: steps.gate.outputs.run == 'true'
         shell: bash
         run: |
           devnet/registrations.sh --keep | tee "$RUNNER_TEMP/run.log"

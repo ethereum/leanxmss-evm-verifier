@@ -19,8 +19,7 @@
 #
 # --part signs and runs only the i-th of n parts of the window, from 1, so that the parts can
 # run on different machines. Each part has a directory of its own. The workflow
-# .github/workflows/every-reserved-leaf.yml runs 8 parts on every pull request, each in a job of
-# its own.
+# .github/workflows/every-reserved-leaf.yml runs 8 parts, each in a job of its own.
 set -euo pipefail
 
 usage() {
