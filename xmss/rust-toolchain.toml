@@ -1,0 +1,5 @@
+# leanVM's `keccak256` uses `cfg_select!`, which older versions of Rust don't have.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

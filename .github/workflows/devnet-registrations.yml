@@ -41,6 +41,11 @@ jobs:
         with:
           version: v1.9.0
 
+      # The Rust that xmss/rust-toolchain.toml names, which builds the generator.
+      - name: Rust
+        working-directory: xmss
+        run: rustup toolchain install
+
       - name: Kurtosis
         run: |
           echo "deb [trusted=yes] https://sdk.kurtosis.com/kurtosis-cli-release-artifacts/ /" |

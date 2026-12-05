@@ -12,7 +12,7 @@
 # under as many keys as wanted.
 #
 # The signatures take 80 MB, in test/vectors/every_reserved_leaf, which git ignores, and about
-# 7 hours of CPU time to sign, half an hour on 16 cores. So the run isn't part of `forge test`.
+# 3 hours of CPU time to sign, 12 minutes on 16 cores. So the run isn't part of `forge test`.
 #
 # --part signs and runs only the i-th of n parts of the leaves, from 1, so that the parts can
 # run on different machines. The workflow .github/workflows/every-reserved-leaf.yml runs 8 parts

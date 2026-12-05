@@ -7,5 +7,5 @@ publish = false
 # leanVM's Rust implementation of leanXMSS, which signs the vectors and the demo keys. leanVM
 # tests it on EthLib's cases. Keep the two `rev`s equal.
 [dependencies]
-primitives = { git = "https://github.com/leanEthereum/leanVM", rev = "f5f3672f2b72d3f89dbbaeff18a53a73c975d620" }
-signatures = { git = "https://github.com/leanEthereum/leanVM", rev = "f5f3672f2b72d3f89dbbaeff18a53a73c975d620" }
+keccak256 = { git = "https://github.com/leanEthereum/leanVM", rev = "324c10bd3ecfc33375e53e3a4d8573fed145f381" }
+lean_xmss = { git = "https://github.com/leanEthereum/leanVM", rev = "324c10bd3ecfc33375e53e3a4d8573fed145f381" }
