@@ -6,7 +6,7 @@
 # The registration contracts of sys-asm include a verifier written in geas, which only verifies
 # at the reserved leaves of a key. sys-asm also assembles it alone, behind a wrapper that takes
 # `key (32) ‖ message (32) ‖ signature (2404)` and returns the word 1 or reverts with no data.
-# test/LeanXmssWrapper.t.sol runs the tests of the verifier with loops on that bytecode.
+# test/SysAsmWrapper.t.sol runs the tests of test/VerifierConformance.sol on that bytecode.
 #
 # This script writes the wrapper's runtime code, as sys-asm builds it, to
 # test/sys-asm/leanxmss_test/main.hex, and the commit it comes from to COMMIT next to

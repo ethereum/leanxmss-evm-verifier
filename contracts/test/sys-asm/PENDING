@@ -1,0 +1,6 @@
+The wrapper in this directory is the one of ethereum/sys-asm at the commit in COMMIT, whose
+verifier is for the two-layer leanXMSS, with signatures of 2404 bytes. This repository follows
+leanXMSS with one tree of height 32, with signatures of 1556 bytes, which that wrapper rejects.
+
+While this file exists, the tests of test/SysAsmWrapper.t.sol are skipped. Remove it once
+scripts/copy-wrapper.sh has copied the wrapper of sys-asm's verifier for one tree.
