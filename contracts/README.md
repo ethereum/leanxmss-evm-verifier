@@ -11,21 +11,13 @@ functions only, so a contract that uses it inlines it. It is [generated](#the-ve
 `src/pq_validator_registrations` for validators and `src/pq_builder_registrations` for builders.
 A request carries a leanXMSS proof of possession of the XMSS key it registers, so an invalid one
 reverts and never reaches the consensus layer. The contracts check the proof themselves: both
-include `src/common/leanxmss.eas`, a verifier that only verifies at the reserved leaves of a key.
-They are its first ones, as many as `XMSS_RESERVED_LEAVES` in the consensus specs, and
-`reservedLeaves` in `test/vectors/leanxmss_pop.json` has the number the tests run with. A proof
-has to be at leaf 0, and each contract checks that itself, before it runs the verifier. The
-verifier also verifies at the other reserved leaves, which another system contract might use.
+include `src/common/leanxmss.eas`, a verifier written in geas. A proof has to be at leaf 0, and
+each contract checks that itself, before it runs the verifier, which takes any leaf.
 
-sys-asm tests that verifier with vectors from this repository, which its
-`scripts/pq_vectors.sh <path to leanxmss-evm-verifier>` copies: the proofs of possession in
-`test/vectors/leanxmss_pop.json`, the cases at leaf 0 in `test/vectors/leaf0/verify`, and leanVM's
-`verify` cases in `test/vectors/leanvm`, with the `COMMIT` of leanVM they come from. The cases
-for the other reserved leaves are in four more directories of `test/vectors`: `leaf_last`,
-`leaf_mixed`, `reserved` and `index_check`. In the other direction, `scripts/copy-wrapper.sh`
-copies the bytecode of that verifier here, behind a test wrapper, and
-`test/LeanXmssWrapper.t.sol` runs it against the Solidity verifier with loops.
-[The verifier](#the-verifier) has more on the cases and on the wrapper.
+sys-asm tests that verifier and its contracts with the vectors of [`vectors/`](../vectors/),
+which it copies. In the other direction, `scripts/copy-wrapper.sh` copies the bytecode of that
+verifier here, behind a test wrapper, and `test/SysAsmWrapper.t.sol` runs it on the tests that
+the two verifiers in Solidity pass. [The tests](#the-tests) has more on them.
 
 ## The proof of possession
 
@@ -36,24 +28,32 @@ must not sign two different messages (issue #2), so a key goes with one BLS key 
 leanXMSS is specified in leanVM, in the note of
 [`doc/lean_xmss`](https://github.com/leanEthereum/leanVM/tree/main/doc/lean_xmss) and its statement
 [`formal/Statement/LeanXmss.lean`](https://github.com/leanEthereum/leanVM/blob/main/formal/Statement/LeanXmss.lean);
-[`xmss/`](../xmss/) has the commit this repository follows and the proof-of-possession format.
+[`xmss/`](../xmss/) has the release this repository follows and the proof-of-possession format.
 
-A builder request is `bls_pubkey (48) ‖ xmss_pubkey (32) ‖ signature (2404)`. A validator request
-has 32 more bytes of `pq_data` before the signature, which the proof doesn't sign.
+A builder request is `bls_pubkey (48) ‖ xmss_pubkey (32) ‖ signature (1556)`, which is 1636
+bytes. A validator request has 32 more bytes of `pq_data` before the signature, which the proof
+doesn't sign.
 
-`test/ProofOfPossession.t.sol` checks that the proofs from the generator in [`xmss/`](../xmss/)
-are what they say, on both Solidity verifiers. Three of them sign `M` at leaf 0. The others are
-what a registration must reject:
+[`vectors/leanxmss_pop.json`](../vectors/leanxmss_pop.json) has 62 requests: proofs that a
+contract has to accept, and requests that it has to reject, each one for a mistake that a
+contract can make. `test/ProofOfPossession.t.sol` checks that they are what the file says, on
+both Solidity verifiers. Whether a signature verifies doesn't say that an entry is the request
+that its field names, since junk doesn't verify either, so the test computes each entry again
+from its bytes:
 
-- `leafOne`, `lastReservedLeaf` and `leafPowersOfTwo` sign the `M` of the first proof at other
-  reserved leaves: leaf 1, the last one, and each leaf `2^k`. The verifier of sys-asm accepts
-  them, so it is the contract's check of the leaf that rejects them. A check that left out a bit
-  of the index would accept the signature of `leafPowersOfTwo` at that bit.
-- `notReservedLeaf` signs that `M` at the first leaf that isn't reserved, where the verifier
-  rejects too.
-- `noDomain` signs the message without the domain, at leaf 0.
+- `proofs` and `zeroLastSibling` sign `M` at leaf 0.
+- `leafPowersOfTwo` and `leafSeveralBits` verify at their leaf for the `M` of their own keys, so
+  only a contract's check of the leaf rejects them. The first has a request for each bit of the
+  index.
+- Each entry of `wrongMessage` signs what a wrong computation of `M` gives, such as `M` without
+  the domain, which the test computes again.
+- `notCodeword` fails the codeword check and reaches the root of its key, and `wrongRoot` has a
+  codeword and misses the root.
+- `twoLayer` is a proof of the two-layer scheme, of 2404 bytes, and each entry of `otherChain`
+  is a proof for the chain that it names.
 
-sys-asm tests its registration contracts with the same proofs.
+The [README of the vectors](../vectors/README.md#proofs-of-possession) has every field. sys-asm
+tests its registration contracts with the same requests.
 
 ## The verifier
 
@@ -64,148 +64,194 @@ sys-asm tests its registration contracts with the same proofs.
 python3 scripts/generate-verifier.py
 ```
 
-A verification runs 172 Keccak calls, which cost 7.6k gas. A verifier written with loops spends
-another 36k around them, on counters, shifts, computed offsets and stack moves. The generated one
-spends 12.7k:
+A verification runs 93 Keccak calls: one for the digest, 59 chain steps, one for the leaf and
+32 nodes of the path. They cost 4.1k gas, and the generated verifier spends 7.3k more at leaf 0:
 
-- The chains and the levels of a Merkle path are unrolled, one block each, so every offset and
-  mask is a constant.
-- It works at fixed memory addresses, and copies each layer of the signature to one of them. If
-  the caller has allocated memory there, it saves it and puts it back.
-- A path at index zero, which both paths of a proof of possession are, has its own code: every
-  node is a left child, and only the level changes in its address.
+- The chains and the levels of the path are unrolled, one block each, so every offset and mask
+  is a constant.
+- It works at fixed memory addresses, and copies the signature to one of them, once. If the
+  caller has allocated memory there, it saves it and puts it back.
+- A path at index zero, which the one of a proof of possession is, has its own code: every node
+  is a left child, and only the level changes in its address.
 
-`test/helpers/LeanXmssReference.sol` is the verifier with loops, which is easier to read against
-the spec. `test/LeanXmss.t.sol` runs leanVM's cases on both. `test/LeanXmssReference.t.sol`
-checks the generated one against it on signatures it builds without a secret key, from random
-chain values and siblings, under the root the reference reaches:
+`test/helpers/LeanXmssReference.sol` is the verifier with loops. It is written to be read next
+to leanVM's note: plain Solidity with no assembly, with the names and the order of the note,
+and the formula of each hash above it. It takes about 740k gas for a signature. Besides `verify`
+it has `root`, which gives the root that a signature reaches and whether its digest is a
+codeword, each whatever the other is, so a test can tell which check rejects a signature.
 
-- Signatures that verify, at 16 leaf indices and then at random ones, so with other digits each
-  time. The fixed ones go over those indices more than once, and together they take every chain
-  at each of its four digits, in both layers, so every branch of the unrolled chains runs on a
-  signature that verifies.
-- Signatures that verify at three fixed leaves, with random bytes in the whole of their
-  randomizers: leaf 0, the last reserved leaf and a reserved leaf between them. At each leaf,
-  four of them have each digit at the last two chains.
-- Signatures that only the codeword check rejects, at the same three leaves, where one digest is
-  off by a single bit past its 58th digit, or by one in its sum.
-- Signatures that leanVM signed under eight keys, at reserved leaves and past them.
-- Changed bits in valid cases: leanVM's, the proofs of possession from [`xmss/`](../xmss/), the
-  fixed signatures at leaf 0 and 16 of the ones that leanVM signed at reserved leaves.
-- Memory that the caller allocated, which `verify` has to leave as it was.
+## The tests
 
-The fixed cases are also files, 66 at each of the three leaves, in `test/vectors/leaf0/verify`,
-`test/vectors/leaf_last/verify` and `test/vectors/leaf_mixed/verify`: one `data.yaml` per case in
-the format of leanVM's `verify` cases, with a `format.md` that says what each kind covers. They
-are for a verifier that only verifies at the reserved leaves. Only two of leanVM's cases are at
-one, leaf 0, so such a verifier rejects the rest before most of its checks run. At leaf 0 every
-node of a path is a left child and the index in the addresses is zero, which is why the cases
-are also at two other leaves. sys-asm copies the cases for the tests of the verifier that its
-registration contracts include. A test fails when a file isn't the one it builds, and writes
-the ones at leaf 0 again with:
+`test/VerifierConformance.sol` has what every verifier of leanXMSS has to pass, with the
+verifier under test behind one function. A contract for each verifier runs it:
+
+| Contract | Verifier |
+| --- | --- |
+| `VerifierWithLoopsTest` | `test/helpers/LeanXmssReference.sol` |
+| `UnrolledVerifierTest` | `src/LeanXmss.sol` |
+| `SysAsmWrapperTest` | The bytecode of the verifier of sys-asm, behind its test wrapper |
+
+The three run the same tests:
+
+- The 754 cases of [`vectors/`](../vectors/), one test per suite. A verifier has to give the
+  output of each one.
+- The cases that verify take each of the 64 chains at each of its four digits, over the cases
+  at leaf 0 and again over the ones at the other leaves. So every branch of an unrolled
+  verifier runs on a signature that it accepts.
+- A signature of any size from 0 to 1700 bytes but 1556 is rejected, and so is one with 256
+  bytes more and with 65,536 more, which a comparison of the low bytes of the size takes for
+  the right one.
+- A case that verifies is rejected with any one of its 12,960 bits changed, and with any two of
+  the 97 parts of 16 bytes of its signature swapped, unless the two are equal.
+- Fuzz tests on signatures that the tests build without a secret key, with
+  `test/helpers/LeanXmssBuilder.sol`. Verifying only computes a root again, so the chain values
+  and the siblings can be any bytes, and the key gets the root that they reach. A run gives a
+  committed case new chain values and siblings, or it searches for the randomizer of a
+  signature at a random leaf, whose digest is a codeword or has digits that sum to 132 or to
+  134. Another test gives the verifier random bytes, which it has to reject.
+
+A built signature has the root that the verifier with loops gives, so for that verifier the
+fuzz tests only say something about what it rejects.
+
+Some tests are for one verifier:
+
+- The verifier with loops fails each case for the checks that `cases.json` says, the codeword
+  or the root, and for no other. It also computes the values of each trace of `vectors/trace`,
+  which the generator writes from leanVM's functions.
+- The unrolled verifier leaves the memory of its caller as it was, gives the same answer over
+  memory full of `0xff`, and never takes more gas than [its bound](#gas-of-a-verification).
+- The wrapper rejects calldata of every other size. A rejection is a revert with no data and
+  with gas left, since a halt on a bad jump would read as a rejection too. Its code has no
+  opcode that reads or writes state.
+
+The other test files:
+
+| File | What it tests |
+| --- | --- |
+| `test/Vectors.t.sol` | `test/helpers/LeanXmssSuites.sol` names every case, by suite and family, with its leaf and the checks that it fails. The list, `cases.json` and the directories have to be the same cases, so a test can't pass on a list that the generator cut short |
+| `test/LeanXmssParts.t.sol` | The codeword check and the address of a node of the path, on any input. Neither has a hash in it, and signatures only reach a few of the digests that the check takes. The script that writes the verifier writes the two alone too, in `test/helpers/LeanXmssParts.sol`, from the same text |
+| `test/LeanXmss.t.sol` | `signatureIndex`, which reads the leaf index of a signature without verifying it |
+| `test/ProofOfPossession.t.sol` | [The requests](#the-proof-of-possession) of `leanxmss_pop.json` |
+| `test/VerifyGas.t.sol` | The [gas snapshot](#gas-of-a-verification) |
+
+### The long run
+
+`forge test` takes seconds. On the unrolled verifier it changes every bit and swaps every two
+parts of three cases: at leaf 0, at the last leaf and at a leaf with mixed bits. The verifier
+with loops takes 10G gas for every changed bit of one case, so by default it changes two bits
+of each part and swaps the parts that are next to each other. The `deep` profile is the long
+run:
 
 ```sh
-LEANXMSS_WRITE_VECTORS=true forge test --match-test test_LeafZeroCasesAreCommitted
+FOUNDRY_PROFILE=deep forge test --fuzz-seed <seed>
 ```
 
-The two other leaves depend on the number of reserved leaves, so the randomizers of their cases
-are in the files and nowhere else. Writing those files searches for them, which takes more gas
-than a test has:
+On the unrolled verifier it changes every bit and swaps every two parts of each of the 232
+cases that verify. On the one with loops it does that for those three cases, and the shorter
+test for the 232. The fuzz tests run up to 10,000 times, where they run up to 256. It takes
+about 4 minutes on 16 threads. The workflow `nightly` runs it each night with a new seed, which
+it prints. A night that fails opens an issue with the seed, and
+`gh workflow run nightly.yml -f seed=<seed>` runs it again.
+
+### The mutants
+
+The cases have to be enough, so that a verifier with a mistake fails one of them.
+`test/helpers/LeanXmssReference.mutants.toml` is a table of 228 mutants of the verifier with
+loops, which are the verifier with one mistake each, like `>=` in the codeword check or a path
+of 31 levels. Each row names the cases that have to show its mistake.
 
 ```sh
-LEANXMSS_WRITE_VECTORS=true FOUNDRY_GAS_LIMIT=200000000000 forge test --match-test CasesAreCommitted
+python3 scripts/mutants.py                  # each mutant on the cases that its row names
+python3 scripts/mutants.py --every-case     # each mutant on every case
+python3 scripts/mutants.py --only <regex>   # the mutants whose name matches
 ```
 
-A digest is a codeword about once in a million tries, so a random signature takes about 300M gas
-to build. `forge test` builds two per fuzz test, and the `deep` profile 250, which takes several
-minutes:
+The script writes the mutants to `mutants/`, which git ignores, and replays the cases on each.
+It fails on a mutant that its cases don't catch, and then a case is missing. A mutant that
+accepts more than the verifier has to accept a rejected case that its row names. That it also
+rejects a case that verifies doesn't count. No case catches five of the mutants, and their rows
+say why: four ignore one of the high bits of the digit sum, and one compares the size on its
+two low bytes. `test/LeanXmssParts.t.sol` has the digests that show the first four in a
+codeword check, and the test of every size has the signature that shows the last one.
+
+CI runs the first command, which takes half a minute on 16 cores. The workflow `nightly` runs
+the second one, which takes 15 minutes of CPU time and prints every case that catches each
+mutant.
+
+### A window of consecutive leaves
+
+`test_Sweep` runs a verifier on a signature at each leaf of a window of consecutive leaves,
+which leanVM signs under one key. The signatures aren't committed, so the test only runs when
+it is asked to. `scripts/sweep.sh` signs a window with the generator in [`xmss/`](../xmss/),
+and runs the test on the two verifiers in Solidity:
 
 ```sh
-FOUNDRY_PROFILE=deep forge test --match-contract LeanXmssReferenceTest --fuzz-seed 1
+./scripts/sweep.sh                                     # the first 2^15 leaves
+./scripts/sweep.sh --from 0xfffff000 --count 0x1000    # another window, here the last leaves
+./scripts/sweep.sh --key <name>                        # another key
+./scripts/sweep.sh --part 3/8                          # the third of 8 parts of the window
 ```
 
-`test/LeanXmssWrapper.t.sol` runs the same tests on the verifier of sys-asm, which is written in
-geas and only verifies at the reserved leaves. The tests of sys-asm only replay fixed cases, so
-this is where its bytecode runs on random signatures. Of every 16 signatures that verify, 12 are
-at a reserved leaf: 10 at a random one, one at the first and one at the last. The other 4 are at
-a leaf that isn't reserved, where the Solidity verifiers accept and the wrapper has to reject.
+The default window takes 53 MB and about 45 minutes of CPU time to sign, 3 and a half on 16
+cores, and the test a minute and a half more. The workflow `every reserved leaf` runs it, in
+one job. Its name and its window are from the two-layer verifier of sys-asm, which only
+accepted those leaves. On a pull request it does nothing while `test/sys-asm/PENDING` exists,
+and a run that someone starts always runs: `gh workflow run every-reserved-leaf.yml`.
+
+### The verifier of sys-asm
+
+`test/SysAsmWrapper.t.sol` runs the tests above on the verifier of sys-asm. sys-asm replays the
+committed cases on it and has no other verifier to compare it with, so this is where its
+bytecode runs on signatures that a test builds, on every changed bit of a case and on calldata
+of every size.
 
 The bytecode is the test wrapper that sys-asm assembles around the verifier, in
-`test/vectors/sys-asm/leanxmss_test/main.hex`, and `test/vectors/sys-asm/COMMIT` has the commit
-it was copied from. The tests say nothing about a later commit. After any change to
-`src/common/leanxmss.eas` in sys-asm, copy the wrapper again and run the long profile on it:
+`test/sys-asm/leanxmss_test/main.hex`, and `test/sys-asm/COMMIT` has the commit it was copied
+from. The tests say nothing about a later commit. The wrapper takes
+`key (32) ‖ message (32) ‖ signature (1556)`, and returns the word 1 or reverts with no data.
 
-```sh
-./scripts/copy-wrapper.sh <path to sys-asm>
-FOUNDRY_PROFILE=deep forge test --match-contract LeanXmssWrapperTest --fuzz-seed 1
-```
-
-The script needs geas, the assembler that `make geas` builds in sys-asm. It assembles the wrapper
-again with another mask in its check of the leaf index, for the tests below.
-
-### The check of the leaf index
-
-The verifier of sys-asm rejects a leaf that isn't reserved before anything else, with a mask over
-the four index bytes. Past the first bottom tree of a key, from leaf 2^16 on, the code after the
-mask doesn't follow the spec. A signature that verifies there is rejected with or without the
-mask, so it can't show that the mask has the bits of the last two index bytes.
-
-`test/helpers/LeanXmssSysAsmModel.sol` is a model of what that code computes from the index. With
-it the tests build signatures that the code after the mask accepts, one at each leaf `2^k` for `k`
-from 16 to 31. They are the 16 cases of `test/vectors/index_check/verify`, and their output is
-false, since they don't verify. The tests run them on the wrapper with other masks:
-
-- The wrapper rejects each case, and so do both Solidity verifiers.
-- The wrapper that the script assembles without the mask's bits for the last two index bytes
-  accepts it.
-- The wrapper whose mask lacks one bit accepts the case of that bit and no other.
-
-A fuzz test does the same at random leaves past the first bottom tree. The cases are files like
-the fixed ones, and `--match-test CasesAreCommitted` writes them again too.
-
-### Every reserved leaf
-
-`test_EveryReservedLeaf` runs the wrapper and the verifier with loops on a signature at every
-reserved leaf of one key, which leanVM signed. The signatures are 80 MB and aren't committed, so
-the test only runs when it is asked to. `scripts/every-reserved-leaf.sh` signs them with the
-generator in [`xmss/`](../xmss/), which takes 12 minutes on 16 cores, and runs the test. The
-test prints the lowest and the highest gas that the wrapper executes in, with their leaves. A
-name gives another key, so the run can be repeated under more of them. A part is one of `n`
-parts of the leaves, which the script signs and runs alone, so the parts can run on different
-machines:
-
-```sh
-./scripts/every-reserved-leaf.sh                # the default key
-./scripts/every-reserved-leaf.sh --key <name>   # another key
-./scripts/every-reserved-leaf.sh --part 3/8     # the third of 8 parts of the leaves
-```
-
-Signing takes about 3 hours of CPU time, so the workflow `every reserved leaf` runs the 8 parts
-of `--part <i>/8`, each in a job of its own, which takes 1 to 5 minutes. It runs on every pull
-request, under the default key, and the summary of a job has the gas of its part. A run under
-another key is one that someone starts, from the Actions tab or with
-`gh workflow run every-reserved-leaf.yml -f key=<name>`.
+The committed wrapper is still the one of the two-layer scheme, which rejects every signature
+of 1556 bytes, and so is `scripts/copy-wrapper.sh`, which copied it. So these tests are skipped
+while `test/sys-asm/PENDING` exists, and CI prints a warning for it. They come back when
+sys-asm has the verifier for one tree.
 
 ## Gas of a verification
 
-`test/VerifyGas.t.sol` snapshots `verify` in `snapshots/verify.json`. It executes in 20,447 gas
-at leaf 0, where a proof of possession is, and in up to 22,865 over leanVM's other valid vectors,
-which are at other leaves.
+`test/VerifyGas.t.sol` snapshots `verify` in `snapshots/verify.json`, for three signatures:
+at leaf 0, at the last leaf and leanVM's test signature. CI runs the tests with
+`--gas-snapshot-check true`, so a number that changes fails there. Without the flag,
+`forge test` writes the file again.
 
-At leaf 0 the execution depends on the digits of the two digests, and on nothing else. The
-verifier runs the same 172 Keccak calls for every signature, but the tests and stores around them
-depend on the digits. A chain at digit 0, 1, 2 or 3 costs 266, 203, 117 or 32 gas, and chain 0
-costs 270, 208, 123 or 32. The 58 digits of a layer sum to 106, so its chains cost from 7,174 to
-7,675 gas, and two signatures at leaf 0 differ by at most 1,002 gas.
+| | Two layers | One tree |
+| --- | --- | --- |
+| Signature | 2404 bytes | 1556 bytes |
+| Keccak calls | 172, for 7.6k gas | 93, for 4.1k gas |
+| `verify` at leaf 0 | 20,447 gas | 11,350 gas |
+| `verify` at the other leaves of the snapshot | 22,682 to 22,865 gas | 13,592 and 13,696 gas |
 
-The registration contracts of sys-asm verify the proof with their own code, whose chains run in
-a loop. Its test wrapper, in `test/vectors/sys-asm`, executes in 26,716 gas on the vector that
-takes 20,447 here, leanVM's `valid_first_leaf`. Over a signature at each of the 32,768 reserved
-leaves of a key, it executes in 26,377 to 26,712 gas under one key, and in 26,400 to 26,738 under
-another. The reserved leaves are in one bottom tree, so the signatures of a key have the same top
-layer, and the range of a key is the one of the bottom layer and of the leaf index. A
-registration also pays the calldata of the signature. Its 2404 bytes cost up to 38,464 gas, at 16
-gas per nonzero byte and 4 per zero byte, and 153,856 at the calldata floor of 64 gas per byte.
+The gas of a signature that verifies depends on its leaf and on the digits of its digest, and
+on nothing else. `test/UnrolledVerifier.t.sol` has a model of it, and a test that the model
+gives the gas of each of the 232 cases that verify, to the unit:
+
+- 11,419 gas at leaf 0, where a proof of possession is, and 13,534 at another leaf, whose path
+  takes the code for any index.
+- 10 more for each node of the path that is a right child, which is a bit of the leaf index.
+- The digits of a codeword sum to 133, so every signature that verifies has the same 59 chain
+  steps. What differs is the tests that a chain makes to find its digit. Counted against a
+  chain at digit 2 or 3, a chain at digit 0 takes 21 gas less and one at digit 1 takes 1 more.
+  The first chain has numbers of its own, since the compiler lays it out in another way.
+
+So a proof of possession verifies in 11,020 to 11,454 gas, and a signature at another leaf in
+up to 13,889. That is the bound that every verification of the tests is checked against, and a
+signature that doesn't verify costs no more. `scripts/gas-model.py` finds the numbers of the
+model again after a change of the verifier.
+
+Those numbers are for a call in new memory. When its caller has allocated memory, `verify`
+copies what it writes over and puts it back, which adds up to 559 gas for 4 kB.
+
+A registration also pays the calldata of the signature. Its 1556 bytes cost up to 24,896 gas,
+at 16 gas per nonzero byte and 4 per zero byte, and 99,584 at the calldata floor of 64 gas per
+byte.
 
 ## Development
 
@@ -214,7 +260,9 @@ contracts are compiled for Osaka, since solc 0.8.38 targets Amsterdam only in ex
 
 ```sh
 python3 scripts/generate-verifier.py   # after a change to the verifier's template or script
+python3 scripts/gas-model.py           # the numbers of the gas model, after a change of the verifier
 forge build
 forge test
+python3 scripts/mutants.py
 forge fmt
 ```

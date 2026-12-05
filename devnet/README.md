@@ -24,6 +24,13 @@ It needs `kurtosis`, `docker`, `cast`, `jq` and `cargo`, and takes about 2 minut
 has the images. The workflow `devnet registrations` runs it on every pull request, and the
 summary of its job has what was registered.
 
+The released image of the genesis generator still has the contracts of the two-layer leanXMSS,
+which take signatures of 2404 bytes and reject every proof that is signed here. So the script
+fails with that image, at its first valid proof. While [`PENDING`](PENDING) exists, the
+workflow does nothing on a pull request. A run that someone starts still runs, and
+[Versions](#versions) says how to start one with the contracts of a pull request of the genesis
+generator.
+
 ## What it checks
 
 The script starts a devnet with [Kurtosis](https://github.com/kurtosis-tech/kurtosis) and
@@ -32,19 +39,21 @@ geth, Nethermind, Besu, Reth and Erigon, all of them with Lighthouse. Then the g
 [`xmss/`](../xmss/) signs three proofs of possession for the chain ID of the devnet, and the
 signatures that a registration must reject.
 
-Each contract gets nine requests, each one in a transaction:
+Each contract gets ten requests, each one in a transaction:
 
 - The three valid proofs. Each one has to log its record, `sender ‖ bls_pubkey ‖ pq_data`, and
   be in the queue, in the storage slots that the system call will read.
-- The first proof's message signed at leaf 1, at the last reserved leaf and at the first leaf
-  that isn't reserved, and a proof without the domain.
-- A proof of `contracts/test/vectors/leanxmss_pop.json`, which is valid on chain 31337.
+- Four requests that are right in everything but their leaf, which is 1, 2^8, 2^16 and 2^31: a
+  bit in each byte of the index. Their signatures verify, so the contract's check of the leaf
+  is what rejects them.
+- A proof without the domain.
+- A proof for another chain, the one with the chain ID after the devnet's.
 - A valid proof that pays one wei less than the fee.
 
-The last six have to revert. Their transactions are sent with a fixed gas limit, so they are
+The last seven have to revert. Their transactions are sent with a fixed gas limit, so they are
 in blocks too, and every client executes them.
 
-At the end every client must have the blocks of the 18 transactions, with the same hash. A
+At the end every client must have the blocks of the 20 transactions, with the same hash. A
 client whose EVM gave another result for a request would have rejected its block.
 
 ## What it doesn't check
