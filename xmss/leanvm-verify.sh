@@ -9,8 +9,9 @@
 # every case, in every directory named `verify` under contracts/test/vectors, and accepts every
 # signature of leanxmss_pop.json.
 #
-# leanVM is the one at the commit that the generator signs with, in xmss/Cargo.toml. Another
-# commit can be given, to try a newer leanVM before following it.
+# leanVM is the one at the commit in contracts/test/vectors/leanvm/COMMIT, which is also the
+# one that the generator signs with. Another commit can be given, to try a newer leanVM before
+# following it.
 #
 # It needs `lake`, which elan installs with the Lean toolchain that the statement names at that
 # commit. The statement imports Mathlib and VCVio. Mathlib comes built, from its cache, and
@@ -30,12 +31,7 @@ die() {
 
 command -v lake >/dev/null || die "no lake: install elan, from https://lean-lang.org/install"
 
-commit=${1:-}
-if [[ -z $commit ]]; then
-  commit=$(sed -n 's|.*leanEthereum/leanVM", rev = "\([0-9a-f]*\)".*|\1|p' "$here/Cargo.toml" |
-    sort -u)
-  [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "xmss/Cargo.toml doesn't name one commit of leanVM"
-fi
+commit=${1:-$(<"$vectors/leanvm/COMMIT")}
 
 # The statement and `fast_fields`, which it requires by path, from one archive of leanVM at
 # that commit. Retried, so that a transient network error does not fail CI.

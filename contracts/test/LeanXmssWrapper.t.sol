@@ -68,7 +68,7 @@ contract LeanXmssWrapperTest is AgainstReference {
         vm.etch(WRAPPER, code("leanxmss_test"));
         vm.etch(TWO_BYTE_MASK, code("leanxmss_test_two_byte_mask"));
         model = new LeanXmssSysAsmModelHarness();
-        // EthLib's `valid_first_leaf`, the six at reserved leaves of `leanxmss_pop.json`, the
+        // leanVM's `valid_first_leaf`, the six at reserved leaves of `leanxmss_pop.json`, the
         // four built here and the ones at drawn reserved leaves.
         assertEq(keys.length, 11 + LeanXmssVectors.DRAWN_LEAVES);
     }
@@ -166,10 +166,10 @@ contract LeanXmssWrapperTest is AgainstReference {
         }
     }
 
-    /// Of EthLib's `verify` cases, the wrapper accepts the valid one at leaf zero. It rejects the
+    /// Of leanVM's `verify` cases, the wrapper accepts the valid one at leaf zero. It rejects the
     /// other three valid ones at the leaf index, since their leaves aren't reserved, and the two
     /// with a short key or a short message at the size of the calldata.
-    function test_EthLibVerifyVectors() public view {
+    function test_LeanVmVerifyVectors() public view {
         LeanXmssVectors.VerifyCase[] memory cases = LeanXmssVectors.loadVerify();
         uint256 accepted;
         for (uint256 i; i < cases.length; i++) {

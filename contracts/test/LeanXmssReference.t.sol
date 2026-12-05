@@ -6,7 +6,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {LeanXmssHarness, LeanXmssMemoryHarness, LeanXmssReferenceHarness} from "./LeanXmss.t.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
-/// Checks a verifier against the one written with loops, on signatures EthLib's cases don't have:
+/// Checks a verifier against the one written with loops, on signatures leanVM's cases don't have:
 /// other leaf indices and other digits, and digests that are almost codewords. The verifier under
 /// test is the one behind `verifies`. `LeanXmssReferenceTest`, at the end of this file, runs these
 /// tests on the unrolled verifier, and `LeanXmssWrapperTest` on the one of sys-asm, which only
@@ -21,7 +21,7 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 /// with `FOUNDRY_PROFILE=deep`.
 ///
 /// The fixed cases are the same 66 at each of three leaves: leaf zero, the last reserved leaf
-/// and a reserved leaf between them. They are also `verify` cases in EthLib's format, in
+/// and a reserved leaf between them. They are also `verify` cases in leanVM's format, in
 /// `test/vectors/leaf0`, `test/vectors/leaf_last` and `test/vectors/leaf_mixed`. The registration
 /// contracts of ethereum/sys-asm include a verifier that only verifies at the reserved leaves,
 /// and its tests replay them. See `fixedCases`.
@@ -106,7 +106,7 @@ abstract contract AgainstReference is Test {
     /// The number of reserved leaves of a key. See `LeanXmssVectors.reservedLeaves`.
     uint32 internal reservedLeaves;
 
-    /// Cases that verify, at the leaves where the verifier under test verifies: EthLib's, the
+    /// Cases that verify, at the leaves where the verifier under test verifies: leanVM's, the
     /// seven signatures of `leanxmss_pop.json`, which leanVM signed, the signatures of
     /// `test_VerifiesAtTheFixedLeaves` at leaf zero, and the cases `drawn_<i>` of the reserved
     /// leaves, which leanVM signed at as many reserved leaves drawn from a hash. Four of the
@@ -681,7 +681,7 @@ abstract contract AgainstReference is Test {
         return leaf == 0 ? atLeafZero : uint256(keccak256(abi.encode(kind, leaf)));
     }
 
-    /// The `data.yaml` of a case, in the flat form of EthLib's `verify` cases, which the loaders
+    /// The `data.yaml` of a case, in the flat form of leanVM's `verify` cases, which the loaders
     /// here and in sys-asm split on its quotes.
     function yaml(Case memory c) internal pure returns (string memory) {
         return string.concat(
@@ -1154,7 +1154,7 @@ contract LeanXmssReferenceTest is AgainstReference {
         super.setUp();
         harness = new LeanXmssHarness();
         memoryHarness = new LeanXmssMemoryHarness();
-        // EthLib's four, the seven of `leanxmss_pop.json`, the four built here and the ones at
+        // leanVM's four, the seven of `leanxmss_pop.json`, the four built here and the ones at
         // drawn reserved leaves.
         assertEq(keys.length, 15 + LeanXmssVectors.DRAWN_LEAVES);
     }

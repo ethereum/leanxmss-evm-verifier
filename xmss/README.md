@@ -1,13 +1,16 @@
 # leanXMSS
 
-Registration proofs of possession are leanXMSS signatures. The spec is EthLib's
-[`EthLib/Cryptography/Xmss`](https://github.com/ethereum/EthLib/tree/master/EthLib/Cryptography/Xmss),
-a Lean implementation of the note "leanXMSS for Ethereum PQ-Consensus" in leanVM's
-[`doc/lean_xmss`](https://github.com/leanEthereum/leanVM/tree/main/doc/lean_xmss).
+Registration proofs of possession are leanXMSS signatures. The spec is in leanVM: the note
+"leanXMSS for Ethereum PQ-Consensus" in
+[`doc/lean_xmss`](https://github.com/leanEthereum/leanVM/tree/main/doc/lean_xmss), and its
+statement in Lean,
+[`formal/Statement/LeanXmss.lean`](https://github.com/leanEthereum/leanVM/blob/main/formal/Statement/LeanXmss.lean),
+which leanVM's security proof is about.
 
-This repository follows EthLib at the commit in
-[`contracts/test/vectors/ethlib/COMMIT`](../contracts/test/vectors/ethlib/COMMIT). The Solidity
-verifier (`contracts/src/LeanXmss.sol`) must match the spec at that commit byte for byte.
+This repository follows leanVM at the commit in
+[`contracts/test/vectors/leanvm/COMMIT`](../contracts/test/vectors/leanvm/COMMIT). The cases, the
+statement and the Rust implementation that signs the vectors are the ones of that commit. The
+Solidity verifier (`contracts/src/LeanXmss.sol`) must match the spec at that commit byte for byte.
 
 | | |
 | --- | --- |
@@ -18,7 +21,7 @@ verifier (`contracts/src/LeanXmss.sol`) must match the spec at that commit byte 
 
 ## Registration proof of possession
 
-EthLib doesn't define this part, so it is specified here.
+leanVM doesn't define this part, so it is specified here.
 
 A proof of possession is a signature at leaf index 0 of
 
@@ -48,17 +51,16 @@ same message, as in EIP-8450, and one proof registers the key for both.
 
 | Path | Contents | Written by |
 | --- | --- | --- |
-| `contracts/test/vectors/ethlib/xmss/` | EthLib's `verify` and `signature_index` cases | `./sync-vectors.sh <ethlib-commit>` |
+| `contracts/test/vectors/leanvm/xmss/` | leanVM's `verify` and `signature_index` cases | `./sync-vectors.sh <leanvm-commit>` |
 | `contracts/test/vectors/leanxmss_pop.json` | Proofs of possession, for the tests here and for the tests of the registration contracts in sys-asm, and the number of reserved leaves | `cargo run --release` |
-| `contracts/test/vectors/reserved/verify/` | `verify` cases at the reserved leaves and past them, in EthLib's format, signed under eight keys | `cargo run --release -- --reserved <directory>` |
-| `contracts/test/vectors/leaf0/verify/`, `leaf_last/verify/` and `leaf_mixed/verify/` | The same 66 `verify` cases at three reserved leaves, in EthLib's format, for the tests of the verifier in sys-asm | A test in `contracts/` |
+| `contracts/test/vectors/reserved/verify/` | `verify` cases at the reserved leaves and past them, in leanVM's format, signed under eight keys | `cargo run --release -- --reserved <directory>` |
+| `contracts/test/vectors/leaf0/verify/`, `leaf_last/verify/` and `leaf_mixed/verify/` | The same 66 `verify` cases at three reserved leaves, in leanVM's format, for the tests of the verifier in sys-asm | A test in `contracts/` |
 | `contracts/test/vectors/index_check/verify/` | `verify` cases that the verifier in sys-asm only rejects at its check of the leaf index | A test in `contracts/` |
 
 ```sh
-./sync-vectors.sh <ethlib-commit>   # copies EthLib's cases at that commit and records it
-./sync-vectors.sh --check           # checks the copy against the commit recorded (CI runs it)
-./ethlib-verify.sh                  # runs EthLib's verify on the cases and on leanxmss_pop.json (CI runs it)
-./leanvm-verify.sh                  # runs the verify of leanVM's statement on the same (CI runs it)
+./sync-vectors.sh <leanvm-commit>   # copies leanVM's cases at that commit and records it
+./sync-vectors.sh --check           # checks the copy and the commit of Cargo.toml against the commit recorded (CI runs it)
+./leanvm-verify.sh                  # runs the verify of leanVM's statement on the cases and on leanxmss_pop.json (CI runs it)
 cargo run --release                 # ~5 s on 16 cores
 cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify   # ~10 s
 ```
@@ -74,24 +76,23 @@ cargo run --release -- --check $(find ../contracts/test/vectors -type d -name ve
   ../contracts/test/vectors/leanxmss_pop.json
 ```
 
-The cases that aren't EthLib's are checked against the spec too. `./ethlib-verify.sh` builds the
-leanXMSS modules of EthLib at the commit in `COMMIT`, with the Lean toolchain that EthLib names
-there, and fails unless EthLib's `verify` gives the output of every case, in every directory
-named `verify`, and accepts every signature of `leanxmss_pop.json`. It says which commit it ran.
-It needs `lake`, which [elan](https://lean-lang.org/install) installs, and takes seconds, since
-those modules don't import Mathlib.
+The cases that aren't leanVM's are checked against the spec too. `./leanvm-verify.sh` builds
+leanVM's statement of the scheme at the commit in `COMMIT`, with the Lean toolchain and the
+packages that leanVM names there. It fails unless the `verifyWithKeccak` of the statement gives
+the output of every case, in every directory named `verify`, and accepts every signature of
+`leanxmss_pop.json`. It says which commit it ran. The statement is another implementation than
+the Rust one that signs.
 
-`./leanvm-verify.sh` does the same with leanVM's statement of the scheme,
-`formal/Statement/LeanXmss.lean`, at the commit pinned in [`Cargo.toml`](Cargo.toml). It is the
-Lean definition that leanVM's security proof is about, and another implementation than the Rust
-one that signs. The statement imports Mathlib and VCVio, so the first run takes about 3 minutes
-on 16 cores and 8 GB in `leanvm-verify/build`, most of them Mathlib's build, which is
-downloaded. The next runs take half a minute.
+It needs `lake`, which [elan](https://lean-lang.org/install) installs. The statement imports
+Mathlib and VCVio, so the first run takes about 3 minutes on 16 cores and 8 GB in
+`leanvm-verify/build`, most of them Mathlib's build, which is downloaded. The next runs take
+half a minute.
 
 The generator (`src/main.rs`) signs with leanVM's Rust implementation of leanXMSS, at the commit
-pinned in [`Cargo.toml`](Cargo.toml). leanVM tests it on the same EthLib cases. It builds with
-the Rust that [`rust-toolchain.toml`](rust-toolchain.toml) names, which rustup installs on the
-first run. The outputs are committed; CI does not regenerate them.
+pinned in [`Cargo.toml`](Cargo.toml), which is the one in `COMMIT`. leanVM tests it on the same
+cases that `sync-vectors.sh` copies. It builds with the Rust that
+[`rust-toolchain.toml`](rust-toolchain.toml) names, which rustup installs on the first run. The
+outputs are committed; CI does not regenerate them.
 
 It also signs at every reserved leaf of one key, for a test of `contracts/` that runs the
 verifier of sys-asm on all of them. That takes 12 minutes on 16 cores and 80 MB, which aren't
@@ -127,13 +128,15 @@ the keys of any chain but 31337 have the chain ID in their seed.
 
 To follow a newer spec:
 
-1. Run `./sync-vectors.sh` with the new EthLib commit. `./ethlib-verify.sh` then says which of
+1. Run `./sync-vectors.sh` with the new leanVM commit, and set the `rev` of both crates in
+   `Cargo.toml` to it. One commit moves the cases, the statement and the signer, and
+   `./sync-vectors.sh --check` fails while they differ. `./leanvm-verify.sh` then says which of
    the other cases the new spec gives another output for.
-2. Fix the Solidity verifiers until they pass EthLib's cases: first
+2. Fix the Solidity verifiers until they pass leanVM's cases: first
    `contracts/test/helpers/LeanXmssReference.sol`, which is written with loops, and then the
    template and the script that generate `contracts/src/LeanXmss.sol`.
-3. If the scheme changed, move the leanVM commit in `Cargo.toml` to one that follows it and run
-   the generator again.
+3. If the scheme changed, run the generator again, since it signed the vectors with the old
+   one. `src/main.rs` may need changes for leanVM's new API.
 4. A change to the hashing changes every digest, so the randomizers of the signatures that the
    tests build are no longer the right ones. `test_PrintCounters`, in
    `contracts/test/LeanXmssReference.t.sol`, finds them again, and its comment has the command.

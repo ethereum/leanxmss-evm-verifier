@@ -4,9 +4,9 @@ Check a signature at leaf index 0 of a 32-byte message under a public key.
 
 These cases are for a verifier that only verifies at the reserved leaves of a key, like the one that the registration contracts of [ethereum/sys-asm](https://github.com/ethereum/sys-asm) include.
 The reserved leaves are the first ones of a key, and leaf 0 is where a proof of possession is.
-Only two of EthLib's 40 `verify` cases are at a reserved leaf, both at leaf 0: a valid signature and one of zero bytes.
+Only two of leanVM's 40 `verify` cases are at a reserved leaf, both at leaf 0: a valid signature and one of zero bytes.
 Such a verifier rejects the other 38 at the leaf index or at the length of the input, so they don't test the rest of its checks.
-The cases here have the format of EthLib's and aren't part of EthLib.
+The cases here have the format of leanVM's and aren't part of leanVM.
 
 The same cases are built again at two other reserved leaves, in [`leaf_last/verify`](../../leaf_last/verify/format.md) and [`leaf_mixed/verify`](../../leaf_mixed/verify/format.md).
 
@@ -35,8 +35,9 @@ The chain values and the siblings are random, and the public key has the root th
 Only the randomizers are searched for, so that the digest of each layer is the one its case needs.
 
 The outputs are what both verifiers of that repository answer, the one with loops and the unrolled one.
-leanVM's `verify` gives the same outputs, with `cargo run --release -- --check` in `xmss/`.
-So does EthLib's `verify`, which CI runs on these files with `xmss/ethlib-verify.sh`.
+leanVM's Rust `verify` gives the same outputs, with `cargo run --release -- --check` in `xmss/`.
+So does the `verify` of leanVM's statement, with `xmss/leanvm-verify.sh`.
+CI runs both on these files.
 
 ## Condition
 
@@ -116,8 +117,8 @@ So `past_all_106` catches a wrong test in a check that sums the 64 digits, and `
 
 ## What the cases don't cover
 
-They don't have other leaf indices or inputs of other lengths, which EthLib's cases have.
+They don't have other leaf indices or inputs of other lengths, which leanVM's cases have.
 The two directories above have these cases at other reserved leaves, and [`reserved/verify`](../../reserved/verify/format.md) has signatures that verify at more of them.
 
-They don't have a valid signature with one changed bit either, like EthLib's cases named `tampered`.
+They don't have a valid signature with one changed bit either, like leanVM's cases named `tampered`.
 A test can make those from a valid case.

@@ -11,7 +11,7 @@ These are the 66 cases of [`leaf0/verify`](../../leaf0/verify/format.md) built a
 That file has the format, the condition and what each kind of case covers, and all of it holds here with this leaf in place of leaf 0.
 Every name starts with `verify_leaf_last_`, followed by what the name of the case has there after `verify_leaf0_`.
 
-Of EthLib's cases only two are at a reserved leaf, both at leaf 0.
+Of leanVM's cases only two are at a reserved leaf, both at leaf 0.
 So without these cases, a verifier that only verifies at the reserved leaves would have every rejection that reaches its codeword checks or its top layer at leaf 0.
 
 ## Where the cases come from
@@ -23,5 +23,6 @@ The leaf depends on the number of reserved leaves, so the randomizers of these c
 The tests read them there, and writing the files searches for them again.
 
 The outputs are what both verifiers of that repository answer, the one with loops and the unrolled one.
-leanVM's `verify` gives the same outputs, with `cargo run --release -- --check` in `xmss/`.
-So does EthLib's `verify`, which CI runs on these files with `xmss/ethlib-verify.sh`.
+leanVM's Rust `verify` gives the same outputs, with `cargo run --release -- --check` in `xmss/`.
+So does the `verify` of leanVM's statement, with `xmss/leanvm-verify.sh`.
+CI runs both on these files.

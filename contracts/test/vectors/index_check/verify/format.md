@@ -17,7 +17,7 @@ So a signature that verifies at a leaf past the first bottom tree is rejected tw
 The cases `past_bit_<k>` of [`reserved/verify`](../../reserved/verify/format.md) are such signatures, and the verifier rejects them without the bits of the mask for the last two index bytes.
 Those bits need cases that the code after the mask accepts.
 
-The cases have the format of EthLib's `verify` cases and aren't part of EthLib.
+The cases have the format of leanVM's `verify` cases and aren't part of leanVM.
 
 ## Test case format
 
@@ -56,5 +56,6 @@ Its `test_IndexCheckCasesAreCommitted` fails when a file isn't the one it builds
 - The wrapper whose mask only lacks the bit of the case accepts it.
 - The wrapper whose mask lacks any other bit of the last two index bytes rejects it.
 
-Both Solidity verifiers reject every case, and so does leanVM's `verify`, with `cargo run --release -- --check` in `xmss/`.
-EthLib's `verify` rejects them too, and CI runs it on these files with `xmss/ethlib-verify.sh`.
+Both Solidity verifiers reject every case, and so does leanVM's Rust `verify`, with `cargo run --release -- --check` in `xmss/`.
+The `verify` of leanVM's statement rejects them too, with `xmss/leanvm-verify.sh`.
+CI runs both on these files.

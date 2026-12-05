@@ -7,8 +7,8 @@ pragma solidity 0.8.38;
 /// @dev This file is generated: edit `scripts/LeanXmss.sol.template` and run
 ///      `scripts/generate-verifier.py`. `test/helpers/LeanXmssReference.sol` is the same
 ///      verifier written with loops, which is easier to read against the spec.
-///      The spec is `EthLib/Cryptography/Xmss` in ethereum/EthLib; `xmss/README.md` has the
-///      commit followed here.
+///      The spec is in leanEthereum/leanVM: the note in `doc/lean_xmss`, and its statement in
+///      `formal/Statement/LeanXmss.lean`. `xmss/README.md` has the commit followed here.
 ///      Public key: root (16) ‖ public parameter P (16). Signature: leaf index (u32 LE) ‖ bottom
 ///      layer ‖ top layer, each randomizer (16) ‖ 58 chain values (928) ‖ 16 siblings (256).
 ///      172 KECCAK256 calls.

@@ -20,5 +20,6 @@ The leaf depends on the number of reserved leaves, so the randomizers of these c
 The tests read them there, and writing the files searches for them again.
 
 The outputs are what both verifiers of that repository answer, the one with loops and the unrolled one.
-leanVM's `verify` gives the same outputs, with `cargo run --release -- --check` in `xmss/`.
-So does EthLib's `verify`, which CI runs on these files with `xmss/ethlib-verify.sh`.
+leanVM's Rust `verify` gives the same outputs, with `cargo run --release -- --check` in `xmss/`.
+So does the `verify` of leanVM's statement, with `xmss/leanvm-verify.sh`.
+CI runs both on these files.

@@ -19,7 +19,7 @@ contract Meter {
 }
 
 contract VerifyGasTest is Test {
-    /// For each of EthLib's valid vectors, snapshots two numbers in `snapshots/verify.json`: the
+    /// For each of leanVM's valid vectors, snapshots two numbers in `snapshots/verify.json`: the
     /// gasUsed of a transaction calling `verify`, which includes its intrinsic gas or calldata
     /// floor, and the gas of that call's execution alone, ABI decoding included. Forge only runs
     /// a call from a test as its own transaction under isolation, which is on by default since

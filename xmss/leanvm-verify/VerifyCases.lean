@@ -5,7 +5,7 @@ Runs the `verify` of leanVM's statement of leanXMSS on directories of `verify` c
 of signatures, for `xmss/leanvm-verify.sh`.
 
 An argument is a directory with a directory per case, which has a `data.yaml` in the flat form
-of EthLib's cases: the public key, the message and the signature in single quotes, in this order,
+of leanVM's cases: the public key, the message and the signature in single quotes, in this order,
 and then the output.
 
 An argument that ends in `.json` is a file of signatures, as `leanxmss_pop.json` is: each of its

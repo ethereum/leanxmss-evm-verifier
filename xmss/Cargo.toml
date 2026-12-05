@@ -5,7 +5,8 @@ edition = "2024"
 publish = false
 
 # leanVM's Rust implementation of leanXMSS, which signs the vectors and the demo keys. leanVM
-# tests it on EthLib's cases. Keep the two `rev`s equal.
+# tests it on the cases of contracts/test/vectors/leanvm. Keep the two `rev`s equal to the
+# commit in its COMMIT, which `sync-vectors.sh --check` checks.
 [dependencies]
 keccak256 = { git = "https://github.com/leanEthereum/leanVM", rev = "324c10bd3ecfc33375e53e3a4d8573fed145f381" }
 lean_xmss = { git = "https://github.com/leanEthereum/leanVM", rev = "324c10bd3ecfc33375e53e3a4d8573fed145f381" }

@@ -5,9 +5,9 @@ Check a signature of a 32-byte message under a public key, at a reserved leaf or
 The reserved leaves of a key are its first ones, and `reservedLeaves` in [`leanxmss_pop.json`](../../leanxmss_pop.json) says how many they are.
 The verifier that the registration contracts of [ethereum/sys-asm](https://github.com/ethereum/sys-asm) include only verifies at a reserved leaf.
 Every case here is a signature that verifies, so that verifier accepts a case when its leaf is reserved and rejects it otherwise.
-Of EthLib's valid cases only one is at a reserved leaf, leaf 0.
+Of leanVM's valid cases only one is at a reserved leaf, leaf 0.
 
-The cases have the format of EthLib's `verify` cases and aren't part of EthLib.
+The cases have the format of leanVM's `verify` cases and aren't part of leanVM.
 
 ## Test case format
 
@@ -32,8 +32,9 @@ The generator in `xmss/` of leanxmss-evm-verifier signs them with leanVM's imple
 cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify
 ```
 
-It checks every signature with leanVM's `verify`, and `cargo run --release -- --check` checks the files.
-EthLib's `verify` accepts every case too, and CI runs it on the files with `xmss/ethlib-verify.sh`.
+It checks every signature with leanVM's Rust `verify`, and `cargo run --release -- --check` checks the files.
+The `verify` of leanVM's statement accepts every case too, with `xmss/leanvm-verify.sh`.
+CI runs both on the files.
 The tests of `contracts/` run the cases on both Solidity verifiers, which accept all of them.
 
 A leaf signs one message.
