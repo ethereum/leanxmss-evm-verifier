@@ -250,6 +250,110 @@ pub fn node(param: &PublicParam, level: usize, index: u32, children: &[Digest; 2
     scheme::th(param, &address, children.as_flattened())
 }
 
+/// The bytes that each hash of a verification takes, laid out here from leanVM's address: the
+/// parameter, the 16 bytes of the address, and what is hashed after them. `th_of` of each one is
+/// the value that leanVM's function gives, and the traces say so for every input they record.
+pub mod inputs {
+    use super::{CHAINS, Digest, LeafIndex, Message, PublicParam, Randomizer, scheme};
+
+    fn input(param: &PublicParam, address: &scheme::Tweak, payload: &[u8]) -> Vec<u8> {
+        [&param[..], &scheme::address(address), payload].concat()
+    }
+
+    /// `P ‖ A_msg(e) ‖ M ‖ ρ`, of 80 bytes.
+    pub fn digest(
+        param: &PublicParam,
+        leaf: LeafIndex,
+        randomizer: &Randomizer,
+        message: &Message,
+    ) -> Vec<u8> {
+        let address = scheme::tweak(scheme::TWEAK_MSG, 0, leaf);
+        input(param, &address, &[&message[..], randomizer].concat())
+    }
+
+    /// `P ‖ A_chain(e, from) ‖ value ‖ LE_128(chain)`, of 64 bytes: the step of a chain that
+    /// leaves the position `from`.
+    pub fn chain_step(
+        param: &PublicParam,
+        leaf: LeafIndex,
+        chain: usize,
+        from: usize,
+        value: &Digest,
+    ) -> Vec<u8> {
+        let address = scheme::tweak(scheme::TWEAK_CHAIN, 0, leaf).step(from);
+        let chain = (chain as u128).to_le_bytes();
+        input(param, &address, &[&value[..], &chain].concat())
+    }
+
+    /// `P ‖ A_leaf(e) ‖ C_0 ‖ … ‖ C_63`, of 1056 bytes.
+    pub fn leaf(param: &PublicParam, leaf: LeafIndex, ends: &[Digest; CHAINS]) -> Vec<u8> {
+        let address = scheme::tweak(scheme::TWEAK_LEAF, 0, leaf);
+        input(param, &address, ends.as_flattened())
+    }
+
+    /// `P ‖ A_node(level, index) ‖ left ‖ right`, of 64 bytes.
+    pub fn node(param: &PublicParam, level: usize, index: u32, children: &[Digest; 2]) -> Vec<u8> {
+        let address = scheme::tweak(scheme::TWEAK_NODE, level as u32, index);
+        input(param, &address, children.as_flattened())
+    }
+}
+
+/// `Th` of an input that has the parameter and the address in it: the first 16 bytes of its
+/// Keccak-256.
+pub fn th_of(input: &[u8]) -> Digest {
+    hash(input)[..N].try_into().unwrap()
+}
+
+/// What a signer derives from a seed, in the lines of leanVM that aren't public: the starts of
+/// the chains of a one-time key (`wots_secrets`) and the first randomizer that it tries
+/// (`first_randomizer`).
+///
+/// The generator needs them for one signature, at the leaf next to leanVM's test signature
+/// under leanVM's test key. That key is over the 2^32 leaves, so no key of ours can sign there,
+/// but its seed is public and the path of leanVM's signature has the siblings. A wrong copy of
+/// these lines can't pass: the signature has to verify under leanVM's public key, and the tests
+/// compare both functions with what leanVM's `sign` gives under keys that it can build.
+pub mod from_seed {
+    use super::{CHAINS, Digest, LeafIndex, Message, N, PublicParam, Randomizer, Seed, scheme};
+
+    /// The types of leanVM's two hashes of a seed, which its `hash` module keeps to itself.
+    const TWEAK_PRF: u8 = 0;
+    const TWEAK_RANDOMIZER: u8 = 7;
+
+    /// The public parameter of the key of `seed` over the 2^32 leaves, the key of the spec.
+    pub fn full_param(seed: &Seed) -> PublicParam {
+        scheme::public_param(&scheme::scheme_seed(seed), &(0..=LeafIndex::MAX))
+    }
+
+    /// The value at position 0 of each chain of the one-time key `leaf`. One hash of the seed
+    /// gives two of them: chains `2t` and `2t + 1` are its two halves.
+    pub fn chain_starts(param: &PublicParam, seed: &Seed, leaf: LeafIndex) -> [Digest; CHAINS] {
+        let seed = scheme::scheme_seed(seed);
+        let mut starts = [[0; N]; CHAINS];
+        for (t, pair) in starts.chunks_mut(2).enumerate() {
+            let mut hasher = scheme::hasher(param, &scheme::tweak(TWEAK_PRF, t as u32, leaf));
+            let output = hasher.update(seed.as_bytes()).finalize();
+            pair[0].copy_from_slice(&output[..N]);
+            pair[1].copy_from_slice(&output[N..]);
+        }
+        starts
+    }
+
+    /// The first randomizer that the one-time key `leaf` tries for `message`. The signer takes
+    /// the first one from it on whose digest is a codeword.
+    pub fn first_randomizer(
+        param: &PublicParam,
+        seed: &Seed,
+        leaf: LeafIndex,
+        message: &Message,
+    ) -> Randomizer {
+        let seed = scheme::scheme_seed(seed);
+        let mut hasher = scheme::hasher(param, &scheme::tweak(TWEAK_RANDOMIZER, 0, leaf));
+        let output = hasher.update(seed.as_bytes()).update(message).finalize();
+        output[..N].try_into().unwrap()
+    }
+}
+
 /// The 16 bytes of the input of a digest that a search runs over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Searched {
@@ -386,6 +490,125 @@ mod tests {
         // Another leaf of the key is another one-time key.
         secret.sign(&labeled("another message"), 10);
         secret.sign(&labeled("another message"), 9);
+    }
+
+    /// The hash of each input that is laid out here is the value that leanVM's function gives,
+    /// and each input has its parts where the spec has them: the parameter, the address with
+    /// its type in byte 7, and then what is hashed.
+    #[test]
+    fn inputs_hash_to_leanvms_values() {
+        let drawn = |label: &str| -> Digest { labeled(label)[..N].try_into().unwrap() };
+        let (param, leaf) = (drawn("inputs parameter"), 0xa5c3_7e19u32);
+        let message = labeled("inputs message");
+        let randomizer = drawn("inputs randomizer");
+
+        let input = inputs::digest(&param, leaf, &randomizer, &message);
+        assert_eq!(
+            th_of(&input),
+            message_digest(&param, leaf, &randomizer, &message)
+        );
+        assert_eq!(input.len(), 80);
+        assert_eq!(input[..N], param);
+        assert_eq!(input[N..N + 4], [0x19, 0x7e, 0xc3, 0xa5]);
+        assert_eq!(input[N + 4..2 * N], [0, 0, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(input[2 * N..2 * N + 32], message);
+        assert_eq!(input[2 * N + 32..], randomizer);
+
+        let value = drawn("inputs value");
+        for (i, from) in [(0, 0), (1, 1), (63, 2), (31, 0)] {
+            let input = inputs::chain_step(&param, leaf, i, from, &value);
+            assert_eq!(
+                th_of(&input),
+                chain(&param, leaf, i, from, from + 1, value),
+                "chain {i} from {from}"
+            );
+            assert_eq!(input.len(), 64);
+            // The type of a chain step is 1, and the position that it leaves is above it.
+            assert_eq!(
+                input[N..2 * N][..8],
+                [0x19, 0x7e, 0xc3, 0xa5, 0, 0, 0, 1 + 32 * from as u8]
+            );
+            assert_eq!(input[2 * N..3 * N], value);
+            assert_eq!(input[3 * N], i as u8);
+            assert_eq!(input[3 * N + 1..], [0; 15]);
+        }
+
+        let ends: [Digest; CHAINS] = std::array::from_fn(|i| drawn(&format!("inputs end {i}")));
+        let input = inputs::leaf(&param, leaf, &ends);
+        assert_eq!(th_of(&input), leaf_hash(&param, leaf, &ends));
+        assert_eq!(input.len(), 1056);
+        assert_eq!(input[N..2 * N][..8], [0x19, 0x7e, 0xc3, 0xa5, 0, 0, 0, 2]);
+        assert_eq!(input[2 * N..3 * N], ends[0]);
+        assert_eq!(input[1056 - N..], ends[CHAINS - 1]);
+
+        let children = [drawn("inputs left"), drawn("inputs right")];
+        for level in [1, 16, 17, 31, 32] {
+            let index = (u64::from(leaf) >> level) as u32;
+            let input = inputs::node(&param, level, index, &children);
+            assert_eq!(
+                th_of(&input),
+                node(&param, level, index, &children),
+                "level {level}"
+            );
+            assert_eq!(input.len(), 64);
+            // The index of the node, then its level in 3 bytes, then the type, which is 3.
+            assert_eq!(input[N..N + 4], index.to_le_bytes());
+            assert_eq!(input[N + 4..N + 8], [level as u8, 0, 0, 3]);
+            assert_eq!(input[2 * N..3 * N], children[0]);
+            assert_eq!(input[3 * N..], children[1]);
+        }
+    }
+
+    /// The lines that stand in for leanVM's signer give what its `sign` gives, under keys that
+    /// leanVM builds: each chain value of a signature is the start of its chain walked to its
+    /// digit, and its randomizer is the first one from `first_randomizer` on whose digest is a
+    /// codeword.
+    #[test]
+    fn from_seed_is_what_leanvms_signer_derives() {
+        for (name, leaves, leaf) in [
+            ("one", 7..=7, 7),
+            ("range", 0xa5c3_7e00..=0xa5c3_7e40, 0xa5c3_7e19),
+            ("last", u32::MAX - 1..=u32::MAX, u32::MAX),
+        ] {
+            let seed = labeled(&format!("from seed {name}"));
+            let secret = SecretKey::over(&seed, leaves);
+            let param = param_of(&secret.public_key());
+            let message = labeled(&format!("from seed {name} message"));
+            let signature = secret.sign(&message, leaf);
+
+            let starts = from_seed::chain_starts(&param, &seed, leaf);
+            let digest = message_digest(&param, leaf, &signature.randomizer, &message);
+            for (i, digit) in digits(&digest).into_iter().enumerate() {
+                let value = chain(&param, leaf, i, 0, usize::from(digit), starts[i]);
+                assert_eq!(value, signature.values[i], "{name}, chain {i}");
+            }
+
+            let first =
+                u128::from_le_bytes(from_seed::first_randomizer(&param, &seed, leaf, &message));
+            let tried = u128::from_le_bytes(signature.randomizer).wrapping_sub(first);
+            assert!(
+                tried < 1 << 24,
+                "{name}: {tried} randomizers before the signature's"
+            );
+            let codeword = |counter: u128| {
+                let randomizer = first.wrapping_add(counter).to_le_bytes();
+                let digits = digits(&message_digest(&param, leaf, &randomizer, &message));
+                digits.iter().map(|&d| usize::from(d)).sum::<usize>() == TARGET_SUM
+            };
+            assert!(codeword(tried));
+            assert!((0..tried).all(|counter| !codeword(counter)), "{name}");
+        }
+    }
+
+    /// The parameter of the key of leanVM's test seed over every leaf is the one of leanVM's
+    /// test key, which its `known_answer.hex` has.
+    #[test]
+    fn full_param_is_the_one_of_leanvms_test_key() {
+        let seed: Seed = std::array::from_fn(|i| (37 * i + 11) as u8);
+        assert_eq!(
+            hex(&from_seed::full_param(&seed)),
+            "0x2a9037276d70c0ba1d31ce36b3a0d51d"
+        );
     }
 
     /// The batched digests are the ones of `message_digest`, for both halves that a search runs

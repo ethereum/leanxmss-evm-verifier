@@ -3,11 +3,12 @@
 //!
 //!     cargo run --release -- vectors
 //!
-//! writes every vector that the generator owns: the cases of `verify/`, and `cases.json`, the
-//! list of every case with what a verification finds in it. leanVM's own cases are written by
-//! `sync-vectors.sh`, and the list has them too. With `--check` it writes nothing in `vectors/`,
-//! and fails unless the committed files are the ones that it would write. CI runs that, so
-//! nobody edits a vector by hand.
+//! writes every vector that the generator owns: the cases of `verify/` with the `format.md` of
+//! each suite, the traces of `trace/`, the proofs of possession of `leanxmss_pop.json`, and
+//! `cases.json`, the list of every case with what a verification finds in it. leanVM's own
+//! cases are written by `sync-vectors.sh`, and the list has them too. With `--check` it writes
+//! nothing in `vectors/`, and fails unless the committed files are the ones that it would write.
+//! CI runs that, so nobody edits a vector by hand.
 //!
 //!     cargo run --release -- pop [--chain-id <id>] [--proofs <n>] --out <file>
 //!
@@ -23,11 +24,12 @@
 //! one. `--part` signs only the `i`-th of `n` parts of the window, so that the parts can be
 //! signed on different machines. `contracts/scripts/sweep.sh` runs it and then the test.
 //!
-//!     cargo run --release -- check ../vectors/cases.json
+//!     cargo run --release -- check ../vectors/cases.json ../vectors/leanxmss_pop.json
 //!
 //! writes nothing. It reads lists of cases, directories of cases and files of signatures, and
 //! fails unless leanVM's `verify` gives the output of each case and the answer that each
-//! signature says.
+//! signature says. In a file of proofs of possession, each entry also has to be the request
+//! that its field names.
 
 use std::env;
 use std::fs;
@@ -35,12 +37,8 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-// The suites of our own cases come next. Until then the tests are what uses `build`, and what
-// `case` has for a case that the generator writes.
-#[allow(dead_code)]
 mod build;
 mod bytes;
-#[allow(dead_code)]
 mod case;
 mod check;
 mod cli;
@@ -52,7 +50,9 @@ mod pop;
 mod suites;
 mod sweep;
 mod threads;
+mod trace;
 
+use case::Vectors;
 use cli::Command;
 
 fn main() {
@@ -111,13 +111,17 @@ pub fn vectors_dir() -> PathBuf {
 
 /// Writes the vectors to `dir`. With `check`, it writes them to a temporary directory, and
 /// fails unless `dir` has the same files.
-///
-/// Either way it fails if a one-time key signs two digests over what it writes. With `check`
-/// the committed files are the written ones, so that holds for them too.
 fn vectors(dir: &Path, check: bool) -> Result<(), String> {
     // The fixtures are checked on every run, before a suite uses one.
     fixtures::two_layer();
-    let vectors = suites::all(dir);
+    write_or_check(&suites::all(dir), dir, check)
+}
+
+/// Writes the vectors of a run to `dir`, or checks that `dir` has them.
+///
+/// Either way it fails if a one-time key signs two digests over what a run writes. With `check`
+/// the committed files are the written ones, so that holds for them too.
+fn write_or_check(vectors: &Vectors, dir: &Path, check: bool) -> Result<(), String> {
     vectors.opened_once()?;
     let (cases, files) = (vectors.cases().len(), vectors.files().len());
 
@@ -160,6 +164,7 @@ fn vectors(dir: &Path, check: bool) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::case::tests::TempDir;
+    use crate::suites::tests::shared;
 
     /// A copy of leanVM's cases, which the generator reads from the directory that it writes
     /// to.
@@ -182,7 +187,7 @@ mod tests {
     /// The committed vectors are the ones that the generator writes.
     #[test]
     fn the_committed_vectors_are_the_written_ones() {
-        assert_eq!(vectors(&vectors_dir(), true), Ok(()));
+        assert_eq!(write_or_check(shared(), &vectors_dir(), true), Ok(()));
     }
 
     /// A check fails before the vectors are written, passes after, and fails again when a
@@ -190,30 +195,54 @@ mod tests {
     #[test]
     fn a_check_follows_what_is_written() {
         let dir = with_leanvms_cases("vectors");
-        assert!(vectors(&dir.0, true).unwrap_err().starts_with("1 files"));
-        assert_eq!(vectors(&dir.0, false), Ok(()));
-        assert_eq!(vectors(&dir.0, true), Ok(()));
+        let files = shared().files().len();
+        let error = write_or_check(shared(), &dir.0, true).unwrap_err();
+        assert!(error.starts_with(&format!("{files} files")), "{error}");
+        assert_eq!(write_or_check(shared(), &dir.0, false), Ok(()));
+        assert_eq!(write_or_check(shared(), &dir.0, true), Ok(()));
 
         let list = dir.0.join(case::CASES_JSON);
         let text = fs::read_to_string(&list).unwrap();
-        assert_eq!(
-            text,
-            fs::read_to_string(vectors_dir().join(case::CASES_JSON)).unwrap()
-        );
+        let committed = fs::read_to_string(vectors_dir().join(case::CASES_JSON)).unwrap();
+        assert!(text == committed, "the list isn't the committed one");
         fs::write(
             &list,
             text.replace("\"key\": \"full\"", "\"key\": \"pruned\""),
         )
         .unwrap();
-        assert!(vectors(&dir.0, true).is_err());
-        assert_eq!(vectors(&dir.0, false), Ok(()));
-        assert_eq!(fs::read_to_string(&list).unwrap(), text);
+        // A changed byte in a case, in a trace, in a format and in the proofs.
+        let changed = [
+            "verify/valid/bit_00/data.yaml",
+            "trace/leaf_00000000.json",
+            "verify/root/format.md",
+            suites::POP_JSON,
+        ];
+        for path in changed {
+            let mut bytes = fs::read(dir.0.join(path)).unwrap();
+            let at = bytes.len() / 2;
+            bytes[at] ^= 1;
+            fs::write(dir.0.join(path), bytes).unwrap();
+        }
+        let error = write_or_check(shared(), &dir.0, true).unwrap_err();
+        assert!(error.starts_with("5 files"), "{error}");
+        assert_eq!(write_or_check(shared(), &dir.0, false), Ok(()));
+        assert!(fs::read_to_string(&list).unwrap() == text);
+        assert_eq!(write_or_check(shared(), &dir.0, true), Ok(()));
 
         let valid = "leanvm/xmss/verify/verify_valid/data.yaml";
         assert_eq!(
             fs::read(dir.0.join(valid)).unwrap(),
             fs::read(vectors_dir().join(valid)).unwrap()
         );
+    }
+
+    /// A run on a copy of leanVM's cases gives the files of a run on the committed ones, so
+    /// nothing that the generator writes depends on where it runs.
+    #[test]
+    fn a_run_elsewhere_gives_the_same_files() {
+        let dir = with_leanvms_cases("vectors-elsewhere");
+        assert_eq!(vectors(&dir.0, false), Ok(()));
+        assert_eq!(write_or_check(shared(), &dir.0, true), Ok(()));
     }
 
     /// A case of leanVM that the generator has no name for stops it.
@@ -228,6 +257,6 @@ mod tests {
             verify.join("verify_reject_new/data.yaml"),
         )
         .unwrap();
-        let _ = vectors(&dir.0, true);
+        suites::all(&dir.0);
     }
 }

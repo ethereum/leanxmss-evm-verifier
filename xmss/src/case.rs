@@ -265,6 +265,8 @@ pub struct Vectors {
     cases: Vec<Case>,
     /// The files that aren't cases, by their path from `vectors/`.
     files: BTreeMap<String, Vec<u8>>,
+    /// The signatures of those files, each with a name that says where it is.
+    signatures: Vec<(String, Input)>,
 }
 
 impl Vectors {
@@ -305,17 +307,50 @@ impl Vectors {
         );
     }
 
+    /// Puts the cases of each family next to each other. The families stay in the order in
+    /// which their first cases were added, and so do the cases of a family.
+    pub fn group_families(&mut self) {
+        let mut families: Vec<(String, String)> = Vec::new();
+        for case in &self.cases {
+            let family = (case.suite.clone(), case.family.clone());
+            if !families.contains(&family) {
+                families.push(family);
+            }
+        }
+        let place = |case: &Case| {
+            let same =
+                |family: &(String, String)| family.0 == case.suite && family.1 == case.family;
+            families.iter().position(same)
+        };
+        self.cases.sort_by_key(place);
+    }
+
+    /// Adds a signature of a file that isn't a case, for the check of the one-time keys.
+    pub fn add_signature(&mut self, name: &str, input: Input) {
+        self.signatures.push((name.to_string(), input));
+    }
+
     pub fn cases(&self) -> &[Case] {
         &self.cases
     }
 
-    /// Fails if a one-time key signs two digests over the cases, leanVM's exception aside.
+    /// The file at a path from `vectors/`, when it is one that isn't a case.
+    #[cfg(test)]
+    pub fn file(&self, path: &str) -> Option<&[u8]> {
+        self.files.get(path).map(Vec::as_slice)
+    }
+
+    /// Fails if a one-time key signs two digests over the cases and the signatures of the
+    /// other files, leanVM's exception aside.
     pub fn opened_once(&self) -> Result<(), String> {
         let mut openings = Openings::default();
         self.cases
             .iter()
             .filter(|case| !opened_by_leanvm(&case.suite, &case.family))
-            .try_for_each(|case| openings.record(&case.path, &case.input))
+            .try_for_each(|case| openings.record(&case.path, &case.input))?;
+        self.signatures
+            .iter()
+            .try_for_each(|(name, input)| openings.record(name, input))
     }
 
     /// `cases.json`: every case, in the order they were added.

@@ -11,6 +11,7 @@ use std::path::Path;
 use crate::case::{Case, Input, Kind, Meant, Vectors};
 use crate::explain::Check::{self, Codeword, Root};
 use crate::leanvm::Answer;
+use crate::suites::Base;
 
 /// Where the cases are, from `vectors/`.
 const DIR: &str = "leanvm/xmss/verify";
@@ -64,9 +65,9 @@ fn case(vectors: &Path, name: &str, family: &str, meant: Meant) -> Case {
     }
 }
 
-/// Adds leanVM's cases. It stops if the directory has a case that isn't one of the 12, so a
-/// case that leanVM adds has to get a name and its checks here.
-pub fn add(vectors: &mut Vectors, dir: &Path) {
+/// Adds leanVM's cases, and returns its test signature. It stops if the directory has a case
+/// that isn't one of the 12, so a case that leanVM adds has to get a name and its checks here.
+pub fn add(vectors: &mut Vectors, dir: &Path) -> Base {
     let valid = case(dir, "verify_valid", "valid", Meant::Verifies);
     assert_eq!(valid.input.explain().leaf, Some(LEAF));
     vectors.add(valid.clone());
@@ -95,6 +96,7 @@ pub fn add(vectors: &mut Vectors, dir: &Path) {
         .collect();
     listed.sort();
     assert_eq!(names, listed, "the cases of {DIR}");
+    Base::of(valid)
 }
 
 #[cfg(test)]
