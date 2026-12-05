@@ -6,8 +6,7 @@
 #
 # The statement is `formal/Statement/LeanXmss.lean` of leanVM, the Lean definition of the scheme
 # that its security proof is about. This fails unless its `verifyWithKeccak` gives the output of
-# every case, and accepts every signature of leanxmss_pop.json. The file of signatures is
-# checked when vectors/ has one.
+# every case, and the answer that each signature of leanxmss_pop.json says in `verifies`.
 #
 # It runs every case of each directory that has a case of cases.json. The generator's `check`
 # fails on a case of those directories that the list doesn't have.
@@ -34,6 +33,7 @@ die() {
 command -v lake >/dev/null || die "no lake: install elan, from https://lean-lang.org/install"
 
 commit=${1:-$(<"$vectors/leanvm/COMMIT")}
+[[ -f $vectors/leanxmss_pop.json ]] || die "no $vectors/leanxmss_pop.json"
 
 # The directories of the cases, from the `path` of each one in the list.
 mapfile -t dirs < <(grep -o '"path": "[^"]*"' "$vectors/cases.json" | cut -d'"' -f4 |
@@ -75,8 +75,6 @@ diff <(revisions "$statement/lake-manifest.json") <(revisions lake-manifest.json
 lake -q exe cache get >/dev/null
 lake -q build VerifyCases
 
-signatures=()
-[[ ! -f $vectors/leanxmss_pop.json ]] || signatures=("$vectors/leanxmss_pop.json")
 echo "leanVM's statement at $commit, with $(<lean-toolchain):"
-lake env lean --run VerifyCases.lean "${dirs[@]}" "${signatures[@]}"
-echo "it gives the output of every case and accepts every signature"
+lake env lean --run VerifyCases.lean "${dirs[@]}" "$vectors/leanxmss_pop.json"
+echo "it gives the output of every case and the answer of every signature"
