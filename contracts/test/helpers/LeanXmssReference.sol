@@ -2,183 +2,170 @@
 pragma solidity 0.8.38;
 
 /// @title LeanXmssReference
-/// @notice The leanXMSS verifier written with loops, one layer at a time. `src/LeanXmss.sol` does
-///         the same with its loops unrolled, and the tests check that the two agree.
-/// @dev It follows the spec's order: the digest, the chains, the leaf and the path. It costs about
-///      twice the gas of `LeanXmss`.
+/// @notice The leanXMSS verifier written with loops: one tree of height 32 over WOTS+C one-time
+///         keys. `src/LeanXmss.sol` does the same with its loops unrolled, and the tests check
+///         that the two agree.
+/// @dev It follows the spec of leanVM at the release `bindings-v0.21.0` (`a40855fd`), and it was
+///      read against it line by line: the note in `doc/lean_xmss/main.tex`, and
+///      `Verification.verify` in `formal/Statement/LeanXmss.lean`. The functions have the names
+///      and the order of the note, and each hash has its formula from the note above it.
+///
+///      It is written to be read next to the note, so it has no assembly and it builds every
+///      hash input in new memory. It costs about 780k gas for a signature that verifies.
+///
+///      The public key is `root ‖ P`, 16 bytes each. A signature is
+///      `LE_32(idx) ‖ ρ ‖ y_0 ‖ … ‖ y_63 ‖ π_0 ‖ … ‖ π_31`, which is 4 + 16 (1 + v + h) bytes: the
+///      randomizer is at byte 4, the chain values are from 20, and the path is from 1044.
 library LeanXmssReference {
-    uint256 internal constant SIGNATURE_LENGTH = 2404;
-    /// A layer of the signature: randomizer (16) ‖ 58 chain values (928) ‖ 16 siblings (256).
-    uint256 internal constant LAYER_LENGTH = 1200;
+    /// `v`: the chains of a one-time key, which have the positions 0 to 3.
+    uint256 internal constant CHAINS = 64;
+    /// `T`: the sum of the digits of a codeword.
+    uint256 internal constant TARGET_SUM = 133;
+    /// `h`: the height of the tree.
+    uint256 internal constant HEIGHT = 32;
+    uint256 internal constant SIGNATURE_LENGTH = 1556;
 
+    /// @notice `Ver`: whether `signature` is a signature of `message` under `publicKey`. It
+    ///         rejects unless the signature is 1556 bytes, the digest is a codeword and the path
+    ///         reaches the root of the key.
     function verify(bytes32 publicKey, bytes32 message, bytes calldata signature)
         internal
         pure
         returns (bool)
     {
         if (signature.length != SIGNATURE_LENGTH) return false;
-        (bool valid, bytes16 top) = root(publicKey, message, signature);
-        return valid && top == bytes16(publicKey);
+        (bool codeword, bytes16 reached) = root(publicKey, message, signature);
+        return codeword && reached == bytes16(publicKey);
     }
 
-    /// @notice The root that `signature` reaches from `message`, under the public parameter in the
-    ///         low half of `publicKey`, and whether both layers' digests are codewords.
+    /// @notice `X = Tree.fold(idx, Ots.leaf(idx, m, ρ, y), π)`: the root that `signature` reaches
+    ///         from `message`, under the public parameter of `publicKey`, and whether its digest
+    ///         is a codeword.
+    /// @dev The spec has no root for a digest that isn't a codeword. This one goes on with the
+    ///      digits that the digest has. So a test can tell which of the two checks rejects a
+    ///      signature, and it can build a signature that verifies from the root that it reaches.
+    ///      It reads the first 1556 bytes of `signature`, and reverts if it is shorter.
     function root(bytes32 publicKey, bytes32 message, bytes calldata signature)
         internal
         pure
-        returns (bool valid, bytes16 top)
+        returns (bool codeword, bytes16 reached)
     {
-        bytes16 bottom;
-        (valid, bottom) = bottomRoot(publicKey, message, signature);
-        if (!valid) return (false, 0);
-        // The top layer signs the bottom tree's root with the key of that tree's number.
-        return layerRoot(
-            publicKey, 1, leafIndex(signature) >> 16, bottom, 16, signature[4 + LAYER_LENGTH:]
-        );
+        bytes16 parameter = bytes16(publicKey << 128);
+        uint256 index = leafIndex(signature);
+        bytes16 leaf;
+        (codeword, leaf) =
+            otsLeaf(parameter, index, message, bytes16(signature[4:20]), signature[20:1044]);
+        reached = fold(parameter, index, leaf, signature[1044:1556]);
     }
 
-    /// @notice The root of the bottom tree that `signature` reaches from `message`, and whether
-    ///         the bottom layer's digest is a codeword.
-    function bottomRoot(bytes32 publicKey, bytes32 message, bytes calldata signature)
-        internal
-        pure
-        returns (bool valid, bytes16 bottom)
-    {
-        return layerRoot(publicKey, 0, leafIndex(signature), message, 32, signature[4:]);
-    }
-
-    /// @notice The root each layer reaches and whether its digest is a codeword, without stopping
-    ///         at a digest that isn't one. A test uses it for signatures that only the codeword
-    ///         check rejects.
-    function roots(bytes32 publicKey, bytes32 message, bytes calldata signature)
-        internal
-        pure
-        returns (bool bottomValid, bytes16 bottom, bool topValid, bytes16 top)
-    {
-        uint32 leaf = leafIndex(signature);
-        (bottomValid, bottom) = layerRoot(publicKey, 0, leaf, message, 32, signature[4:]);
-        (topValid, top) =
-            layerRoot(publicKey, 1, leaf >> 16, bottom, 16, signature[4 + LAYER_LENGTH:]);
-    }
-
+    /// @notice `idx`: the leaf index of a signature, which starts with `LE_32(idx)`.
     function leafIndex(bytes calldata signature) internal pure returns (uint32) {
-        uint32 le = uint32(bytes4(signature[:4]));
-        return (le >> 24) | ((le >> 8) & 0xff00) | ((le << 8) & 0xff0000) | (le << 24);
+        return uint32(fromLe(signature[0:4]));
     }
 
-    /// @notice The root that layer `layer`'s signature `sig`, by key `key`, reaches from `signed`,
-    ///         the first `len` bytes of a word, and whether its digest is a codeword. The root is
-    ///         computed either way, from the digest's first 58 digits.
-    function layerRoot(
-        bytes32 publicKey,
-        uint256 layer,
-        uint256 key,
-        bytes32 signed,
-        uint256 len,
-        bytes calldata sig
-    ) internal pure returns (bool valid, bytes16 root_) {
-        assembly ("memory-safe") {
-            // A hash input starts with the word `P | A`: the public parameter, then the address
-            // `[lo:4 | hi:3 | t + 32 step:1 | zero:8]`, the fields little-endian. In that word,
-            // `lo` sits at bit 96, the level (the low byte of `hi`) at bit 88, the top layer's
-            // flag (bit 23 of `hi`) at bit 79, the type at bit 64 and the step at bit 69. A hash
-            // value is 16 bytes, kept in the high half of a word.
-            //
-            // The 64-byte inputs of the chain steps and the nodes are built in the scratch space
-            // at 0, the digest's and the leaf's at the free memory pointer.
+    /// `Ots.leaf(e, M, ρ, y)`: the leaf of the one-time key `e` that the chain values `y` reach
+    /// from the digest of `M` and `ρ`, and whether that digest is a codeword.
+    function otsLeaf(
+        bytes16 parameter,
+        uint256 e,
+        bytes32 message,
+        bytes16 randomizer,
+        bytes calldata values
+    ) private pure returns (bool codeword, bytes16 leaf) {
+        // D = Th(P, A_msg(e), M ‖ ρ), and A_msg(e) = enc(12, 0, 0, e).
+        bytes16 digest = th(parameter, enc(12, 0, 0, e), bytes.concat(message, randomizer));
+        uint256[CHAINS] memory x = digits(digest);
 
-            /// The low four bytes of `x`, reversed: a 32-bit little-endian field to or from a
-            /// number.
-            function swap32(x) -> y {
-                y := or(
-                    or(shl(24, and(x, 0xff)), shl(8, and(x, 0xff00))),
-                    or(and(shr(8, x), 0xff00), and(shr(24, x), 0xff))
-                )
+        // D is a codeword when its v digits sum to T.
+        uint256 sum;
+        for (uint256 i; i < CHAINS; i++) {
+            sum += x[i];
+        }
+        codeword = sum == TARGET_SUM;
+
+        // X_{0,e} = Th(P, A_leaf(e), C_{0,3} ‖ … ‖ C_{v-1,3}), and A_leaf(e) = enc(2, 0, 0, e).
+        leaf = th(parameter, enc(2, 0, 0, e), chainEnds(parameter, e, x, values));
+    }
+
+    /// The `v` digits of a digest: x_i = ⌊LE⁻¹(D) / 4^i⌋ mod 4.
+    function digits(bytes16 digest) private pure returns (uint256[CHAINS] memory x) {
+        uint256 number = fromLe(bytes.concat(digest));
+        for (uint256 i; i < CHAINS; i++) {
+            x[i] = (number / 4 ** i) % 4;
+        }
+    }
+
+    /// `C_{0,3} ‖ … ‖ C_{v-1,3}`: the ends of the chains of key `e`. `y_i` is the value of chain
+    /// `i` at position `x_i`, and the walk goes from there to position 3.
+    function chainEnds(
+        bytes16 parameter,
+        uint256 e,
+        uint256[CHAINS] memory x,
+        bytes calldata values
+    ) private pure returns (bytes memory ends) {
+        for (uint256 i; i < CHAINS; i++) {
+            bytes16 value = bytes16(values[16 * i:16 * i + 16]);
+            // C_{i,μ+1} = Th(P, A_chain(e, μ), C_{i,μ} ‖ LE_128(i)), and
+            // A_chain(e, μ) = enc(1, μ, 0, e).
+            for (uint256 position = x[i]; position < 3; position++) {
+                value = th(parameter, enc(1, position, 0, e), bytes.concat(value, le(i, 16)));
             }
+            ends = bytes.concat(ends, value);
+        }
+    }
 
-            /// A 16-byte string read as a little-endian integer.
-            function le128(x) -> y {
-                y := or(
-                    shl(8, and(x, 0x00ff00ff00ff00ff00ff00ff00ff00ff)),
-                    and(shr(8, x), 0x00ff00ff00ff00ff00ff00ff00ff00ff)
-                )
-                y := or(
-                    shl(16, and(y, 0x0000ffff0000ffff0000ffff0000ffff)),
-                    and(shr(16, y), 0x0000ffff0000ffff0000ffff0000ffff)
-                )
-                y := or(
-                    shl(32, and(y, 0x00000000ffffffff00000000ffffffff)),
-                    and(shr(32, y), 0x00000000ffffffff00000000ffffffff)
-                )
-                y := or(shl(64, and(y, 0x0000000000000000ffffffffffffffff)), shr(64, y))
-            }
+    /// `Tree.fold(e, X, π)`: the root that the leaf `X` of key `e` reaches with the path `π`,
+    /// which has the sibling of each of its `h` levels.
+    function fold(bytes16 parameter, uint256 e, bytes16 node, bytes calldata path)
+        private
+        pure
+        returns (bytes16)
+    {
+        for (uint256 level; level < HEIGHT; level++) {
+            bytes16 sibling = bytes16(path[16 * level:16 * level + 16]);
+            // V_{λ+1} = Th(P, A_node(λ + 1, ⌊e / 2^{λ+1}⌋), V_λ ‖ π_λ), the two children swapped
+            // when bit λ of e is one, and A_node(λ, j) = enc(3, 0, λ, j).
+            bool swapped = (e / 2 ** level) % 2 == 1;
+            node = th(
+                parameter,
+                enc(3, 0, level + 1, e / 2 ** (level + 1)),
+                swapped ? bytes.concat(sibling, node) : bytes.concat(node, sibling)
+            );
+        }
+        return node;
+    }
 
-            /// Whether the digest `d`, a little-endian integer, is a codeword: its two-bit digits
-            /// past the 58th are zero and the others sum to 106.
-            function isCodeword(d) -> r {
-                if iszero(shr(116, d)) {
-                    let sum := 0
-                    for { let i := 0 } lt(i, 116) { i := add(i, 2) } {
-                        sum := add(sum, and(shr(i, d), 3))
-                    }
-                    r := eq(sum, 106)
-                }
-            }
+    /// `Th(P, A, M) = H_0(P ‖ A ‖ M)`: the first 16 bytes of the Keccak-256 of the three.
+    function th(bytes16 parameter, bytes16 addr, bytes memory payload)
+        private
+        pure
+        returns (bytes16)
+    {
+        return bytes16(keccak256(bytes.concat(parameter, addr, payload)));
+    }
 
-            /// The leaf that the chain values at `values` reach from the digits of `d`, its input
-            /// built at `mem`. `pa` is `P | A` with `lo` and `hi` set.
-            function wotsLeaf(mem, pa, d, values) -> leaf {
-                mstore(mem, or(pa, shl(64, 2)))
-                let mask := not(0xffffffffffffffffffffffffffffffff)
-                for { let i := 0 } lt(i, 58) { i := add(i, 1) } {
-                    // The chain index, a 16-byte little-endian integer after the value.
-                    let index := shl(120, i)
-                    let w := and(calldataload(add(values, shl(4, i))), mask)
-                    // A step's address carries the position it leaves, from the chain's digit
-                    // to the last one.
-                    for { let p := and(shr(shl(1, i), d), 3) } lt(p, 3) { p := add(p, 1) } {
-                        mstore(0, or(pa, or(shl(64, 1), shl(69, p))))
-                        mstore(0x20, or(w, index))
-                        w := and(keccak256(0, 0x40), mask)
-                    }
-                    // The 16 bytes after an end are zero, and the next end overwrites them.
-                    mstore(add(add(mem, 0x20), shl(4, i)), w)
-                }
-                leaf := and(keccak256(mem, 960), mask)
-            }
+    /// `enc(τ, μ, hi, lo) = LE_32(lo) ‖ LE_24(hi) ‖ LE_8(τ + 32 μ) ‖ 0^64`: the address of a hash,
+    /// from its type `τ`, its chain step `μ` and its two fields.
+    function enc(uint256 kind, uint256 step, uint256 hi, uint256 lo)
+        private
+        pure
+        returns (bytes16)
+    {
+        return bytes16(bytes.concat(le(lo, 4), le(hi, 3), le(kind + 32 * step, 1), bytes8(0)));
+    }
 
-            /// The root that `node`, at index `e`, and the path at `ptr` reach. `pa` is `P | A`
-            /// with only the top layer's flag set.
-            function pathRoot(pa, e, node, ptr) -> r {
-                let mask := not(0xffffffffffffffffffffffffffffffff)
-                for { let level := 1 } lt(level, 17) { level := add(level, 1) } {
-                    let sibling := and(calldataload(ptr), mask)
-                    ptr := add(ptr, 16)
-                    // The low bit of `e` says whether the node is the right child.
-                    let left := node
-                    let right := sibling
-                    if and(e, 1) {
-                        left := sibling
-                        right := node
-                    }
-                    e := shr(1, e)
-                    mstore(0, or(pa, or(shl(64, 3), or(shl(88, level), shl(96, swap32(e))))))
-                    mstore(0x20, or(left, shr(128, right)))
-                    node := and(keccak256(0, 0x40), mask)
-                }
-                r := node
-            }
+    /// `LE_r(z)`, for `r = 8 size`: the `size` low bytes of `z`, the lowest one first.
+    function le(uint256 z, uint256 size) private pure returns (bytes memory encoded) {
+        encoded = new bytes(size);
+        for (uint256 i; i < size; i++) {
+            encoded[i] = bytes1(uint8(z >> (8 * i)));
+        }
+    }
 
-            let mem := mload(0x40)
-            let pa := or(shl(128, publicKey), shl(79, layer))
-            let paKey := or(pa, shl(96, swap32(key)))
-            mstore(mem, or(paKey, shl(64, 12)))
-            mstore(add(mem, 0x20), signed)
-            mstore(add(mem, add(0x20, len)), shl(128, shr(128, calldataload(sig.offset))))
-            let d := le128(shr(128, keccak256(mem, add(0x30, len))))
-            valid := isCodeword(d)
-            let leaf := wotsLeaf(mem, paKey, d, add(sig.offset, 16))
-            root_ := pathRoot(pa, key, leaf, add(sig.offset, 944))
+    /// `LE⁻¹`: the integer that `encoded` is the little-endian encoding of.
+    function fromLe(bytes memory encoded) private pure returns (uint256 z) {
+        for (uint256 i; i < encoded.length; i++) {
+            z += uint256(uint8(encoded[i])) << (8 * i);
         }
     }
 }
