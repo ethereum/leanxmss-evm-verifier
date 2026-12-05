@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Run the `verify` of leanVM's statement of leanXMSS on every `verify` case of vectors/, and on
+# Run the `verify` of leanVM's statement of leanXMSS on every case of vectors/cases.json, and on
 # the signatures of leanxmss_pop.json.
 #
 #     xmss/leanvm-verify.sh [<leanvm-commit>]
 #
 # The statement is `formal/Statement/LeanXmss.lean` of leanVM, the Lean definition of the scheme
 # that its security proof is about. This fails unless its `verifyWithKeccak` gives the output of
-# every case of the directories listed below, and accepts every signature of leanxmss_pop.json.
-# The file of signatures is checked when vectors/ has one.
+# every case, and accepts every signature of leanxmss_pop.json. The file of signatures is
+# checked when vectors/ has one.
+#
+# It runs every case of each directory that has a case of cases.json. The generator's `check`
+# fails on a case of those directories that the list doesn't have.
 #
 # leanVM is the one at the commit in vectors/leanvm/COMMIT, which is also the one that the
 # generator signs with. Another commit can be given, to try a newer leanVM before following it.
@@ -21,8 +24,6 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 vectors=$root/vectors
-# The directories of cases.
-dirs=("$vectors/leanvm/xmss/verify")
 build=${LEANVM_VERIFY_BUILD:-$here/leanvm-verify/build}
 
 die() {
@@ -33,6 +34,12 @@ die() {
 command -v lake >/dev/null || die "no lake: install elan, from https://lean-lang.org/install"
 
 commit=${1:-$(<"$vectors/leanvm/COMMIT")}
+
+# The directories of the cases, from the `path` of each one in the list.
+mapfile -t dirs < <(grep -o '"path": "[^"]*"' "$vectors/cases.json" | cut -d'"' -f4 |
+  sed 's|/[^/]*$||' | LC_ALL=C sort -u)
+[[ ${#dirs[@]} -gt 0 ]] || die "no cases in $vectors/cases.json"
+dirs=("${dirs[@]/#/$vectors/}")
 
 # The statement and `fast_fields`, which it requires by path, from one archive of leanVM at
 # that commit. Retried, so that a transient network error does not fail CI.

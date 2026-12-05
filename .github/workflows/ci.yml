@@ -38,9 +38,9 @@ jobs:
         run: forge test -vvv
 
   # leanVM's cases must be the ones of the release in RELEASE, unchanged and complete, at the
-  # commit in COMMIT, and the crates of xmss/ must be at that tag and that commit. And leanVM's
-  # statement of the scheme and its Rust `verify`, at that commit, must give the output of every
-  # `verify` case.
+  # commit in COMMIT, and the crates of xmss/ must be at that tag and that commit. The committed
+  # vectors must be the ones that the generator writes, with their sums. And leanVM's statement
+  # of the scheme and its Rust `verify`, at that commit, must give the output of every case.
   vectors:
     runs-on: ubuntu-latest
     steps:
@@ -48,6 +48,9 @@ jobs:
 
       - name: leanVM vectors
         run: xmss/sync-vectors.sh --check
+
+      - name: Sums of the vectors
+        run: xmss/sums.sh --check
 
       # elan installs the Lean toolchain that leanVM names, when a next step runs `lake`.
       - name: Lean
@@ -86,6 +89,17 @@ jobs:
         working-directory: xmss
         run: rustup toolchain install
 
+      # Once with the checks of a debug build, and once as the release that writes the vectors.
+      - name: Tests of the generator
+        working-directory: xmss
+        run: |
+          cargo test --locked
+          cargo test --release --locked
+
+      - name: The vectors are the ones that the generator writes
+        working-directory: xmss
+        run: cargo run --release --locked -- vectors --check
+
       - name: leanVM's Rust verify on every case
         working-directory: xmss
-        run: cargo run --release --locked -- --check ../vectors/leanvm/xmss/verify
+        run: cargo run --release --locked -- check ../vectors/cases.json
