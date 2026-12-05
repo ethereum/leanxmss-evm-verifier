@@ -23,9 +23,6 @@ fs_permissions = [
     { access = "read", path = "../vectors" },
     { access = "read", path = "./test/sys-asm" },
 ]
-# The tests of this file are still for two layers: they read the fields of the reserved leaves,
-# which the proofs of possession no longer have. It is out of the build until it is ported.
-skip = ["test/ProofOfPossession.t.sol"]
 
 # A long run of the tests, which CI doesn't run on a pull request:
 #   FOUNDRY_PROFILE=deep forge test --fuzz-seed <seed>
