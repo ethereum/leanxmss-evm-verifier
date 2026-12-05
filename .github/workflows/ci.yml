@@ -37,28 +37,24 @@ jobs:
       - name: Test
         run: forge test -vvv
 
-  # The EthLib cases must be the ones of the commit in COMMIT, unchanged and complete. And
-  # EthLib's `verify`, at that commit, must give the output of every `verify` case, also of the
-  # ones that aren't EthLib's, and accept every signature of leanxmss_pop.json. So must leanVM's
-  # statement of the scheme and its Rust `verify`, at the commit of xmss/Cargo.toml.
+  # leanVM's cases must be the ones of the commit in COMMIT, unchanged and complete, and
+  # xmss/Cargo.toml must have that commit. And leanVM's statement of the scheme and its Rust
+  # `verify`, at that commit, must give the output of every `verify` case, also of the ones
+  # that aren't leanVM's, and accept every signature of leanxmss_pop.json.
   vectors:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
-      - name: EthLib vectors
+      - name: leanVM vectors
         run: xmss/sync-vectors.sh --check
 
-      # elan installs the Lean toolchains that EthLib and leanVM name, when the next steps run
-      # `lake`.
+      # elan installs the Lean toolchain that leanVM names, when a next step runs `lake`.
       - name: Lean
         run: |
           curl -fsSL --retry 5 --retry-all-errors https://elan.lean-lang.org/elan-init.sh |
             sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >>"$GITHUB_PATH"
-
-      - name: EthLib's verify on every case
-        run: xmss/ethlib-verify.sh
 
       # The build of leanVM's statement, where VCVio is compiled. A new leanVM commit starts
       # from the last build, so one that keeps VCVio doesn't compile it again.

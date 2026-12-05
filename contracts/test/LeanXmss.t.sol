@@ -86,7 +86,7 @@ contract LeanXmssMemoryHarness {
     }
 }
 
-/// The vectors are EthLib's, whose leanXMSS is the spec, so these tests check the Solidity code
+/// The vectors are leanVM's, whose leanXMSS is the spec, so these tests check the Solidity code
 /// against the spec's own cases. Three tests also replay the cases of this repository that
 /// sys-asm copies: the fixed ones, which are built here, the ones at the reserved leaves, which
 /// leanVM signed, and the ones of the index check.
@@ -109,7 +109,7 @@ contract LeanXmssTest is Test {
     }
 
     /// Every `verify` case that can be passed gives its expected result.
-    function test_EthLibVerifyVectors() public view {
+    function test_LeanVmVerifyVectors() public view {
         LeanXmssVectors.VerifyCase[] memory cases = LeanXmssVectors.loadVerify();
         uint256 checked;
         uint256 valid;
@@ -134,7 +134,7 @@ contract LeanXmssTest is Test {
     }
 
     /// Every fixed `verify` case gives its expected result, at each of the three leaves that
-    /// have them. These cases aren't EthLib's: `LeanXmssReferenceTest` builds them, and the tests
+    /// have them. These cases aren't leanVM's: `LeanXmssReferenceTest` builds them, and the tests
     /// of the verifier in sys-asm, which only verifies at the reserved leaves, replay their
     /// files as this test does. For each leaf it counts what those tests count: the cases, the
     /// ones that verify, and the ones of each kind, by the prefix of the name after `verify_`
@@ -318,7 +318,7 @@ contract LeanXmssTest is Test {
 
     /// Every `signature_index` case gives its leaf index, or reverts without data when the
     /// signature is not 2404 bytes.
-    function test_EthLibSignatureIndexVectors() public view {
+    function test_LeanVmSignatureIndexVectors() public view {
         LeanXmssVectors.SignatureIndexCase[] memory cases = LeanXmssVectors.loadSignatureIndex();
         assertEq(cases.length, 8);
         uint256 rejected;

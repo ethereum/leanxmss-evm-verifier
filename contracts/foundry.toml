@@ -17,7 +17,7 @@ optimizer_runs = 1_000_000
 # compiler settings, not on comments, file paths, or source formatting.
 bytecode_hash = "none"
 cbor_metadata = false
-# Tests read the leanXMSS vectors: EthLib's cases, the vectors from xmss/, the wrappers of
+# Tests read the leanXMSS vectors: leanVM's cases, the vectors from xmss/, the wrappers of
 # sys-asm and the cases that the tests build. The tests that check those cases write them with
 # LEANXMSS_WRITE_VECTORS=true: the fixed cases at three leaves and the ones of the index check.
 fs_permissions = [

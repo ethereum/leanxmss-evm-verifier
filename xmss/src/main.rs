@@ -10,7 +10,7 @@
 //! tests on chain 1, need vectors of their own. `--proofs` sets how many valid proofs they get.
 //!
 //! With `--reserved` it writes `verify` cases at the reserved leaves and past them to a
-//! directory, in EthLib's format. The ones of the tests in `contracts/` are committed:
+//! directory, in leanVM's format. The ones of the tests in `contracts/` are committed:
 //!
 //!     cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify
 //!
@@ -24,7 +24,7 @@
 //! `contracts/scripts/every-reserved-leaf.sh` runs it and then the test.
 //!
 //! With `--check` it writes nothing. It reads directories of `verify` cases, which are in
-//! EthLib's format, and files of signatures, as `leanxmss_pop.json` is. It fails unless leanVM's
+//! leanVM's format, and files of signatures, as `leanxmss_pop.json` is. It fails unless leanVM's
 //! `verify` gives the output of each case and accepts each signature:
 //!
 //!     cargo run --release -- --check ../contracts/test/vectors/leaf0/verify \
@@ -231,7 +231,7 @@ fn fail(error: &str) -> ! {
 }
 
 /// Runs the cases of a directory, and returns how many have another output than leanVM's. A
-/// case is a directory with a `data.yaml` in the flat form of EthLib's cases: the public key,
+/// case is a directory with a `data.yaml` in the flat form of leanVM's cases: the public key,
 /// the message and the signature in single quotes, and then the output.
 fn check_cases(dir: &Path) -> usize {
     let entries = fs::read_dir(dir).unwrap_or_else(|e| usage(&format!("{}: {e}", dir.display())));
@@ -402,7 +402,7 @@ fn drawn(label: &str, count: usize, taken: &[LeafIndex]) -> Vec<LeafIndex> {
 }
 
 /// Writes the cases of `reserved_cases` to `dir`: a directory per case, named `verify_reserved_`
-/// and the name of the case, with a `data.yaml` in the flat form of EthLib's cases. It replaces
+/// and the name of the case, with a `data.yaml` in the flat form of leanVM's cases. It replaces
 /// the cases that `dir` has.
 fn reserved(dir: &Path) {
     let cases = reserved_cases();

@@ -3,8 +3,8 @@ pragma solidity 0.8.38;
 
 import {Vm} from "forge-std/Vm.sol";
 
-/// The leanXMSS vectors: EthLib's, copied by `xmss/sync-vectors.sh`, and three kinds of cases in
-/// the format of EthLib's. The fixed cases are built without a secret key at three leaves, and
+/// The leanXMSS vectors: leanVM's, copied by `xmss/sync-vectors.sh`, and three kinds of cases in
+/// the format of leanVM's. The fixed cases are built without a secret key at three leaves, and
 /// `LeanXmssReferenceTest` writes them. The cases at the reserved leaves and past them are signed
 /// with leanVM by the generator in `xmss/`. The cases of the index check are for the verifier of
 /// sys-asm, and `LeanXmssWrapperTest` writes them.
@@ -12,7 +12,7 @@ library LeanXmssVectors {
     // forge-lint: disable-next-line(screaming-snake-case-const)
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
-    string internal constant DIR = "test/vectors/ethlib/xmss/";
+    string internal constant DIR = "test/vectors/leanvm/xmss/";
     /// The proofs of possession, which also have the number of reserved leaves.
     string internal constant POP = "test/vectors/leanxmss_pop.json";
     /// The `verify` cases at the reserved leaves and past them, which leanVM signed.
@@ -87,7 +87,7 @@ library LeanXmssVectors {
         return string.concat(fixedDir(f), "/verify_", f.name, "_", kind);
     }
 
-    /// EthLib's `verify` cases.
+    /// leanVM's `verify` cases.
     function loadVerify() internal view returns (VerifyCase[] memory) {
         return loadVerify(string.concat(DIR, "verify"));
     }

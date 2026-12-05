@@ -13,7 +13,7 @@ has what that verifier is tested with:
 
 - `LeanXmss`, a Solidity verifier for any leaf index, and the verifier with loops that it is
   checked against.
-- The test vectors that sys-asm copies: EthLib's `verify` cases, more cases at the reserved leaves
+- The test vectors that sys-asm copies: leanVM's `verify` cases, more cases at the reserved leaves
   and past them, and proofs of possession.
 - Tests that run the bytecode of the verifier of sys-asm against the one with loops, on random
   signatures.
@@ -23,5 +23,5 @@ has what that verifier is tested with:
 | Directory | Contents |
 | --- | --- |
 | [`contracts/`](contracts/) | Foundry project: the Solidity verifiers, their tests, and the tests of the verifier of sys-asm. |
-| [`xmss/`](xmss/) | leanXMSS, the signature scheme of the proofs of possession. EthLib specifies it. This directory says which EthLib commit is followed here, defines the proof-of-possession format, and has the generator of the proofs of possession that the tests use. |
+| [`xmss/`](xmss/) | leanXMSS, the signature scheme of the proofs of possession. leanVM specifies it. This directory says which leanVM commit is followed here, defines the proof-of-possession format, and has the generator of the proofs of possession that the tests use. |
 | [`devnet/`](devnet/) | The script that starts a devnet with Kurtosis and registers keys on it, before the fork that reads the registrations. |

@@ -19,8 +19,8 @@ verifier also verifies at the other reserved leaves, which another system contra
 
 sys-asm tests that verifier with vectors from this repository, which its
 `scripts/pq_vectors.sh <path to leanxmss-evm-verifier>` copies: the proofs of possession in
-`test/vectors/leanxmss_pop.json`, the cases at leaf 0 in `test/vectors/leaf0/verify`, and EthLib's
-`verify` cases in `test/vectors/ethlib`, with the `COMMIT` of EthLib they come from. The cases
+`test/vectors/leanxmss_pop.json`, the cases at leaf 0 in `test/vectors/leaf0/verify`, and leanVM's
+`verify` cases in `test/vectors/leanvm`, with the `COMMIT` of leanVM they come from. The cases
 for the other reserved leaves are in four more directories of `test/vectors`: `leaf_last`,
 `leaf_mixed`, `reserved` and `index_check`. In the other direction, `scripts/copy-wrapper.sh`
 copies the bytecode of that verifier here, behind a test wrapper, and
@@ -33,8 +33,9 @@ The proof is a signature at leaf 0 of
 `M = keccak256(DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey)`, which binds the XMSS key to one
 BLS key on one chain. Leaf 0 is the one EIP-8450 reserves for proofs of possession, and a leaf
 must not sign two different messages (issue #2), so a key goes with one BLS key on one chain.
-leanXMSS is specified in EthLib's
-[`EthLib/Cryptography/Xmss`](https://github.com/ethereum/EthLib/tree/master/EthLib/Cryptography/Xmss);
+leanXMSS is specified in leanVM, in the note of
+[`doc/lean_xmss`](https://github.com/leanEthereum/leanVM/tree/main/doc/lean_xmss) and its statement
+[`formal/Statement/LeanXmss.lean`](https://github.com/leanEthereum/leanVM/blob/main/formal/Statement/LeanXmss.lean);
 [`xmss/`](../xmss/) has the commit this repository follows and the proof-of-possession format.
 
 A builder request is `bls_pubkey (48) ‖ xmss_pubkey (32) ‖ signature (2404)`. A validator request
@@ -75,7 +76,7 @@ spends 12.7k:
   node is a left child, and only the level changes in its address.
 
 `test/helpers/LeanXmssReference.sol` is the verifier with loops, which is easier to read against
-the spec. `test/LeanXmss.t.sol` runs EthLib's cases on both. `test/LeanXmssReference.t.sol`
+the spec. `test/LeanXmss.t.sol` runs leanVM's cases on both. `test/LeanXmssReference.t.sol`
 checks the generated one against it on signatures it builds without a secret key, from random
 chain values and siblings, under the root the reference reaches:
 
@@ -89,14 +90,14 @@ chain values and siblings, under the root the reference reaches:
 - Signatures that only the codeword check rejects, at the same three leaves, where one digest is
   off by a single bit past its 58th digit, or by one in its sum.
 - Signatures that leanVM signed under eight keys, at reserved leaves and past them.
-- Changed bits in valid cases: EthLib's, the proofs of possession from [`xmss/`](../xmss/), the
+- Changed bits in valid cases: leanVM's, the proofs of possession from [`xmss/`](../xmss/), the
   fixed signatures at leaf 0 and 16 of the ones that leanVM signed at reserved leaves.
 - Memory that the caller allocated, which `verify` has to leave as it was.
 
 The fixed cases are also files, 66 at each of the three leaves, in `test/vectors/leaf0/verify`,
 `test/vectors/leaf_last/verify` and `test/vectors/leaf_mixed/verify`: one `data.yaml` per case in
-the format of EthLib's `verify` cases, with a `format.md` that says what each kind covers. They
-are for a verifier that only verifies at the reserved leaves. Only two of EthLib's cases are at
+the format of leanVM's `verify` cases, with a `format.md` that says what each kind covers. They
+are for a verifier that only verifies at the reserved leaves. Only two of leanVM's cases are at
 one, leaf 0, so such a verifier rejects the rest before most of its checks run. At leaf 0 every
 node of a path is a left child and the index in the addresses is zero, which is why the cases
 are also at two other leaves. sys-asm copies the cases for the tests of the verifier that its
@@ -188,7 +189,7 @@ another key is one that someone starts, from the Actions tab or with
 ## Gas of a verification
 
 `test/VerifyGas.t.sol` snapshots `verify` in `snapshots/verify.json`. It executes in 20,447 gas
-at leaf 0, where a proof of possession is, and in up to 22,865 over EthLib's other valid vectors,
+at leaf 0, where a proof of possession is, and in up to 22,865 over leanVM's other valid vectors,
 which are at other leaves.
 
 At leaf 0 the execution depends on the digits of the two digests, and on nothing else. The
@@ -199,7 +200,7 @@ costs 270, 208, 123 or 32. The 58 digits of a layer sum to 106, so its chains co
 
 The registration contracts of sys-asm verify the proof with their own code, whose chains run in
 a loop. Its test wrapper, in `test/vectors/sys-asm`, executes in 26,716 gas on the vector that
-takes 20,447 here, EthLib's `valid_first_leaf`. Over a signature at each of the 32,768 reserved
+takes 20,447 here, leanVM's `valid_first_leaf`. Over a signature at each of the 32,768 reserved
 leaves of a key, it executes in 26,377 to 26,712 gas under one key, and in 26,400 to 26,738 under
 another. The reserved leaves are in one bottom tree, so the signatures of a key have the same top
 layer, and the range of a key is the one of the bottom layer and of the leaf index. A
