@@ -23,10 +23,12 @@
 //!
 //! `contracts/scripts/every-reserved-leaf.sh` runs it and then the test.
 //!
-//! With `--check` it writes nothing. It reads the `verify` cases of a directory, which are in
-//! EthLib's format, and fails unless leanVM's `verify` gives the output of each one:
+//! With `--check` it writes nothing. It reads directories of `verify` cases, which are in
+//! EthLib's format, and files of signatures, as `leanxmss_pop.json` is. It fails unless leanVM's
+//! `verify` gives the output of each case and accepts each signature:
 //!
-//!     cargo run --release -- --check ../contracts/test/vectors/leaf0/verify
+//!     cargo run --release -- --check ../contracts/test/vectors/leaf0/verify \
+//!         ../contracts/test/vectors/leanxmss_pop.json
 
 use std::collections::HashMap;
 use std::env;
@@ -90,8 +92,8 @@ type BlsPubkey = [u8; 48];
 
 fn main() {
     let args = Args::parse();
-    if let Some(dir) = &args.check {
-        return check(dir);
+    if let Some(paths) = &args.check {
+        return check(paths);
     }
     if let Some(dir) = &args.reserved {
         return reserved(dir);
@@ -108,7 +110,7 @@ struct Args {
     chain_id: u64,
     proofs: usize,
     out: PathBuf,
-    check: Option<PathBuf>,
+    check: Option<Vec<PathBuf>>,
     reserved: Option<PathBuf>,
     every_reserved_leaf: Option<PathBuf>,
     key: Option<String>,
@@ -160,7 +162,11 @@ impl Args {
                 }
                 "--proofs" => args.proofs = value.parse().unwrap_or_else(|_| usage("bad --proofs")),
                 "--out" => args.out = PathBuf::from(value),
-                "--check" => args.check = Some(PathBuf::from(value)),
+                // Every word after `--check` is a path.
+                "--check" => {
+                    let rest = words.by_ref().map(PathBuf::from);
+                    args.check = Some([PathBuf::from(value)].into_iter().chain(rest).collect())
+                }
                 "--reserved" => args.reserved = Some(PathBuf::from(value)),
                 "--every-reserved-leaf" => args.every_reserved_leaf = Some(PathBuf::from(value)),
                 "--key" => args.key = Some(value),
@@ -188,23 +194,55 @@ fn usage(error: &str) -> ! {
     eprintln!(
         "       cargo run --release -- --every-reserved-leaf <directory> [--key <name>] [--part <i>/<n>]"
     );
-    eprintln!("       cargo run --release -- --check <directory of verify cases>");
+    eprintln!(
+        "       cargo run --release -- --check <directory of verify cases or .json of signatures>..."
+    );
     process::exit(2);
 }
 
-/// Checks the `verify` cases of `dir` against leanVM's `verify`, and exits with an error unless
-/// it gives the output of every case. A case is a directory with a `data.yaml` in the flat form
-/// of EthLib's cases: the public key, the message and the signature in single quotes, and then
-/// the output. The cases that the tests in `contracts/` build have no secret key, and their
-/// outputs are what the verifier with loops answers, so this checks them with code that shares
-/// none with it.
-fn check(dir: &Path) {
+/// Checks `verify` cases and signatures against leanVM's `verify`, and exits with an error
+/// unless it gives the output of every case and accepts every signature. A path that ends in
+/// `.json` is a file of signatures, and any other one is a directory of cases. It prints the
+/// cases whose output is another one and the signatures that don't verify.
+///
+/// The cases that the tests in `contracts/` build have no secret key, and their outputs are what
+/// the verifier with loops answers, so this checks them with code that shares none with it.
+fn check(paths: &[PathBuf]) {
+    let mut wrong = 0;
+    for path in paths {
+        wrong += match path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+        {
+            true => check_signatures(path),
+            false => check_cases(path),
+        };
+    }
+    if wrong != 0 {
+        fail(&format!(
+            "leanVM's verify gives another answer than expected {wrong} times"
+        ));
+    }
+}
+
+fn fail(error: &str) -> ! {
+    eprintln!("error: {error}");
+    process::exit(1);
+}
+
+/// Runs the cases of a directory, and returns how many have another output than leanVM's. A
+/// case is a directory with a `data.yaml` in the flat form of EthLib's cases: the public key,
+/// the message and the signature in single quotes, and then the output.
+fn check_cases(dir: &Path) -> usize {
     let entries = fs::read_dir(dir).unwrap_or_else(|e| usage(&format!("{}: {e}", dir.display())));
     let mut cases: Vec<_> = entries
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.is_dir())
         .collect();
     cases.sort();
+    if cases.is_empty() {
+        fail(&format!("no cases in {}", dir.display()));
+    }
 
     let mut wrong = 0;
     for case in &cases {
@@ -221,18 +259,46 @@ fn check(dir: &Path) {
         );
         let expected = output.trim().strip_prefix("output: ").unwrap();
         let answer = answer(&unhex(key), &unhex(message), &unhex(signature));
-        if answer == expected {
-            println!("{name}: {answer}");
-        } else {
+        if answer != expected {
             wrong += 1;
-            println!("{name}: {answer} <- the case says {expected}");
+            println!("{name}: leanVM says {answer}, the case says {expected}");
         }
     }
-    if wrong != 0 {
-        eprintln!("error: {wrong} of {} cases differ from leanVM", cases.len());
-        process::exit(1);
+    println!("{}: {} cases", dir.display(), cases.len());
+    wrong
+}
+
+/// Runs the signatures of a file, and returns how many leanVM doesn't accept. Each object of
+/// the file that has an `xmssPubkey` has a `message` and a `signature` after it, as `vectors`
+/// writes them, and the signature has to verify.
+fn check_signatures(file: &Path) -> usize {
+    let text =
+        fs::read_to_string(file).unwrap_or_else(|e| usage(&format!("{}: {e}", file.display())));
+    let objects: Vec<_> = text.split("\"xmssPubkey\": \"").skip(1).collect();
+    // An object without one of the three fields would take the field of the next object.
+    let count = |name: &str| text.matches(&format!("\"{name}\": \"")).count();
+    if objects.is_empty() || [count("message"), count("signature")] != [objects.len(); 2] {
+        fail(&format!("{} isn't a file of signatures", file.display()));
     }
-    println!("leanVM gives the output of the {} cases", cases.len());
+
+    let mut wrong = 0;
+    for (index, object) in objects.iter().enumerate() {
+        let key = object.split_once('"').unwrap().0;
+        let [message, signature] = ["message", "signature"].map(|name| {
+            let (_, rest) = object.split_once(&format!("\"{name}\": \"")).unwrap();
+            rest.split_once('"').unwrap().0
+        });
+        let answer = answer(&unhex(key), &unhex(message), &unhex(signature));
+        if answer != "true" {
+            wrong += 1;
+            println!(
+                "{}, signature {index}: leanVM says {answer}, and it has to verify",
+                file.display()
+            );
+        }
+    }
+    println!("{}: {} signatures", file.display(), objects.len());
+    wrong
 }
 
 /// What leanVM answers for an input, as the output of a case: null for a field of the wrong

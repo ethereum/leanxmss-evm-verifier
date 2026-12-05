@@ -58,19 +58,20 @@ same message, as in EIP-8450, and one proof registers the key for both.
 ./sync-vectors.sh <ethlib-commit>   # copies EthLib's cases at that commit and records it
 ./sync-vectors.sh --check           # checks the copy against the commit recorded (CI runs it)
 ./ethlib-verify.sh                  # runs EthLib's verify on the cases and on leanxmss_pop.json (CI runs it)
+./leanvm-verify.sh                  # runs the verify of leanVM's statement on the same (CI runs it)
 cargo run --release                 # ~5 s on 16 cores
 cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify   # ~10 s
 ```
 
 The fixed cases and the ones of the index check are built in Solidity, without a secret key, and
 [`contracts/README.md`](../contracts/README.md) says how to write them again. Their outputs are
-what the Solidity verifiers answer, and the generator checks them against leanVM's `verify`. Run
-this after writing any directory of cases:
+what the Solidity verifiers answer, and the generator checks them against leanVM's Rust
+`verify`, with the signatures of `leanxmss_pop.json`. CI runs this, and so should you after
+writing any directory of cases:
 
 ```sh
-for cases in leaf0 leaf_last leaf_mixed index_check reserved; do
-  cargo run --release -- --check ../contracts/test/vectors/$cases/verify
-done
+cargo run --release -- --check $(find ../contracts/test/vectors -type d -name verify) \
+  ../contracts/test/vectors/leanxmss_pop.json
 ```
 
 The cases that aren't EthLib's are checked against the spec too. `./ethlib-verify.sh` builds the
@@ -79,6 +80,13 @@ there, and fails unless EthLib's `verify` gives the output of every case, in eve
 named `verify`, and accepts every signature of `leanxmss_pop.json`. It says which commit it ran.
 It needs `lake`, which [elan](https://lean-lang.org/install) installs, and takes seconds, since
 those modules don't import Mathlib.
+
+`./leanvm-verify.sh` does the same with leanVM's statement of the scheme,
+`formal/Statement/LeanXmss.lean`, at the commit pinned in [`Cargo.toml`](Cargo.toml). It is the
+Lean definition that leanVM's security proof is about, and another implementation than the Rust
+one that signs. The statement imports Mathlib and VCVio, so the first run takes about 3 minutes
+on 16 cores and 8 GB in `leanvm-verify/build`, most of them Mathlib's build, which is
+downloaded. The next runs take half a minute.
 
 The generator (`src/main.rs`) signs with leanVM's Rust implementation of leanXMSS, at the commit
 pinned in [`Cargo.toml`](Cargo.toml). leanVM tests it on the same EthLib cases. It builds with

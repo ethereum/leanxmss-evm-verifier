@@ -39,7 +39,8 @@ jobs:
 
   # The EthLib cases must be the ones of the commit in COMMIT, unchanged and complete. And
   # EthLib's `verify`, at that commit, must give the output of every `verify` case, also of the
-  # ones that aren't EthLib's, and accept every signature of leanxmss_pop.json.
+  # ones that aren't EthLib's, and accept every signature of leanxmss_pop.json. So must leanVM's
+  # statement of the scheme and its Rust `verify`, at the commit of xmss/Cargo.toml.
   vectors:
     runs-on: ubuntu-latest
     steps:
@@ -48,7 +49,8 @@ jobs:
       - name: EthLib vectors
         run: xmss/sync-vectors.sh --check
 
-      # elan installs the Lean toolchain that EthLib names, when the next step runs `lake`.
+      # elan installs the Lean toolchains that EthLib and leanVM name, when the next steps run
+      # `lake`.
       - name: Lean
         run: |
           curl -fsSL --retry 5 --retry-all-errors https://elan.lean-lang.org/elan-init.sh |
@@ -57,3 +59,40 @@ jobs:
 
       - name: EthLib's verify on every case
         run: xmss/ethlib-verify.sh
+
+      # The build of leanVM's statement, where VCVio is compiled. A new leanVM commit starts
+      # from the last build, so one that keeps VCVio doesn't compile it again.
+      - name: Restore the build of leanVM's statement
+        id: leanvm-build
+        uses: actions/cache/restore@v6
+        with:
+          path: xmss/leanvm-verify/build
+          key: leanvm-verify-${{ hashFiles('xmss/Cargo.toml', 'xmss/leanvm-verify/**') }}
+          restore-keys: leanvm-verify-
+
+      - name: leanVM's statement on every case
+        run: xmss/leanvm-verify.sh
+
+      # Mathlib's build takes 7 GB, and `lake exe cache get` brings it on every run.
+      - name: Leave Mathlib's build out of the cache
+        if: steps.leanvm-build.outputs.cache-hit != 'true'
+        run: rm -rf xmss/leanvm-verify/build/.lake/packages/mathlib/.lake
+
+      - name: Save the build of leanVM's statement
+        if: steps.leanvm-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: xmss/leanvm-verify/build
+          key: ${{ steps.leanvm-build.outputs.cache-primary-key }}
+
+      # The Rust that xmss/rust-toolchain.toml names, which builds the generator.
+      - name: Rust
+        working-directory: xmss
+        run: rustup toolchain install
+
+      - name: leanVM's Rust verify on every case
+        working-directory: xmss
+        run: |
+          mapfile -t dirs < <(find ../contracts/test/vectors -type d -name verify | sort)
+          cargo run --release --locked -- --check "${dirs[@]}" \
+            ../contracts/test/vectors/leanxmss_pop.json

@@ -1,0 +1,17 @@
+# The Lake project that xmss/leanvm-verify.sh builds, in a copy of this directory that has
+# leanVM's `formal/Statement` and `formal/fast_fields` under `leanvm/formal`, and the
+# `lean-toolchain` of the statement. The revisions of Mathlib, VCVio, PolyFun and CompPoly are
+# the ones of the statement's own `lake-manifest.json`, so this file names none. Lake only
+# builds the modules that VerifyCases imports.
+#
+# There is no `lean_exe`: an executable needs an object file of every module that the statement
+# imports, about 2,400 of them from Mathlib, and Mathlib's cache doesn't have them. The script
+# runs VerifyCases with `lean --run`, which only needs what the library builds.
+name = "leanvm-verify"
+
+[[require]]
+name = "statement"
+path = "leanvm/formal/Statement"
+
+[[lean_lib]]
+name = "VerifyCases"
