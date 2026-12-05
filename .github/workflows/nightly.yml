@@ -1,0 +1,147 @@
+name: nightly
+
+# The runs that take too long for every pull request:
+#   - the forge tests with the `deep` profile, which change every bit of every case that verifies
+#     and run the fuzz tests many more times, with a new seed each night,
+#   - every mutant of the verifier with loops on every case.
+#
+# A run prints the seed of its fuzz tests. A night that fails opens an issue with it, or adds a
+# comment to the issue that is open. The tests run again with that seed from the Actions tab,
+# or with
+#   gh workflow run nightly.yml -f seed=<seed>
+#
+# A pull request that changes this file runs it too, so a change is tried before it is merged.
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Seed of the fuzz tests, in decimal or in hex after 0x. Leave it empty for a new one.
+        required: false
+        default: ""
+  pull_request:
+    paths:
+      - .github/workflows/nightly.yml
+
+permissions:
+  contents: read
+
+# A new commit of a pull request stops the run of the one before. A run of a night is never
+# stopped, since a run that is stopped opens no issue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  deep:
+    name: deep profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: contracts
+    outputs:
+      seed: ${{ steps.seed.outputs.seed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.9.0
+
+      # The seed that the run was started with, or 32 new bytes.
+      - name: Seed
+        id: seed
+        shell: bash
+        env:
+          SEED: ${{ inputs.seed }}
+        run: |
+          seed=${SEED:-0x$(openssl rand -hex 32)}
+          [[ $seed =~ ^(0x[0-9a-fA-F]{1,64}|[0-9]{1,77})$ ]] || {
+            echo "::error::the seed is a number in decimal, or in hex after 0x"
+            exit 1
+          }
+          echo "seed=$seed" >>"$GITHUB_OUTPUT"
+          echo "fuzz seed: $seed" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # A step that takes too long fails, where a job that does is cancelled.
+      - name: Tests of the deep profile
+        timeout-minutes: 45
+        env:
+          FOUNDRY_PROFILE: deep
+          SEED: ${{ steps.seed.outputs.seed }}
+        run: forge test --fuzz-seed "$SEED"
+
+  mutants:
+    name: mutants on every case
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.9.0
+
+      # A pull request runs each mutant on the cases that its row names. This runs each one on
+      # every case, and prints the cases that catch it.
+      - name: Every mutant on every case
+        timeout-minutes: 45
+        run: python3 scripts/mutants.py --every-case
+
+  # No other job of the repository can write issues, and this one runs no code of it.
+  issue:
+    name: issue for a night that fails
+    needs: [deep, mutants]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && (needs.deep.result != 'success' || needs.mutants.result != 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or add a comment to the open one
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The nightly run fails
+          SEED: ${{ needs.deep.outputs.seed }}
+          DEEP: ${{ needs.deep.result }}
+          MUTANTS: ${{ needs.mutants.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          body=$(
+            echo "The nightly run failed at $COMMIT: $RUN"
+            echo
+            echo "- deep profile: $DEEP"
+            echo "- mutants on every case: $MUTANTS"
+            echo
+            if [[ -n $SEED ]]; then
+              echo "The seed of the fuzz tests was \`$SEED\`. To run them again with it:"
+              echo
+              echo '```sh'
+              echo "cd contracts"
+              echo "FOUNDRY_PROFILE=deep forge test --fuzz-seed $SEED"
+              echo '```'
+              echo
+              echo "or \`gh workflow run nightly.yml -f seed=$SEED\`."
+            else
+              echo "The run failed before it had a seed."
+            fi
+          )
+          number=$(gh issue list --state open --search "\"$TITLE\" in:title" \
+            --json number,title --jq 'map(select(.title == env.TITLE))[0].number // empty')
+          if [[ -n $number ]]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi

@@ -24,7 +24,7 @@ fs_permissions = [
     { access = "read", path = "./test/sys-asm" },
 ]
 
-# A long run of the tests, which CI doesn't run on a pull request:
+# A long run of the tests, which the workflow `nightly` runs each night, with a new seed:
 #   FOUNDRY_PROFILE=deep forge test --fuzz-seed <seed>
 # The tests that change every bit of a case and swap every two of its parts then run on each of
 # the 232 cases that verify, where they run on three by default, and the fuzz tests run for the

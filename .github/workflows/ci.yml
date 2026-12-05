@@ -40,6 +40,12 @@ jobs:
       - name: Test
         run: forge test -vvv --gas-snapshot-check true
 
+      # A mutant is the verifier with loops with one mistake, and the cases that its row of
+      # test/helpers/LeanXmssReference.mutants.toml names have to show it. A mutant that they
+      # don't catch is a missing case.
+      - name: Mutants of the verifier with loops
+        run: python3 scripts/mutants.py
+
       # The tests of the wrapper of sys-asm skip while that file exists, which the run above
       # only shows as one skipped test.
       - name: Tests of the sys-asm wrapper
