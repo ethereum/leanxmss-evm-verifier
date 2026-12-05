@@ -1,17 +1,16 @@
 name: every reserved leaf
 
 # Runs the verifiers on a signature at each of the first 2^15 leaves of a key, which leanVM
-# signs. Signing takes about 45 minutes of CPU time, so the leaves are split in 8 parts, and
-# each part is signed and run in a job of its own. The summary of a job has the leaves of its
-# part, once for each verifier.
+# signs. Signing takes about 45 minutes of CPU time, and the run is one job. The summary of the
+# job has the leaves, once for each verifier.
 #
 # Those leaves were the reserved ones, the only leaves that the two-layer verifier of sys-asm
 # accepted, so the run covered every leaf of that verifier. The verifier for one tree takes any
 # leaf, and the vectors have leaves chosen over the whole tree.
 #
 # So on a pull request it does nothing while contracts/test/sys-asm/PENDING exists, which is
-# until this repository has the wrapper of sys-asm's verifier for one tree. Its jobs still run,
-# and say that they skip: a required check that never runs blocks a pull request.
+# until this repository has the wrapper of sys-asm's verifier for one tree. Its job still runs,
+# and says that it skips: a required check that never runs blocks a pull request.
 #
 # A run that someone starts always runs, on the two verifiers in Solidity, from the Actions tab
 # or with
@@ -35,20 +34,14 @@ concurrency:
 
 jobs:
   every-reserved-leaf:
-    name: part ${{ matrix.part }} of 8
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      # A part that fails doesn't stop the others, and can be run again alone.
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
 
-      - name: Whether the part runs
+      - name: Whether the sweep runs
         id: gate
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -f contracts/test/sys-asm/PENDING ]; then
@@ -75,10 +68,8 @@ jobs:
         shell: bash
         env:
           KEY: ${{ inputs.key }}
-          PART: ${{ matrix.part }}/8
         run: |
-          contracts/scripts/sweep.sh --part "$PART" ${KEY:+--key "$KEY"} |
-            tee "$RUNNER_TEMP/run.log"
+          contracts/scripts/sweep.sh ${KEY:+--key "$KEY"} | tee "$RUNNER_TEMP/run.log"
           {
             echo '```'
             grep -E '^(Ran 1 test for | +(first leaf|last leaf|signatures): )' "$RUNNER_TEMP/run.log"
