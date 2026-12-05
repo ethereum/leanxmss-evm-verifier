@@ -49,7 +49,11 @@ mod build;
 #[allow(dead_code)]
 mod bytes;
 #[allow(dead_code)]
+mod case;
+#[allow(dead_code)]
 mod explain;
+#[allow(dead_code)]
+mod json;
 #[allow(dead_code)]
 mod leanvm;
 #[allow(dead_code)]
