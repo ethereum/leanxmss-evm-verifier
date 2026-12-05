@@ -42,6 +42,19 @@ use std::thread;
 use keccak256::hash;
 use lean_xmss::*;
 
+// The generator is being split into modules. The commands move to them in a next commit, and
+// until then the tests are what uses them.
+#[allow(dead_code)]
+mod build;
+#[allow(dead_code)]
+mod bytes;
+#[allow(dead_code)]
+mod explain;
+#[allow(dead_code)]
+mod leanvm;
+#[allow(dead_code)]
+mod threads;
+
 const CONTRACT_VECTORS: &str = "../vectors/leanxmss_pop.json";
 
 /// The chain ID the forge tests run on.

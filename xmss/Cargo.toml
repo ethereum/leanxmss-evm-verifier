@@ -11,3 +11,8 @@ publish = false
 [dependencies]
 keccak256 = { git = "https://github.com/leanEthereum/leanVM", tag = "bindings-v0.21.0" }
 lean_xmss = { git = "https://github.com/leanEthereum/leanVM", tag = "bindings-v0.21.0" }
+
+# The tests sign and search for digests, which takes minutes without optimizations. So
+# `cargo test` builds them as a release, with the checks of a debug build.
+[profile.test]
+opt-level = 3
