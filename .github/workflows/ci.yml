@@ -27,7 +27,8 @@ jobs:
       - name: Format
         run: forge fmt --check
 
-      # src/LeanXmss.sol is generated, so it must be what the script writes.
+      # src/LeanXmss.sol and test/helpers/LeanXmssParts.sol are generated, so they must be what
+      # the script writes.
       - name: Generated verifier
         run: python3 scripts/generate-verifier.py --check
 

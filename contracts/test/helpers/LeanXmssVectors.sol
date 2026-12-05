@@ -12,6 +12,10 @@ library LeanXmssVectors {
     // forge-lint: disable-next-line(screaming-snake-case-const)
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
+    /// The vectors, which are at the root of the repository.
+    string internal constant VECTORS = "../vectors/";
+    /// The list of every case, each with its path from `VECTORS`.
+    string internal constant CASES = "../vectors/cases.json";
     string internal constant DIR = "../vectors/leanvm/xmss/";
     /// The proofs of possession, which also have the number of reserved leaves.
     string internal constant POP = "../vectors/leanxmss_pop.json";

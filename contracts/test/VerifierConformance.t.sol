@@ -2,7 +2,7 @@
 pragma solidity 0.8.38;
 
 import {Test} from "forge-std/Test.sol";
-import {LeanXmssReferenceHarness} from "./LeanXmss.t.sol";
+import {LeanXmssHarness, LeanXmssReferenceHarness} from "./LeanXmss.t.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
 /// What every verifier of leanXMSS has to pass. The verifier under test is the one behind
@@ -223,5 +223,71 @@ contract VerifierWithLoopsTest is VerifierConformance {
         assertFalse(harness.verify(key, message, shorter));
         vm.expectRevert(bytes(""));
         harness.root(key, message, shorter);
+    }
+}
+
+/// Runs the tests of `VerifierConformance` on the unrolled verifier, `src/LeanXmss.sol`.
+contract UnrolledVerifierTest is VerifierConformance {
+    LeanXmssHarness internal harness;
+
+    function setUp() public {
+        harness = new LeanXmssHarness();
+    }
+
+    function verifies(bytes32 key, bytes32 message, bytes memory signature)
+        internal
+        view
+        override
+        returns (bool)
+    {
+        return harness.verify(key, message, signature);
+    }
+
+    /// The verifier gives the output of every case that `cases.json` lists: leanVM's 12 and the
+    /// ones of the nine suites of this repository. The list says which checks a case fails, and
+    /// a case verifies when it fails none. A case with a key or a message of another size can't
+    /// be given to `verify`, whose arguments are 32 bytes, so the test counts those, and each
+    /// has to be a rejected one.
+    function test_EveryCase() public view {
+        string memory list = vm.readFile(LeanXmssVectors.CASES);
+        uint256 cases;
+        uint256 verified;
+        uint256 notGiven;
+        for (; vm.keyExistsJson(list, caseKey(cases, "")); cases++) {
+            string memory path = vm.parseJsonString(list, caseKey(cases, ".path"));
+            bool expected = vm.parseJsonStringArray(list, caseKey(cases, ".fails")).length == 0;
+            (bool given, bool accepted) = this.runCase(path, expected);
+            assertEq(accepted, expected, path);
+            if (!given) notGiven++;
+            if (accepted) verified++;
+        }
+        assertEq(cases, 750);
+        assertEq(verified, 232);
+        assertEq(notGiven, 4);
+    }
+
+    /// Runs the verifier on the case at `path`, whose output has to be `expected`. Returns
+    /// whether the case can be given to `verify`, and what the verifier answers when it can. It
+    /// is a call of its own, so that the test doesn't keep the memory of every case.
+    function runCase(string calldata path, bool expected)
+        external
+        view
+        returns (bool given, bool accepted)
+    {
+        LeanXmssVectors.VerifyCase memory c =
+            LeanXmssVectors.loadCase(string.concat(LeanXmssVectors.VECTORS, path));
+        assertEq(c.expected, expected, path);
+        given = LeanXmssVectors.representable(c);
+        if (!given) {
+            assertFalse(expected, path);
+            return (false, false);
+        }
+        accepted = verifies(bytes32(c.publicKey), bytes32(c.message), c.signature);
+    }
+
+    /// The key of the case at `index` of `cases.json`, or of a field of it. Forge reads no path
+    /// with a `*` as a list of strings, so the test reads the cases one by one.
+    function caseKey(uint256 index, string memory field) internal pure returns (string memory) {
+        return string.concat(".cases[", vm.toString(index), "]", field);
     }
 }

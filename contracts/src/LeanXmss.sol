@@ -2,18 +2,24 @@
 pragma solidity 0.8.38;
 
 /// @title LeanXmss
-/// @notice Verifier for leanXMSS: two layers of height-16 XMSS over WOTS+C one-time keys
-///         (58 chains of 4 positions, target sum 106), on Keccak-256 truncated to 16 bytes.
+/// @notice Verifier for leanXMSS: one tree of height 32 over WOTS+C one-time keys (64 chains of 4
+///         positions, target sum 133), on Keccak-256 truncated to 16 bytes.
 /// @dev This file is generated: edit `scripts/LeanXmss.sol.template` and run
 ///      `scripts/generate-verifier.py`. `test/helpers/LeanXmssReference.sol` is the same
 ///      verifier written with loops, which is easier to read against the spec.
-///      The spec is in leanEthereum/leanVM: the note in `doc/lean_xmss`, and its statement in
-///      `formal/Statement/LeanXmss.lean`. `xmss/README.md` has the commit followed here.
-///      Public key: root (16) ‖ public parameter P (16). Signature: leaf index (u32 LE) ‖ bottom
-///      layer ‖ top layer, each randomizer (16) ‖ 58 chain values (928) ‖ 16 siblings (256).
-///      172 KECCAK256 calls.
+///      The spec is leanVM's, at the release `bindings-v0.21.0` (`a40855fd`): the note in
+///      `doc/lean_xmss`, and its statement in `formal/Statement/LeanXmss.lean`.
+///      Public key: root (16) ‖ public parameter P (16). Signature: leaf index (u32 LE) ‖
+///      randomizer (16) ‖ 64 chain values (1024) ‖ 32 siblings (512).
+///      93 KECCAK256 calls.
 library LeanXmss {
-    uint256 internal constant SIGNATURE_LENGTH = 2404;
+    uint256 internal constant SIGNATURE_LENGTH = 1556;
+
+    /// @notice Where the memory that `verify` works in ends. It starts at zero.
+    /// @dev `verify` leaves what its caller allocated as it was. It copies what the caller has
+    ///      below this address past the caller's memory and puts it back at the end, which
+    ///      costs gas. So a caller that verifies before it allocates anything pays the least.
+    uint256 internal constant MEMORY_END = 0x750;
 
     /// @notice The leaf index `signature` carries: its first four bytes, little-endian. It does
     ///         not verify the signature. Reverts for a signature of the wrong length.
@@ -30,7 +36,7 @@ library LeanXmss {
 
     /// @notice Verify `signature` over `message` against `publicKey`, at the leaf index the
     ///         signature carries. False for a signature of the wrong length.
-    /// @dev The hashes are 7.6k of its gas, so the code is written to do little else: the chains
+    /// @dev The hashes are 4.1k of its gas, so the code is written to do little else: the chains
     ///      and the path levels are unrolled, and it works at fixed memory addresses.
     function verify(bytes32 publicKey, bytes32 message, bytes calldata signature)
         internal
@@ -41,9 +47,8 @@ library LeanXmss {
         assembly {
             // A hash input starts with the word `P | A`: the public parameter, then the address
             // `[lo:4 | hi:3 | t + 32 step:1 | zero:8]`, the fields little-endian. In that word,
-            // `lo` sits at bit 96, the level (the low byte of `hi`) at bit 88, the top layer's
-            // flag (bit 23 of `hi`) at bit 79, the type at bit 64 and the step at bit 69. A hash
-            // value is 16 bytes, kept in the high half of a word.
+            // `lo` sits at bit 96, the level (the low byte of `hi`) at bit 88, the type at bit 64
+            // and the step at bit 69. A hash value is 16 bytes, kept in the high half of a word.
             //
             // Memory, with every offset a constant:
             //   0      X: the input of a chain step that leaves position 2. Also the digest's
@@ -51,9 +56,9 @@ library LeanXmss {
             //   0x80   Y: the input of a step that leaves position 1, and a path node's at an
             //          even level.
             //   0xd0   Z: the input of a step that leaves position 0.
-            //   0x120  The leaf's input: its address word, then the 58 chain ends from 0x140.
-            //   0x140  The layer being verified, copied from the signature: the randomizer, the
-            //          chain values from 0x150 and the siblings from 0x4f0, up to 0x5f0.
+            //   0x120  The leaf's input: its address word, then the 64 chain ends from 0x140.
+            //   0x140  The signature after its leaf index, copied once: the randomizer, the chain
+            //          values from 0x150 and the siblings from 0x550, up to 0x750.
             // Fixed addresses aren't memory-safe as Solidity defines it, so the block isn't marked
             // as such. It saves what the caller allocated from 0x80 and puts it back, with the free
             // memory pointer, which the hash inputs at 0 run over.
@@ -61,37 +66,35 @@ library LeanXmss {
             // MSTORE writes a hash value with the 16 bytes that follow it in its word, and the
             // layout is chosen so that those land where they don't matter:
             // - A step's input is `P | A`, the value and the chain index. The step's address only
-            //   depends on the layer and on the position, hence one buffer per position, whose
-            //   `P | A` is written once per layer. A step writes the value and then the index
-            //   over what came with the value.
+            //   depends on the position, hence one buffer per position, whose `P | A` is written
+            //   once. A step writes the value and then the index over what came with the value.
             // - A chain's end goes 16 bytes below where its value was, and the chains are done in
             //   order. What comes with an end then lands on the value that chain just read, and
-            //   the leaf's input ends up where the layer was, without a copy.
+            //   the leaf's input ends up where the signature was, without a copy.
             // - A path node is hashed from one buffer into the other, so its two children can be
             //   written in either order.
+            // The last sibling is read with the 16 bytes after 0x750, which no hash takes.
 
-            /// Whether the digest, in the low half of `digits`, is a codeword. As a little-endian
-            /// integer its two-bit digits past the 58th are zero, which are the high half of its
-            /// 15th byte and its 16th, and the others sum to 106. The digits are summed in pairs,
-            /// then per byte, then the bytes by a product. No sum depends on the byte order.
+            /// Whether the digest, in the low half of `digits`, is a codeword: its 64 digits of two
+            /// bits sum to 133. The digits are summed in pairs, then per byte, then the bytes by a
+            /// product, whose byte 16 has the sum of all of them. No sum depends on the byte order,
+            /// and none reaches the next byte: a byte sums to 12 at most, and the 16 bytes to 192.
             function isCodeword(digits) -> r {
-                if iszero(and(digits, 0xf0ff)) {
-                    let x :=
-                        add(
-                            and(digits, 0x33333333333333333333333333333333),
-                            and(shr(2, digits), 0x33333333333333333333333333333333)
-                        )
-                    x := add(
-                        and(x, 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f),
-                        and(shr(4, x), 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f)
+                let x :=
+                    add(
+                        and(digits, 0x33333333333333333333333333333333),
+                        and(shr(2, digits), 0x33333333333333333333333333333333)
                     )
-                    r := eq(byte(16, mul(x, 0x01010101010101010101010101010101)), 106)
-                }
+                x := add(
+                    and(x, 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f),
+                    and(shr(4, x), 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f)
+                )
+                r := eq(byte(16, mul(x, 0x01010101010101010101010101010101)), 133)
             }
 
-            /// Writes the 58 chain ends of the layer at 0x140 over it, from 0x140. `digits` is
-            /// the digest as the big-endian number its bytes read as, so chain `i` has its digit
-            /// in byte `i / 4`, which is at bit `120 - 8 * (i / 4)`, shifted by `2 * (i % 4)`.
+            /// Writes the 64 chain ends over the signature, from 0x140. `digits` is the digest
+            /// as the big-endian number its bytes read as, so chain `i` has its digit in byte
+            /// `i / 4`, which is at bit `120 - 8 * (i / 4)`, shifted by `2 * (i % 4)`.
             ///
             /// A chain starts at its digit and ends at position 3, so it takes 3 minus the digit
             /// steps. The tests go from the most frequent digit to the least: 3, then 2, then 1
@@ -1259,17 +1262,139 @@ library LeanXmss {
                     }
                     mstore(0x4d0, v)
                 }
+                // Chain 58.
+                {
+                    let v := mload(0x4f0)
+                    if iszero(and(threes, 0x00000000000000000000000000001000)) {
+                        if iszero(and(digits, 0x00000000000000000000000000002000)) {
+                            if iszero(and(digits, 0x00000000000000000000000000001000)) {
+                                mstore(0xf0, v)
+                                mstore(0x100, shl(248, 58))
+                                v := keccak256(0xd0, 0x40)
+                            }
+                            mstore(0xa0, v)
+                            mstore(0xb0, shl(248, 58))
+                            v := keccak256(0x80, 0x40)
+                        }
+                        mstore(0x20, v)
+                        mstore(0x30, shl(248, 58))
+                        v := keccak256(0, 0x40)
+                    }
+                    mstore(0x4e0, v)
+                }
+                // Chain 59.
+                {
+                    let v := mload(0x500)
+                    if iszero(and(threes, 0x00000000000000000000000000004000)) {
+                        if iszero(and(digits, 0x00000000000000000000000000008000)) {
+                            if iszero(and(digits, 0x00000000000000000000000000004000)) {
+                                mstore(0xf0, v)
+                                mstore(0x100, shl(248, 59))
+                                v := keccak256(0xd0, 0x40)
+                            }
+                            mstore(0xa0, v)
+                            mstore(0xb0, shl(248, 59))
+                            v := keccak256(0x80, 0x40)
+                        }
+                        mstore(0x20, v)
+                        mstore(0x30, shl(248, 59))
+                        v := keccak256(0, 0x40)
+                    }
+                    mstore(0x4f0, v)
+                }
+                // Chain 60.
+                {
+                    let v := mload(0x510)
+                    if iszero(and(threes, 0x00000000000000000000000000000001)) {
+                        if iszero(and(digits, 0x00000000000000000000000000000002)) {
+                            if iszero(and(digits, 0x00000000000000000000000000000001)) {
+                                mstore(0xf0, v)
+                                mstore(0x100, shl(248, 60))
+                                v := keccak256(0xd0, 0x40)
+                            }
+                            mstore(0xa0, v)
+                            mstore(0xb0, shl(248, 60))
+                            v := keccak256(0x80, 0x40)
+                        }
+                        mstore(0x20, v)
+                        mstore(0x30, shl(248, 60))
+                        v := keccak256(0, 0x40)
+                    }
+                    mstore(0x500, v)
+                }
+                // Chain 61.
+                {
+                    let v := mload(0x520)
+                    if iszero(and(threes, 0x00000000000000000000000000000004)) {
+                        if iszero(and(digits, 0x00000000000000000000000000000008)) {
+                            if iszero(and(digits, 0x00000000000000000000000000000004)) {
+                                mstore(0xf0, v)
+                                mstore(0x100, shl(248, 61))
+                                v := keccak256(0xd0, 0x40)
+                            }
+                            mstore(0xa0, v)
+                            mstore(0xb0, shl(248, 61))
+                            v := keccak256(0x80, 0x40)
+                        }
+                        mstore(0x20, v)
+                        mstore(0x30, shl(248, 61))
+                        v := keccak256(0, 0x40)
+                    }
+                    mstore(0x510, v)
+                }
+                // Chain 62.
+                {
+                    let v := mload(0x530)
+                    if iszero(and(threes, 0x00000000000000000000000000000010)) {
+                        if iszero(and(digits, 0x00000000000000000000000000000020)) {
+                            if iszero(and(digits, 0x00000000000000000000000000000010)) {
+                                mstore(0xf0, v)
+                                mstore(0x100, shl(248, 62))
+                                v := keccak256(0xd0, 0x40)
+                            }
+                            mstore(0xa0, v)
+                            mstore(0xb0, shl(248, 62))
+                            v := keccak256(0x80, 0x40)
+                        }
+                        mstore(0x20, v)
+                        mstore(0x30, shl(248, 62))
+                        v := keccak256(0, 0x40)
+                    }
+                    mstore(0x520, v)
+                }
+                // Chain 63.
+                {
+                    let v := mload(0x540)
+                    if iszero(and(threes, 0x00000000000000000000000000000040)) {
+                        if iszero(and(digits, 0x00000000000000000000000000000080)) {
+                            if iszero(and(digits, 0x00000000000000000000000000000040)) {
+                                mstore(0xf0, v)
+                                mstore(0x100, shl(248, 63))
+                                v := keccak256(0xd0, 0x40)
+                            }
+                            mstore(0xa0, v)
+                            mstore(0xb0, shl(248, 63))
+                            v := keccak256(0x80, 0x40)
+                        }
+                        mstore(0x20, v)
+                        mstore(0x30, shl(248, 63))
+                        v := keccak256(0, 0x40)
+                    }
+                    mstore(0x530, v)
+                }
             }
 
-            /// The root that `node` and the siblings at 0x4f0 reach. `tree` is `P | A` with the
-            /// tree type and the layer's flag. `index` has the leaf index's four bytes as they are
-            /// in the signature, in the place of `lo`, with ones in the 23 bits below the level.
+            /// The root that `node` and the siblings at 0x550 reach. `tree` is `P | A` with the
+            /// tree type. `index` has the leaf index's four bytes as they are in the signature,
+            /// in the place of `lo`, with ones in the 24 bits below the level.
             ///
             /// A level's node has the index shifted right by the level, little-endian. Each of
             /// its bytes takes the high bits of one byte of the leaf index and the low bits of
-            /// the next, which are two shifts of `index` and a mask on each. The second shift is
-            /// to the left by at least 8, so it brings the ones over the level and its mask
-            /// writes the level too.
+            /// the next, which are two shifts of `index` and a mask on each. A level that is a
+            /// multiple of 8 takes whole bytes, with one shift. From level 25 on only the last
+            /// byte of the leaf index is left, with one shift too, and at level 32 nothing is.
+            /// One of the shifts is to the left by 8 to 24 bits, so it brings the ones over the
+            /// level and its mask writes the level too.
             ///
             /// A bit of the leaf index says whether the node is the right child. Bit `j` is bit
             /// `j % 8` of byte `j / 8`.
@@ -1283,10 +1408,10 @@ library LeanXmss {
                 switch and(index, 0x01000000000000000000000000000000)
                 case 0 {
                     mstore(0x20, node)
-                    mstore(0x30, mload(0x4f0))
+                    mstore(0x30, mload(0x550))
                 }
                 default {
-                    mstore(0x20, mload(0x4f0))
+                    mstore(0x20, mload(0x550))
                     mstore(0x30, node)
                 }
                 // Level 2.
@@ -1298,10 +1423,10 @@ library LeanXmss {
                 switch and(index, 0x02000000000000000000000000000000)
                 case 0 {
                     mstore(0xa0, keccak256(0, 0x40))
-                    mstore(0xb0, mload(0x500))
+                    mstore(0xb0, mload(0x560))
                 }
                 default {
-                    mstore(0xa0, mload(0x500))
+                    mstore(0xa0, mload(0x560))
                     mstore(0xb0, keccak256(0, 0x40))
                 }
                 // Level 3.
@@ -1313,10 +1438,10 @@ library LeanXmss {
                 switch and(index, 0x04000000000000000000000000000000)
                 case 0 {
                     mstore(0x20, keccak256(0x80, 0x40))
-                    mstore(0x30, mload(0x510))
+                    mstore(0x30, mload(0x570))
                 }
                 default {
-                    mstore(0x20, mload(0x510))
+                    mstore(0x20, mload(0x570))
                     mstore(0x30, keccak256(0x80, 0x40))
                 }
                 // Level 4.
@@ -1328,10 +1453,10 @@ library LeanXmss {
                 switch and(index, 0x08000000000000000000000000000000)
                 case 0 {
                     mstore(0xa0, keccak256(0, 0x40))
-                    mstore(0xb0, mload(0x520))
+                    mstore(0xb0, mload(0x580))
                 }
                 default {
-                    mstore(0xa0, mload(0x520))
+                    mstore(0xa0, mload(0x580))
                     mstore(0xb0, keccak256(0, 0x40))
                 }
                 // Level 5.
@@ -1343,10 +1468,10 @@ library LeanXmss {
                 switch and(index, 0x10000000000000000000000000000000)
                 case 0 {
                     mstore(0x20, keccak256(0x80, 0x40))
-                    mstore(0x30, mload(0x530))
+                    mstore(0x30, mload(0x590))
                 }
                 default {
-                    mstore(0x20, mload(0x530))
+                    mstore(0x20, mload(0x590))
                     mstore(0x30, keccak256(0x80, 0x40))
                 }
                 // Level 6.
@@ -1358,10 +1483,10 @@ library LeanXmss {
                 switch and(index, 0x20000000000000000000000000000000)
                 case 0 {
                     mstore(0xa0, keccak256(0, 0x40))
-                    mstore(0xb0, mload(0x540))
+                    mstore(0xb0, mload(0x5a0))
                 }
                 default {
-                    mstore(0xa0, mload(0x540))
+                    mstore(0xa0, mload(0x5a0))
                     mstore(0xb0, keccak256(0, 0x40))
                 }
                 // Level 7.
@@ -1373,10 +1498,10 @@ library LeanXmss {
                 switch and(index, 0x40000000000000000000000000000000)
                 case 0 {
                     mstore(0x20, keccak256(0x80, 0x40))
-                    mstore(0x30, mload(0x550))
+                    mstore(0x30, mload(0x5b0))
                 }
                 default {
-                    mstore(0x20, mload(0x550))
+                    mstore(0x20, mload(0x5b0))
                     mstore(0x30, keccak256(0x80, 0x40))
                 }
                 // Level 8.
@@ -1384,10 +1509,10 @@ library LeanXmss {
                 switch and(index, 0x80000000000000000000000000000000)
                 case 0 {
                     mstore(0xa0, keccak256(0, 0x40))
-                    mstore(0xb0, mload(0x560))
+                    mstore(0xb0, mload(0x5c0))
                 }
                 default {
-                    mstore(0xa0, mload(0x560))
+                    mstore(0xa0, mload(0x5c0))
                     mstore(0xb0, keccak256(0, 0x40))
                 }
                 // Level 9.
@@ -1399,10 +1524,10 @@ library LeanXmss {
                 switch and(index, 0x00010000000000000000000000000000)
                 case 0 {
                     mstore(0x20, keccak256(0x80, 0x40))
-                    mstore(0x30, mload(0x570))
+                    mstore(0x30, mload(0x5d0))
                 }
                 default {
-                    mstore(0x20, mload(0x570))
+                    mstore(0x20, mload(0x5d0))
                     mstore(0x30, keccak256(0x80, 0x40))
                 }
                 // Level 10.
@@ -1414,10 +1539,10 @@ library LeanXmss {
                 switch and(index, 0x00020000000000000000000000000000)
                 case 0 {
                     mstore(0xa0, keccak256(0, 0x40))
-                    mstore(0xb0, mload(0x580))
+                    mstore(0xb0, mload(0x5e0))
                 }
                 default {
-                    mstore(0xa0, mload(0x580))
+                    mstore(0xa0, mload(0x5e0))
                     mstore(0xb0, keccak256(0, 0x40))
                 }
                 // Level 11.
@@ -1429,10 +1554,10 @@ library LeanXmss {
                 switch and(index, 0x00040000000000000000000000000000)
                 case 0 {
                     mstore(0x20, keccak256(0x80, 0x40))
-                    mstore(0x30, mload(0x590))
+                    mstore(0x30, mload(0x5f0))
                 }
                 default {
-                    mstore(0x20, mload(0x590))
+                    mstore(0x20, mload(0x5f0))
                     mstore(0x30, keccak256(0x80, 0x40))
                 }
                 // Level 12.
@@ -1444,10 +1569,10 @@ library LeanXmss {
                 switch and(index, 0x00080000000000000000000000000000)
                 case 0 {
                     mstore(0xa0, keccak256(0, 0x40))
-                    mstore(0xb0, mload(0x5a0))
+                    mstore(0xb0, mload(0x600))
                 }
                 default {
-                    mstore(0xa0, mload(0x5a0))
+                    mstore(0xa0, mload(0x600))
                     mstore(0xb0, keccak256(0, 0x40))
                 }
                 // Level 13.
@@ -1459,10 +1584,10 @@ library LeanXmss {
                 switch and(index, 0x00100000000000000000000000000000)
                 case 0 {
                     mstore(0x20, keccak256(0x80, 0x40))
-                    mstore(0x30, mload(0x5b0))
+                    mstore(0x30, mload(0x610))
                 }
                 default {
-                    mstore(0x20, mload(0x5b0))
+                    mstore(0x20, mload(0x610))
                     mstore(0x30, keccak256(0x80, 0x40))
                 }
                 // Level 14.
@@ -1474,10 +1599,10 @@ library LeanXmss {
                 switch and(index, 0x00200000000000000000000000000000)
                 case 0 {
                     mstore(0xa0, keccak256(0, 0x40))
-                    mstore(0xb0, mload(0x5c0))
+                    mstore(0xb0, mload(0x620))
                 }
                 default {
-                    mstore(0xa0, mload(0x5c0))
+                    mstore(0xa0, mload(0x620))
                     mstore(0xb0, keccak256(0, 0x40))
                 }
                 // Level 15.
@@ -1489,10 +1614,10 @@ library LeanXmss {
                 switch and(index, 0x00400000000000000000000000000000)
                 case 0 {
                     mstore(0x20, keccak256(0x80, 0x40))
-                    mstore(0x30, mload(0x5d0))
+                    mstore(0x30, mload(0x630))
                 }
                 default {
-                    mstore(0x20, mload(0x5d0))
+                    mstore(0x20, mload(0x630))
                     mstore(0x30, keccak256(0x80, 0x40))
                 }
                 // Level 16.
@@ -1500,10 +1625,214 @@ library LeanXmss {
                 switch and(index, 0x00800000000000000000000000000000)
                 case 0 {
                     mstore(0xa0, keccak256(0, 0x40))
-                    mstore(0xb0, mload(0x5e0))
+                    mstore(0xb0, mload(0x640))
                 }
                 default {
-                    mstore(0xa0, mload(0x5e0))
+                    mstore(0xa0, mload(0x640))
+                    mstore(0xb0, keccak256(0, 0x40))
+                }
+                // Level 17.
+                {
+                    let high := and(shl(15, index), 0x7f7f0000110000000000000000000000)
+                    let low := and(shl(31, index), 0x80000000000000000000000000000000)
+                    mstore(0, or(tree, or(high, low)))
+                }
+                switch and(index, 0x00000100000000000000000000000000)
+                case 0 {
+                    mstore(0x20, keccak256(0x80, 0x40))
+                    mstore(0x30, mload(0x650))
+                }
+                default {
+                    mstore(0x20, mload(0x650))
+                    mstore(0x30, keccak256(0x80, 0x40))
+                }
+                // Level 18.
+                {
+                    let high := and(shl(14, index), 0x3f3f0000120000000000000000000000)
+                    let low := and(shl(30, index), 0xc0000000000000000000000000000000)
+                    mstore(0x80, or(tree, or(high, low)))
+                }
+                switch and(index, 0x00000200000000000000000000000000)
+                case 0 {
+                    mstore(0xa0, keccak256(0, 0x40))
+                    mstore(0xb0, mload(0x660))
+                }
+                default {
+                    mstore(0xa0, mload(0x660))
+                    mstore(0xb0, keccak256(0, 0x40))
+                }
+                // Level 19.
+                {
+                    let high := and(shl(13, index), 0x1f1f0000130000000000000000000000)
+                    let low := and(shl(29, index), 0xe0000000000000000000000000000000)
+                    mstore(0, or(tree, or(high, low)))
+                }
+                switch and(index, 0x00000400000000000000000000000000)
+                case 0 {
+                    mstore(0x20, keccak256(0x80, 0x40))
+                    mstore(0x30, mload(0x670))
+                }
+                default {
+                    mstore(0x20, mload(0x670))
+                    mstore(0x30, keccak256(0x80, 0x40))
+                }
+                // Level 20.
+                {
+                    let high := and(shl(12, index), 0x0f0f0000140000000000000000000000)
+                    let low := and(shl(28, index), 0xf0000000000000000000000000000000)
+                    mstore(0x80, or(tree, or(high, low)))
+                }
+                switch and(index, 0x00000800000000000000000000000000)
+                case 0 {
+                    mstore(0xa0, keccak256(0, 0x40))
+                    mstore(0xb0, mload(0x680))
+                }
+                default {
+                    mstore(0xa0, mload(0x680))
+                    mstore(0xb0, keccak256(0, 0x40))
+                }
+                // Level 21.
+                {
+                    let high := and(shl(11, index), 0x07070000150000000000000000000000)
+                    let low := and(shl(27, index), 0xf8000000000000000000000000000000)
+                    mstore(0, or(tree, or(high, low)))
+                }
+                switch and(index, 0x00001000000000000000000000000000)
+                case 0 {
+                    mstore(0x20, keccak256(0x80, 0x40))
+                    mstore(0x30, mload(0x690))
+                }
+                default {
+                    mstore(0x20, mload(0x690))
+                    mstore(0x30, keccak256(0x80, 0x40))
+                }
+                // Level 22.
+                {
+                    let high := and(shl(10, index), 0x03030000160000000000000000000000)
+                    let low := and(shl(26, index), 0xfc000000000000000000000000000000)
+                    mstore(0x80, or(tree, or(high, low)))
+                }
+                switch and(index, 0x00002000000000000000000000000000)
+                case 0 {
+                    mstore(0xa0, keccak256(0, 0x40))
+                    mstore(0xb0, mload(0x6a0))
+                }
+                default {
+                    mstore(0xa0, mload(0x6a0))
+                    mstore(0xb0, keccak256(0, 0x40))
+                }
+                // Level 23.
+                {
+                    let high := and(shl(9, index), 0x01010000170000000000000000000000)
+                    let low := and(shl(25, index), 0xfe000000000000000000000000000000)
+                    mstore(0, or(tree, or(high, low)))
+                }
+                switch and(index, 0x00004000000000000000000000000000)
+                case 0 {
+                    mstore(0x20, keccak256(0x80, 0x40))
+                    mstore(0x30, mload(0x6b0))
+                }
+                default {
+                    mstore(0x20, mload(0x6b0))
+                    mstore(0x30, keccak256(0x80, 0x40))
+                }
+                // Level 24.
+                mstore(0x80, or(tree, and(shl(24, index), 0xff000000180000000000000000000000)))
+                switch and(index, 0x00008000000000000000000000000000)
+                case 0 {
+                    mstore(0xa0, keccak256(0, 0x40))
+                    mstore(0xb0, mload(0x6c0))
+                }
+                default {
+                    mstore(0xa0, mload(0x6c0))
+                    mstore(0xb0, keccak256(0, 0x40))
+                }
+                // Level 25.
+                mstore(0, or(tree, and(shl(23, index), 0x7f000000190000000000000000000000)))
+                switch and(index, 0x00000001000000000000000000000000)
+                case 0 {
+                    mstore(0x20, keccak256(0x80, 0x40))
+                    mstore(0x30, mload(0x6d0))
+                }
+                default {
+                    mstore(0x20, mload(0x6d0))
+                    mstore(0x30, keccak256(0x80, 0x40))
+                }
+                // Level 26.
+                mstore(0x80, or(tree, and(shl(22, index), 0x3f0000001a0000000000000000000000)))
+                switch and(index, 0x00000002000000000000000000000000)
+                case 0 {
+                    mstore(0xa0, keccak256(0, 0x40))
+                    mstore(0xb0, mload(0x6e0))
+                }
+                default {
+                    mstore(0xa0, mload(0x6e0))
+                    mstore(0xb0, keccak256(0, 0x40))
+                }
+                // Level 27.
+                mstore(0, or(tree, and(shl(21, index), 0x1f0000001b0000000000000000000000)))
+                switch and(index, 0x00000004000000000000000000000000)
+                case 0 {
+                    mstore(0x20, keccak256(0x80, 0x40))
+                    mstore(0x30, mload(0x6f0))
+                }
+                default {
+                    mstore(0x20, mload(0x6f0))
+                    mstore(0x30, keccak256(0x80, 0x40))
+                }
+                // Level 28.
+                mstore(0x80, or(tree, and(shl(20, index), 0x0f0000001c0000000000000000000000)))
+                switch and(index, 0x00000008000000000000000000000000)
+                case 0 {
+                    mstore(0xa0, keccak256(0, 0x40))
+                    mstore(0xb0, mload(0x700))
+                }
+                default {
+                    mstore(0xa0, mload(0x700))
+                    mstore(0xb0, keccak256(0, 0x40))
+                }
+                // Level 29.
+                mstore(0, or(tree, and(shl(19, index), 0x070000001d0000000000000000000000)))
+                switch and(index, 0x00000010000000000000000000000000)
+                case 0 {
+                    mstore(0x20, keccak256(0x80, 0x40))
+                    mstore(0x30, mload(0x710))
+                }
+                default {
+                    mstore(0x20, mload(0x710))
+                    mstore(0x30, keccak256(0x80, 0x40))
+                }
+                // Level 30.
+                mstore(0x80, or(tree, and(shl(18, index), 0x030000001e0000000000000000000000)))
+                switch and(index, 0x00000020000000000000000000000000)
+                case 0 {
+                    mstore(0xa0, keccak256(0, 0x40))
+                    mstore(0xb0, mload(0x720))
+                }
+                default {
+                    mstore(0xa0, mload(0x720))
+                    mstore(0xb0, keccak256(0, 0x40))
+                }
+                // Level 31.
+                mstore(0, or(tree, and(shl(17, index), 0x010000001f0000000000000000000000)))
+                switch and(index, 0x00000040000000000000000000000000)
+                case 0 {
+                    mstore(0x20, keccak256(0x80, 0x40))
+                    mstore(0x30, mload(0x730))
+                }
+                default {
+                    mstore(0x20, mload(0x730))
+                    mstore(0x30, keccak256(0x80, 0x40))
+                }
+                // Level 32.
+                mstore(0x80, or(tree, 0x00000000200000000000000000000000))
+                switch and(index, 0x00000080000000000000000000000000)
+                case 0 {
+                    mstore(0xa0, keccak256(0, 0x40))
+                    mstore(0xb0, mload(0x740))
+                }
+                default {
+                    mstore(0xa0, mload(0x740))
                     mstore(0xb0, keccak256(0, 0x40))
                 }
                 root := keccak256(0x80, 0x40)
@@ -1517,92 +1846,139 @@ library LeanXmss {
                 // Level 1.
                 mstore8(0x14, 1)
                 mstore(0x20, node)
-                mstore(0x30, mload(0x4f0))
+                mstore(0x30, mload(0x550))
                 // Level 2.
                 mstore8(0x94, 2)
                 mstore(0xa0, keccak256(0, 0x40))
-                mstore(0xb0, mload(0x500))
+                mstore(0xb0, mload(0x560))
                 // Level 3.
                 mstore8(0x14, 3)
                 mstore(0x20, keccak256(0x80, 0x40))
-                mstore(0x30, mload(0x510))
+                mstore(0x30, mload(0x570))
                 // Level 4.
                 mstore8(0x94, 4)
                 mstore(0xa0, keccak256(0, 0x40))
-                mstore(0xb0, mload(0x520))
+                mstore(0xb0, mload(0x580))
                 // Level 5.
                 mstore8(0x14, 5)
                 mstore(0x20, keccak256(0x80, 0x40))
-                mstore(0x30, mload(0x530))
+                mstore(0x30, mload(0x590))
                 // Level 6.
                 mstore8(0x94, 6)
                 mstore(0xa0, keccak256(0, 0x40))
-                mstore(0xb0, mload(0x540))
+                mstore(0xb0, mload(0x5a0))
                 // Level 7.
                 mstore8(0x14, 7)
                 mstore(0x20, keccak256(0x80, 0x40))
-                mstore(0x30, mload(0x550))
+                mstore(0x30, mload(0x5b0))
                 // Level 8.
                 mstore8(0x94, 8)
                 mstore(0xa0, keccak256(0, 0x40))
-                mstore(0xb0, mload(0x560))
+                mstore(0xb0, mload(0x5c0))
                 // Level 9.
                 mstore8(0x14, 9)
                 mstore(0x20, keccak256(0x80, 0x40))
-                mstore(0x30, mload(0x570))
+                mstore(0x30, mload(0x5d0))
                 // Level 10.
                 mstore8(0x94, 10)
                 mstore(0xa0, keccak256(0, 0x40))
-                mstore(0xb0, mload(0x580))
+                mstore(0xb0, mload(0x5e0))
                 // Level 11.
                 mstore8(0x14, 11)
                 mstore(0x20, keccak256(0x80, 0x40))
-                mstore(0x30, mload(0x590))
+                mstore(0x30, mload(0x5f0))
                 // Level 12.
                 mstore8(0x94, 12)
                 mstore(0xa0, keccak256(0, 0x40))
-                mstore(0xb0, mload(0x5a0))
+                mstore(0xb0, mload(0x600))
                 // Level 13.
                 mstore8(0x14, 13)
                 mstore(0x20, keccak256(0x80, 0x40))
-                mstore(0x30, mload(0x5b0))
+                mstore(0x30, mload(0x610))
                 // Level 14.
                 mstore8(0x94, 14)
                 mstore(0xa0, keccak256(0, 0x40))
-                mstore(0xb0, mload(0x5c0))
+                mstore(0xb0, mload(0x620))
                 // Level 15.
                 mstore8(0x14, 15)
                 mstore(0x20, keccak256(0x80, 0x40))
-                mstore(0x30, mload(0x5d0))
+                mstore(0x30, mload(0x630))
                 // Level 16.
                 mstore8(0x94, 16)
                 mstore(0xa0, keccak256(0, 0x40))
-                mstore(0xb0, mload(0x5e0))
+                mstore(0xb0, mload(0x640))
+                // Level 17.
+                mstore8(0x14, 17)
+                mstore(0x20, keccak256(0x80, 0x40))
+                mstore(0x30, mload(0x650))
+                // Level 18.
+                mstore8(0x94, 18)
+                mstore(0xa0, keccak256(0, 0x40))
+                mstore(0xb0, mload(0x660))
+                // Level 19.
+                mstore8(0x14, 19)
+                mstore(0x20, keccak256(0x80, 0x40))
+                mstore(0x30, mload(0x670))
+                // Level 20.
+                mstore8(0x94, 20)
+                mstore(0xa0, keccak256(0, 0x40))
+                mstore(0xb0, mload(0x680))
+                // Level 21.
+                mstore8(0x14, 21)
+                mstore(0x20, keccak256(0x80, 0x40))
+                mstore(0x30, mload(0x690))
+                // Level 22.
+                mstore8(0x94, 22)
+                mstore(0xa0, keccak256(0, 0x40))
+                mstore(0xb0, mload(0x6a0))
+                // Level 23.
+                mstore8(0x14, 23)
+                mstore(0x20, keccak256(0x80, 0x40))
+                mstore(0x30, mload(0x6b0))
+                // Level 24.
+                mstore8(0x94, 24)
+                mstore(0xa0, keccak256(0, 0x40))
+                mstore(0xb0, mload(0x6c0))
+                // Level 25.
+                mstore8(0x14, 25)
+                mstore(0x20, keccak256(0x80, 0x40))
+                mstore(0x30, mload(0x6d0))
+                // Level 26.
+                mstore8(0x94, 26)
+                mstore(0xa0, keccak256(0, 0x40))
+                mstore(0xb0, mload(0x6e0))
+                // Level 27.
+                mstore8(0x14, 27)
+                mstore(0x20, keccak256(0x80, 0x40))
+                mstore(0x30, mload(0x6f0))
+                // Level 28.
+                mstore8(0x94, 28)
+                mstore(0xa0, keccak256(0, 0x40))
+                mstore(0xb0, mload(0x700))
+                // Level 29.
+                mstore8(0x14, 29)
+                mstore(0x20, keccak256(0x80, 0x40))
+                mstore(0x30, mload(0x710))
+                // Level 30.
+                mstore8(0x94, 30)
+                mstore(0xa0, keccak256(0, 0x40))
+                mstore(0xb0, mload(0x720))
+                // Level 31.
+                mstore8(0x14, 31)
+                mstore(0x20, keccak256(0x80, 0x40))
+                mstore(0x30, mload(0x730))
+                // Level 32.
+                mstore8(0x94, 32)
+                mstore(0xa0, keccak256(0, 0x40))
+                mstore(0xb0, mload(0x740))
                 root := keccak256(0x80, 0x40)
-            }
-
-            /// The root that the layer at 0x140 reaches. `pa` is `P | A` with `lo`, the leaf
-            /// index, and the layer's flag. `tree` is `P | A` with the tree type and the flag.
-            /// `index` is `lo` in its place, and `digits` the layer's digest.
-            function layerRoot(pa, tree, index, digits) -> root {
-                mstore(0, or(pa, 0x410000000000000000))
-                mstore(0x80, or(pa, 0x210000000000000000))
-                mstore(0xd0, or(pa, 0x10000000000000000))
-                mstore(0x120, or(pa, 0x20000000000000000))
-                chainEnds(digits)
-                let leaf := keccak256(0x120, 960)
-                switch index
-                case 0 { root := pathRootAtZero(tree, leaf) }
-                default {
-                    root := pathRoot(tree, or(index, 0x0000000000fffffe0000000000000000), leaf)
-                }
             }
 
             let free := mload(0x40)
             let saved := free
             if gt(free, 0x80) {
-                if lt(saved, 0x5f0) { saved := 0x5f0 }
-                mcopy(saved, 0x80, 0x570)
+                if lt(saved, 0x750) { saved := 0x750 }
+                mcopy(saved, 0x80, 0x6d0)
             }
 
             let sig := signature.offset
@@ -1610,33 +1986,33 @@ library LeanXmss {
             // The leaf index is little-endian in the signature and in `lo`, so its bytes are
             // never swapped.
             let index := and(shr(128, calldataload(sig)), 0xffffffff000000000000000000000000)
+            // `P | A` with `lo`, which every address but a path node's has.
             let pa := or(param, index)
 
-            // The bottom layer signs the message.
-            calldatacopy(0x140, add(sig, 4), 1200)
+            calldatacopy(0x140, add(sig, 4), 1552)
             mstore(0, or(pa, 0xc0000000000000000))
             mstore(0x20, message)
             mstore(0x40, mload(0x140))
             let digits := shr(128, keccak256(0, 0x50))
             if isCodeword(digits) {
-                let root := layerRoot(pa, or(param, 0x30000000000000000), index, digits)
+                mstore(0, or(pa, 0x410000000000000000))
+                mstore(0x80, or(pa, 0x210000000000000000))
+                mstore(0xd0, or(pa, 0x10000000000000000))
+                mstore(0x120, or(pa, 0x20000000000000000))
+                chainEnds(digits)
+                let leaf := keccak256(0x120, 1056)
 
-                // The top layer signs the bottom tree's root, with the key of that tree's number:
-                // the leaf index without its low 16 bits, so its bytes two places up.
-                index := and(shl(16, index), 0xffffffff000000000000000000000000)
-                pa := or(or(param, 0x80000000000000000000), index)
-                calldatacopy(0x140, add(sig, 1204), 1200)
-                mstore(0, or(pa, 0xc0000000000000000))
-                mstore(0x20, root)
-                mstore(0x30, mload(0x140))
-                digits := shr(128, keccak256(0, 0x40))
-                if isCodeword(digits) {
-                    root := layerRoot(pa, or(param, 0x80030000000000000000), index, digits)
-                    ok := iszero(shr(128, xor(root, publicKey)))
+                let tree := or(param, 0x30000000000000000)
+                let root
+                switch index
+                case 0 { root := pathRootAtZero(tree, leaf) }
+                default {
+                    root := pathRoot(tree, or(index, 0x0000000000ffffff0000000000000000), leaf)
                 }
+                ok := iszero(shr(128, xor(root, publicKey)))
             }
 
-            if gt(free, 0x80) { mcopy(0x80, saved, 0x570) }
+            if gt(free, 0x80) { mcopy(0x80, saved, 0x6d0) }
             mstore(0x40, free)
         }
     }

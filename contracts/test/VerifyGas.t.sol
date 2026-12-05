@@ -19,33 +19,40 @@ contract Meter {
 }
 
 contract VerifyGasTest is Test {
-    /// For each of leanVM's valid vectors, snapshots two numbers in `snapshots/verify.json`: the
-    /// gasUsed of a transaction calling `verify`, which includes its intrinsic gas or calldata
+    /// Snapshots two numbers in `snapshots/verify.json` for each of three signatures that verify:
+    /// the gasUsed of a transaction calling `verify`, which includes its intrinsic gas or calldata
     /// floor, and the gas of that call's execution alone, ABI decoding included. Forge only runs
     /// a call from a test as its own transaction under isolation, which is on by default since
     /// Foundry 1.9.0, and only for a CALL. `verify` is pure, so the test calls it with a low-level
     /// call.
+    ///
+    /// The signatures are the cases of the `valid` suite at leaf 0, where a proof of possession
+    /// is, and at the last leaf, and leanVM's test signature. Every node of the path is a left
+    /// child at leaf 0 and a right child at the last leaf, and leanVM's leaf has both.
     function test_VerifyGas() public {
         vm.skip(!vm.isIsolateMode(), "measures transactions, so needs --isolate");
         string memory group = "verify";
         address harness = address(new LeanXmssHarness());
         Meter meter = new Meter();
-        LeanXmssVectors.VerifyCase[] memory cases = LeanXmssVectors.loadVerify();
-        uint256 n;
-        for (uint256 i; i < cases.length; i++) {
-            LeanXmssVectors.VerifyCase memory c = cases[i];
-            if (!c.expected) continue;
+        string[3] memory paths = [
+            "verify/valid/leaf_00000000",
+            "verify/valid/leaf_ffffffff",
+            "leanvm/xmss/verify/verify_valid"
+        ];
+        uint32[3] memory leaves = [0, 0xffffffff, 0xa5c37e19];
+        for (uint256 i; i < paths.length; i++) {
+            LeanXmssVectors.VerifyCase memory c =
+                LeanXmssVectors.loadCase(string.concat(LeanXmssVectors.VECTORS, paths[i]));
+            assertEq(LeanXmssHarness(harness).signatureIndex(c.signature), leaves[i], paths[i]);
             bytes memory data = abi.encodeCall(
                 LeanXmssHarness.verify, (bytes32(c.publicKey), bytes32(c.message), c.signature)
             );
             (bool ok, bytes memory ret) = harness.call(data);
-            assertTrue(ok && abi.decode(ret, (bool)), c.name);
-            vm.snapshotGasLastCall(group, string.concat("transaction ", c.name));
+            assertTrue(ok && abi.decode(ret, (bool)), paths[i]);
+            vm.snapshotGasLastCall(group, string.concat("transaction ", paths[i]));
             vm.snapshotValue(
-                group, string.concat("execution ", c.name), meter.measure(harness, data)
+                group, string.concat("execution ", paths[i]), meter.measure(harness, data)
             );
-            n++;
         }
-        assertEq(n, 4);
     }
 }
