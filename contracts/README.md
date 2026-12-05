@@ -180,7 +180,7 @@ machines:
 ```
 
 Signing takes about 3 hours of CPU time, so the workflow `every reserved leaf` runs the 8 parts
-of `--part <i>/8`, each in a job of its own, which takes 10 to 17 minutes. It runs on every pull
+of `--part <i>/8`, each in a job of its own, which takes 1 to 5 minutes. It runs on every pull
 request, under the default key, and the summary of a job has the gas of its part. A run under
 another key is one that someone starts, from the Actions tab or with
 `gh workflow run every-reserved-leaf.yml -f key=<name>`.
