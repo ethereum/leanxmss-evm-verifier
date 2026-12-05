@@ -169,7 +169,7 @@ for i in "${!clients[@]}"; do
 done
 
 chain_id=$(cast chain-id --rpc-url "$rpc")
-committed=$root/contracts/test/vectors/leanxmss_pop.json
+committed=$root/vectors/leanxmss_pop.json
 other_chain_id=$(jq -er .chainId "$committed")
 [[ $chain_id != "$other_chain_id" ]] ||
   die "the devnet has the chain ID of the committed proofs, $chain_id"

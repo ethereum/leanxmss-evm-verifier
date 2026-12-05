@@ -4,15 +4,15 @@
 //!     cargo run --release -- [--chain-id <id>] [--proofs <n>] [--out <path>]
 //!
 //! Without arguments it writes the proofs of possession of the tests in `contracts/` (committed):
-//!   contracts/test/vectors/leanxmss_pop.json
+//!   vectors/leanxmss_pop.json
 //!
 //! A proof signs the chain ID, so tests that run on another chain, such as the execution-specs
 //! tests on chain 1, need vectors of their own. `--proofs` sets how many valid proofs they get.
 //!
 //! With `--reserved` it writes `verify` cases at the reserved leaves and past them to a
-//! directory, in leanVM's format. The ones of the tests in `contracts/` are committed:
+//! directory, in leanVM's format:
 //!
-//!     cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify
+//!     cargo run --release -- --reserved <directory>
 //!
 //! With `--every-reserved-leaf` it writes a signature at every reserved leaf of one key to a
 //! directory, for `test_EveryReservedLeaf` in `contracts/`. They take about 80 MB and aren't
@@ -27,13 +27,12 @@
 //! leanVM's format, and files of signatures, as `leanxmss_pop.json` is. It fails unless leanVM's
 //! `verify` gives the output of each case and accepts each signature:
 //!
-//!     cargo run --release -- --check ../contracts/test/vectors/leaf0/verify \
-//!         ../contracts/test/vectors/leanxmss_pop.json
+//!     cargo run --release -- --check ../vectors/leanvm/xmss/verify
 
 use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::Mutex;
@@ -43,7 +42,7 @@ use std::thread;
 use keccak256::hash;
 use lean_xmss::*;
 
-const CONTRACT_VECTORS: &str = "../contracts/test/vectors/leanxmss_pop.json";
+const CONTRACT_VECTORS: &str = "../vectors/leanxmss_pop.json";
 
 /// The chain ID the forge tests run on.
 const FORGE_CHAIN_ID: u64 = 31337;
@@ -318,8 +317,9 @@ fn answer(key: &[u8], message: &[u8], signature: &[u8]) -> &'static str {
     }
 }
 
-/// A `verify` case of `--reserved`: its name after `verify_reserved_`, the letter of the key
-/// that signs it, and its leaf index.
+/// A `verify` case of `--reserved`: its name after `verify_reserved_`, the letter of the seed
+/// of the key that signs it, and its leaf index. The key is the one of that seed pruned to the
+/// leaf, so two cases of one letter have the same seed and two public keys.
 struct ReservedCase {
     name: String,
     key: char,
@@ -418,34 +418,18 @@ fn reserved(dir: &Path) {
         }
     }
 
-    let mut letters: Vec<char> = cases.iter().map(|case| case.key).collect();
-    letters.sort();
-    letters.dedup();
-    let seed = |letter: &char| {
-        hash(format!("leanxmss-evm-verifier reserved leaves key {letter}").as_bytes())
-    };
-    let keys: HashMap<char, _> = letters
-        .iter()
-        .copied()
-        .zip(parallel(&letters, |letter| key_gen(&seed(letter))))
-        .collect();
-
-    let sign_case = |case: &&ReservedCase| {
-        let (sk, pk) = &keys[&case.key];
+    // A case past the reserved leaves is at a leaf up to 2^31, and a key over that many leaves
+    // hashes every one-time key below it. So each case has a key of its own.
+    let signed = parallel(&cases, |case| {
+        let seed =
+            hash(format!("leanxmss-evm-verifier reserved leaves key {}", case.key).as_bytes());
+        let (sk, pk) = key_over(&seed, case.leaf..=case.leaf);
         let name = format!("verify_reserved_{}", case.name);
         let message = hash(format!("leanxmss-evm-verifier {name}").as_bytes());
-        let signature = sign(sk, &message, case.leaf);
-        assert!(verify(pk, &message, &signature), "the signature verifies");
+        let signature = sign(&sk, &message, case.leaf);
+        assert!(verify(&pk, &message, &signature), "the signature verifies");
         (name, pk.to_bytes(), message, signature.to_bytes())
-    };
-
-    // The first signature in a bottom tree builds the tree, and a key keeps the last few it
-    // built. Most cases are in the first tree, so each key builds it before any of them is
-    // signed, and two threads never build the same one. Each of the other trees has one case.
-    let (first, others): (Vec<_>, Vec<_>) = cases.iter().partition(|case| case.leaf >> 16 == 0);
-    parallel(&letters, |letter| keys[letter].0.prepare(0));
-    let mut signed = parallel(&first, sign_case);
-    signed.extend(parallel(&others, sign_case));
+    });
 
     fs::create_dir_all(dir).unwrap();
     for entry in fs::read_dir(dir).unwrap() {
@@ -481,10 +465,10 @@ fn reserved(dir: &Path) {
 /// Writes a signature at every reserved leaf of one key to `dir`, in files of `FILE_LEAVES`
 /// signatures named `0.bin`, `1.bin` and so on, in the order of the leaves. A file is the
 /// calldata of sys-asm's test wrapper for each of its signatures, one after another:
-/// `key (32) ‖ message (32) ‖ signature (2404)`. Each leaf signs a message of its own.
+/// `key (32) ‖ message (32) ‖ signature (1556)`. Each leaf signs a message of its own.
 ///
-/// The key comes from a public seed. `name` gives another key than the default one, with the
-/// same messages.
+/// The key comes from a public seed, and it is pruned to the reserved leaves. `name` gives
+/// another key than the default one, with the same messages.
 ///
 /// With `part` it only writes the files of that part, which have the names and the signatures
 /// that they have without it.
@@ -504,8 +488,7 @@ fn every_reserved_leaf(dir: &Path, name: Option<&str>, part: Option<Part>) {
     if let Some(name) = name {
         label = format!("{label} {name}");
     }
-    let (sk, pk) = key_gen(&hash(label.as_bytes()));
-    sk.prepare(0);
+    let (sk, pk) = key_over(&hash(label.as_bytes()), 0..=RESERVED_LEAVES - 1);
 
     fs::create_dir_all(dir).unwrap();
     for entry in fs::read_dir(dir).unwrap() {
@@ -531,6 +514,19 @@ fn every_reserved_leaf(dir: &Path, name: Option<&str>, part: Option<Part>) {
         quoted(&pk.to_bytes()),
         dir.display()
     );
+}
+
+/// The key of `seed` over `leaves`, with its public key. leanVM's `key_gen` builds the key of
+/// the spec, over the 2^32 leaves, which hashes every one-time key. So the keys here are pruned
+/// to the leaves they sign at. The public key of a pruned key depends on its range, and it isn't
+/// the one that the spec gives for the seed.
+fn key_over(
+    seed: &SecretKey,
+    leaves: RangeInclusive<LeafIndex>,
+) -> (LeanXmssExpandedSecretKey, LeanXmssPublicKey) {
+    let sk = LeanXmssExpandedSecretKey::pruned(seed, leaves).expect("a range with a leaf");
+    let pk = sk.public_key();
+    (sk, pk)
 }
 
 /// `f` of each item, in the order of the items, computed on every core.
@@ -625,8 +621,9 @@ struct Signer {
 }
 
 impl Signer {
-    fn new(chain_id: u64, letter: char) -> Self {
-        let (sk, pk) = key_gen(&seed(chain_id, letter));
+    /// The key with this letter, pruned to the leaves from 0 to `last`.
+    fn new(chain_id: u64, letter: char, last: LeafIndex) -> Self {
+        let (sk, pk) = key_over(&seed(chain_id, letter), 0..=last);
         Self {
             chain_id,
             sk,
@@ -709,9 +706,14 @@ fn vectors(chain_id: u64, count: usize) -> String {
     let (mut keys, mut no_domain_key) = thread::scope(|s| {
         let keys: Vec<_> = letters
             .iter()
-            .map(|&letter| s.spawn(move || Signer::new(chain_id, letter)))
+            .enumerate()
+            .map(|(i, &letter)| {
+                // The first key also signs at other leaves, up to the first that isn't reserved.
+                let last = if i == 0 { RESERVED_LEAVES } else { POP_LEAF };
+                s.spawn(move || Signer::new(chain_id, letter, last))
+            })
             .collect();
-        let no_domain_key = s.spawn(|| Signer::new(chain_id, NO_DOMAIN_KEY));
+        let no_domain_key = s.spawn(|| Signer::new(chain_id, NO_DOMAIN_KEY, POP_LEAF));
         (
             keys.into_iter()
                 .map(|key| key.join().unwrap())

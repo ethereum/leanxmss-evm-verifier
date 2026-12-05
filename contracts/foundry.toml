@@ -17,15 +17,11 @@ optimizer_runs = 1_000_000
 # compiler settings, not on comments, file paths, or source formatting.
 bytecode_hash = "none"
 cbor_metadata = false
-# Tests read the leanXMSS vectors: leanVM's cases, the vectors from xmss/, the wrappers of
-# sys-asm and the cases that the tests build. The tests that check those cases write them with
-# LEANXMSS_WRITE_VECTORS=true: the fixed cases at three leaves and the ones of the index check.
+# Tests read the leanXMSS vectors, which are at the root of the repository, and the wrappers of
+# sys-asm.
 fs_permissions = [
-    { access = "read", path = "./test/vectors" },
-    { access = "read-write", path = "./test/vectors/leaf0" },
-    { access = "read-write", path = "./test/vectors/leaf_last" },
-    { access = "read-write", path = "./test/vectors/leaf_mixed" },
-    { access = "read-write", path = "./test/vectors/index_check" },
+    { access = "read", path = "../vectors" },
+    { access = "read", path = "./test/sys-asm" },
 ]
 
 # A long differential run of the verifier against its reference. A run builds a signature, which

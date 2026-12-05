@@ -11,7 +11,7 @@
 # The key comes from a public seed, and --key gives another key, so the run can be repeated
 # under as many keys as wanted.
 #
-# The signatures take 80 MB, in test/vectors/every_reserved_leaf, which git ignores, and about
+# The signatures take 80 MB, in test/sys-asm/every_reserved_leaf, which git ignores, and about
 # 3 hours of CPU time to sign, 12 minutes on 16 cores. So the run isn't part of `forge test`.
 #
 # --part signs and runs only the i-th of n parts of the leaves, from 1, so that the parts can
@@ -26,7 +26,7 @@ usage() {
 
 contracts=$(cd "$(dirname "$0")/.." && pwd)
 part=1/1
-args=(--every-reserved-leaf "$contracts/test/vectors/every_reserved_leaf")
+args=(--every-reserved-leaf "$contracts/test/sys-asm/every_reserved_leaf")
 while [[ $# -gt 0 ]]; do
   [[ $# -ge 2 ]] || usage
   case $1 in
