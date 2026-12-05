@@ -254,15 +254,22 @@ The outputs have three checks that share no code with each other, and CI runs th
 - The `verify` of leanVM's statement in Lean, with `xmss/leanvm-verify.sh`.
 - The two verifiers in Solidity of `contracts/`, with `forge test`. The one with loops also finds the checks that `fails` has for each case, and the values of each trace.
 
+The cases also have to be enough, so that a wrong verifier fails one of them.
+`contracts/test/helpers/LeanXmssReference.mutants.toml` has mutants of the verifier with loops for that: the verifier with one mistake each, like `>=` in the codeword check or a path of 31 levels.
+Each row names the cases that have to show its mistake, and `contracts/scripts/mutants.py` fails unless they do.
+A mutant that accepts more than the verifier has to accept one of the rejected cases that its row names.
+
 ## What the vectors don't cover
 
 - Four bits of the digit sum. A codeword check that ignores bit 7 of the sum accepts a sum of 5, and one that ignores bit 5 a sum of 165. No search finds either digest. Bit 4 needs a sum of 149, about 2^31 randomizers, and bit 6 needs 197, where no digest sums to more than 192.
 - A digest with all its digits at one value.
+- Every digit that the sum can leave out. A codeword check that leaves out one digit accepts a sum of 134 when that digit is 1, and the cases with that sum show it for most of the 64 digits, and not for all of them.
+- A signature with 65,536 more bytes, which a size check on the two low bytes of the size accepts. The case would be 134 kB.
 - A full key at leaf 0 and at the last leaf. `full_key` has two leaves next to each other in the middle of the tree.
 - The verifier inside a registration contract at a leaf other than 0. A contract accepts leaf 0 only, so no request shows what its verifier does at another leaf.
 - Signing and key generation. The vectors say what a verifier answers.
 
-A test of the codeword check by itself, on any 16 bytes, covers the first two.
+A test of the codeword check by itself, on any 16 bytes, covers the first three, and a test that tries that size covers the fourth.
 
 `otherChain` has a proof for a chain ID above 2^64.
 A test has to run on that chain to use it, and a forge test can't: forge takes a chain ID of 64 bits.

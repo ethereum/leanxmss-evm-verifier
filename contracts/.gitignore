@@ -4,3 +4,5 @@ broadcast/
 .env
 # The signatures at the leaves of a window, which `scripts/sweep.sh` writes for `test_Sweep`.
 test/sys-asm/sweep/
+# The mutants of the verifier with loops, which `scripts/mutants.py` writes and builds.
+mutants/

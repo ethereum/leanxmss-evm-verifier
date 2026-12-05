@@ -53,6 +53,7 @@ The others are at two of them, since a rare sum takes millions of randomizers: 1
 
 - Bits 4 to 7 of the sum. A check that ignores bit 7 accepts a sum of 5, and one that ignores bit 5 a sum of 165, and no search finds either digest. Bit 4 needs a sum of 149, which is about 2^31 randomizers. Bit 6 needs 197, and no digest sums to more than 192.
 - A digest with all its digits at one value.
+- Every digit that a sum can leave out, or count twice. A check that leaves out digit `i` accepts a sum of 134 when that digit is 1, and a sum of 135 when it is 2. The cases with those sums show it for most of the 64 digits, and not for all of them.
 - A digest that isn't a codeword under a key that a signer made. leanVM's two `digit_sum` cases, in [`leanvm/`](../../leanvm/xmss/verify/format.md), are such signatures.
 
-A test of the codeword check by itself, on any 16 bytes, covers the first two.
+A test of the codeword check by itself, on any 16 bytes, covers the first three.

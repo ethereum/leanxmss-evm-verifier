@@ -1,0 +1,827 @@
+# The mutants of the verifier with loops, `LeanXmssReference.sol`: the verifier with one mistake
+# each, and the cases of `vectors/` that have to show that mistake. `scripts/mutants.py` runs
+# each mutant on those cases and fails unless they catch it. So this table is the check that
+# the cases are enough: a mistake that no case shows is a mutant that the script stops at.
+#
+# A row has:
+#
+#   name       The name of the mutant.
+#   mistake    What a verifier with this mistake does.
+#   replace    The text of the verifier that the mutant changes. The verifier has to have it
+#              exactly once.
+#   with       The text that replaces it.
+#   accepts    `more` for a mutant that accepts an input that the verifier rejects: a rejected
+#              case that it accepts has to catch it. Many of these also reject signatures that
+#              verify, and that doesn't count, since the row claims that the rejected case is
+#              there. `less` for a mutant that only rejects more: a case that verifies has to
+#              catch it.
+#   caught_by  The cases that have to catch the mutant, each as `suite/family`, or as
+#              `suite/family/name` for the cases of the family whose name starts with `name`.
+#              Every entry needs a case that catches the mutant.
+#
+# and in place of some of those:
+#
+#   edit       A list of `replace` and `with`, for a mistake in several places.
+#   either     A list of texts in place of `with`. The mutant accepts when the verifier with any
+#              of them accepts. A verifier that ignores a bit of its input computes what the
+#              verifier computes with that bit at zero, or with that bit at one, so such a
+#              mutant has the two.
+#   each       Lists of values. The row is then one mutant for each place of the lists, with
+#              `{{k}}` replaced by the value of `k`, and `{{k:02}}` by the value in two digits.
+#   survives   In place of `caught_by`: why no case catches the mutant. The script fails if
+#              one does.
+#
+# The rows follow the families of the suites, and the `format.md` of each suite says what the
+# cases of a family are. Some cases have no mutant of their own:
+#
+#   - `two_layer` of `length`, a two-layer signature of 2404 bytes. A verifier accepts it when
+#     it still has the code of the two-layer scheme, which no change of one place gives.
+#   - The four cases with a key or a message of 31 or 33 bytes. `verify` takes 32 bytes for
+#     each. And `empty_signature`, which has no bytes that a mutant could take for a signature.
+#   - The digits of another digest, parts of two signatures, a path to another root and a last
+#     sibling of zeros. Each of those has parts that are right by themselves and don't belong
+#     together, so the comparison of the root is all that rejects it. The mutant without that
+#     comparison has to accept a case of each.
+#   - Another key and another message. The mutant with no check but the size has to accept them.
+#
+# One mistake has no row: a digit that the sum of the codeword check leaves out. Such a mutant
+# accepts a sum of 134 when that digit is 1, and the cases with that sum catch it for most of
+# the 64 digits and not for all. `CodewordCheckConformance` tests the check of the unrolled
+# verifier on digests of every sum, with each digit at each value.
+
+# --- The size ---------------------------------------------------------------------------------
+
+[[mutant]]
+name = "short_signature_read_with_zeros"
+mistake = "A signature that is too short is read with zeros after it, as calldata reads past its end"
+accepts = "more"
+caught_by = ["length/shorter/without_last_byte", "length/shorter/without_last_sibling"]
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = '''
+if (signature.length > SIGNATURE_LENGTH) return false;
+        assembly ("memory-safe") {
+            signature.length := 1556
+        }'''
+
+[[mutant]]
+name = "long_signature_accepted"
+mistake = "A signature that is too long is read up to its first 1556 bytes"
+accepts = "more"
+caught_by = [
+    "length/longer/more_0001_",
+    "length/longer/more_0016_",
+    "length/longer/more_0032_",
+    "length/longer/more_0256_",
+    "length/longer/more_0848_",
+    "length/longer/more_1556_",
+    "length/longer/signature_twice",
+]
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = 'if (signature.length < SIGNATURE_LENGTH) return false;'
+
+[[mutant]]
+name = "size_compared_on_its_low_byte"
+mistake = "The size of the signature is compared on its low byte"
+accepts = "more"
+caught_by = ["length/longer/more_0256_zeros", "length/longer/more_0256_ones"]
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = 'if (uint8(signature.length) != uint8(SIGNATURE_LENGTH)) return false;'
+
+[[mutant]]
+name = "size_compared_on_its_two_low_bytes"
+mistake = "The size of the signature is compared on its two low bytes"
+accepts = "more"
+survives = "It accepts a signature with 65,536 more bytes, and such a case would be 134 kB. `test_RejectsEveryOtherSize` has that size"
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = 'if (uint16(signature.length) != uint16(SIGNATURE_LENGTH)) return false;'
+
+[[mutant]]
+name = "old_size_passes_the_size_check"
+mistake = "A signature of 2404 bytes, the size of the two-layer scheme, passes the size check too"
+accepts = "more"
+caught_by = ["length/longer/more_0848_zeros", "length/longer/more_0848_ones"]
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = 'if (signature.length != SIGNATURE_LENGTH && signature.length != 2404) return false;'
+
+# --- A check that fails, and a root left at zero ----------------------------------------------
+
+[[mutant]]
+name = "zero_root_after_another_size"
+mistake = "With a signature of another size the root stays at zero, and it is compared with the root of the key"
+accepts = "more"
+caught_by = [
+    "root/zero_root_early_exit/signature_0000_bytes",
+    "root/zero_root_early_exit/signature_1555_bytes",
+    "root/zero_root_early_exit/signature_1557_bytes",
+    "root/zero_root_early_exit/signature_2404_bytes",
+]
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = 'if (signature.length != SIGNATURE_LENGTH) return bytes16(publicKey) == 0;'
+
+[[mutant]]
+name = "zero_root_after_no_codeword"
+mistake = "With a digest that isn't a codeword the root stays at zero, and it is compared with the root of the key"
+accepts = "more"
+caught_by = ["root/zero_root_early_exit/not_codeword", "degenerate/same_byte/zeros"]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = '''
+if (!codeword) reached = 0;
+        return reached == bytes16(publicKey);'''
+
+# --- The leaf index ---------------------------------------------------------------------------
+
+[[mutant]]
+name = "index_bit_{{k:02}}_read_as_zero"
+mistake = "Bit {{k}} of the leaf index is read as zero"
+accepts = "more"
+caught_by = ["leaf_index/changed_bit/bit_{{k:02}}_leaf_00000000"]
+replace = 'return uint32(fromLe(signature[0:4]));'
+with = 'return uint32(fromLe(signature[0:4])) & ~uint32(1 << {{k}});'
+each.k = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+]
+
+[[mutant]]
+name = "index_bit_{{k:02}}_read_as_one"
+mistake = "Bit {{k}} of the leaf index is read as one"
+accepts = "more"
+caught_by = ["leaf_index/changed_bit/bit_{{k:02}}_leaf_ffffffff"]
+replace = 'return uint32(fromLe(signature[0:4]));'
+with = 'return uint32(fromLe(signature[0:4])) | uint32(1 << {{k}});'
+each.k = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+]
+
+[[mutant]]
+name = "index_read_big_endian"
+mistake = "The four bytes of the leaf index are read with the highest one first"
+accepts = "more"
+caught_by = ["leaf_index/reversed_bytes/reversed_leaf_01020304"]
+replace = 'return uint32(fromLe(signature[0:4]));'
+with = 'return uint32(bytes4(signature[0:4]));'
+
+# --- The digest -------------------------------------------------------------------------------
+
+[[mutant]]
+name = "message_{{end}}_ignored"
+mistake = "The {{bit}} of the message is ignored"
+accepts = "more"
+caught_by = [
+    "tampered/message_bit/message_{{end}}_leaf_00000000",
+    "tampered/message_bit/message_{{end}}_leaf_ffffffff",
+    "tampered/message_bit/message_{{end}}_leaf_a5c37e19",
+]
+replace = 'return th(parameter, enc(12, 0, 0, e), bytes.concat(message, randomizer));'
+either = [
+    'return th(parameter, enc(12, 0, 0, e), bytes.concat(message & ~{{mask}}, randomizer));',
+    'return th(parameter, enc(12, 0, 0, e), bytes.concat(message | {{mask}}, randomizer));',
+]
+each.end = ["first_byte", "last_byte"]
+each.bit = ["low bit of the first byte", "high bit of the last byte"]
+each.mask = ["bytes32(uint256(1) << 248)", "bytes32(uint256(0x80))"]
+
+[[mutant]]
+name = "randomizer_{{end}}_ignored"
+mistake = "The {{bit}} of the randomizer is ignored"
+accepts = "more"
+caught_by = [
+    "tampered/randomizer_bit/randomizer_{{end}}_leaf_00000000",
+    "tampered/randomizer_bit/randomizer_{{end}}_leaf_ffffffff",
+    "tampered/randomizer_bit/randomizer_{{end}}_leaf_a5c37e19",
+]
+replace = 'return th(parameter, enc(12, 0, 0, e), bytes.concat(message, randomizer));'
+either = [
+    'return th(parameter, enc(12, 0, 0, e), bytes.concat(message, randomizer & ~{{mask}}));',
+    'return th(parameter, enc(12, 0, 0, e), bytes.concat(message, randomizer | {{mask}}));',
+]
+each.end = ["first_byte", "last_byte"]
+each.bit = ["low bit of the first byte", "high bit of the last byte"]
+each.mask = ["bytes16(uint128(1) << 120)", "bytes16(uint128(0x80))"]
+
+# --- The codeword check -----------------------------------------------------------------------
+
+[[mutant]]
+name = "sum_at_least_the_target"
+mistake = "A digest is a codeword when its digits sum to 133 or more"
+accepts = "more"
+caught_by = [
+    "codeword/off_by_one/sum_134_leaf_00000000",
+    "codeword/off_by_one/sum_134_leaf_ffffffff",
+    "codeword/off_by_one/sum_134_leaf_a5c37e19",
+]
+replace = 'codeword = sum == TARGET_SUM;'
+with = 'codeword = sum >= TARGET_SUM;'
+
+[[mutant]]
+name = "sum_at_most_the_target"
+mistake = "A digest is a codeword when its digits sum to 133 or less"
+accepts = "more"
+caught_by = [
+    "codeword/off_by_one/sum_132_leaf_00000000",
+    "codeword/off_by_one/sum_132_leaf_ffffffff",
+    "codeword/off_by_one/sum_132_leaf_a5c37e19",
+]
+replace = 'codeword = sum == TARGET_SUM;'
+with = 'codeword = sum <= TARGET_SUM;'
+
+[[mutant]]
+name = "target_sum_{{sum}}"
+mistake = "The target of the digit sum is {{sum}}, which is {{what}}"
+accepts = "more"
+caught_by = ["codeword/{{family}}/sum_{{sum:03}}_leaf_00000000", "codeword/{{family}}/sum_{{sum:03}}_leaf_a5c37e19"]
+replace = 'uint256 internal constant TARGET_SUM = 133;'
+with = 'uint256 internal constant TARGET_SUM = {{sum}};'
+each.sum = [132, 134, 106, 85]
+each.family = ["off_by_one", "off_by_one", "old_target", "wrong_constant"]
+each.what = [
+    "one less",
+    "one more",
+    "the one of the two-layer scheme",
+    "0x85 with its digits read as decimal",
+]
+
+[[mutant]]
+name = "sum_bit_0_ignored"
+mistake = "Bit 0 of the digit sum is ignored"
+accepts = "more"
+caught_by = ["codeword/off_by_one/sum_132_"]
+replace = 'codeword = sum == TARGET_SUM;'
+with = 'codeword = ((sum ^ TARGET_SUM) & ~uint256(1 << 0)) == 0;'
+
+[[mutant]]
+name = "sum_bit_{{k}}_ignored"
+mistake = "Bit {{k}} of the digit sum is ignored"
+accepts = "more"
+caught_by = ["codeword/bit_of_sum/sum_{{sum}}_leaf_00000000", "codeword/bit_of_sum/sum_{{sum}}_leaf_a5c37e19"]
+replace = 'codeword = sum == TARGET_SUM;'
+with = 'codeword = ((sum ^ TARGET_SUM) & ~uint256(1 << {{k}})) == 0;'
+each.k = [1, 2, 3]
+each.sum = [135, 129, 141]
+
+[[mutant]]
+name = "sum_bit_{{k}}_ignored"
+mistake = "Bit {{k}} of the digit sum is ignored"
+accepts = "more"
+survives = "It accepts a sum of {{sum}}. {{why}}. `CodewordCheckConformance` has digests of every sum for the unrolled verifier"
+replace = 'codeword = sum == TARGET_SUM;'
+with = 'codeword = ((sum ^ TARGET_SUM) & ~uint256(1 << {{k}})) == 0;'
+each.k = [4, 5, 6, 7]
+each.sum = [149, 165, 197, 5]
+each.why = [
+    "A digest with it takes about 2^31 randomizers",
+    "No search finds a digest with it",
+    "No digest has it, since 64 digits sum to 192 at most",
+    "No search finds a digest with it",
+]
+
+[[mutant]]
+name = "sum_modulo_{{m}}"
+mistake = "The digit sum is compared with 133 modulo {{m}}"
+accepts = "more"
+caught_by = ["codeword/low_bits_of_sum/sum_{{sum:03}}_leaf_00000000", "codeword/low_bits_of_sum/sum_{{sum:03}}_leaf_a5c37e19"]
+replace = 'codeword = sum == TARGET_SUM;'
+with = 'codeword = sum % {{m}} == TARGET_SUM % {{m}};'
+each.m = [64, 32, 16]
+each.sum = [69, 101, 117]
+
+[[mutant]]
+name = "codeword_of_the_two_layer_scheme"
+mistake = "A digest is a codeword when its first 58 digits sum to 106, as in the two-layer scheme"
+accepts = "more"
+caught_by = ["codeword/old_target/old_codeword_leaf_00000000", "codeword/old_target/old_codeword_leaf_a5c37e19"]
+[[mutant.edit]]
+replace = 'uint256 internal constant TARGET_SUM = 133;'
+with = 'uint256 internal constant TARGET_SUM = 106;'
+[[mutant.edit]]
+replace = '''
+for (uint256 i; i < CHAINS; i++) {
+            sum += x[i];'''
+with = '''
+for (uint256 i; i < 58; i++) {
+            sum += x[i];'''
+
+[[mutant]]
+name = "steps_summed"
+mistake = "The codeword check sums the steps of the chains, which are 3 minus the digits"
+accepts = "more"
+caught_by = ["codeword/steps/sum_059_leaf_00000000", "codeword/steps/sum_059_leaf_a5c37e19"]
+replace = 'sum += x[i];'
+with = 'sum += 3 - x[i];'
+
+[[mutant]]
+name = "no_codeword_check"
+mistake = "Every digest is a codeword"
+accepts = "more"
+caught_by = [
+    "codeword/off_by_one",
+    "codeword/bit_of_sum",
+    "codeword/low_bits_of_sum",
+    "codeword/old_target",
+    "codeword/steps",
+    "codeword/wrong_constant",
+    "leanvm/digit_sum/verify_reject_digit_sum_132",
+    "leanvm/digit_sum/verify_reject_digit_sum_134",
+]
+replace = 'codeword = sum == TARGET_SUM;'
+with = 'codeword = true;'
+
+# --- The chains -------------------------------------------------------------------------------
+
+[[mutant]]
+name = "chain_{{i:02}}_first_byte_ignored"
+mistake = "The low bit of the first byte of the value of chain {{i}} is ignored"
+accepts = "more"
+caught_by = [
+    "tampered/chain_value_bit/chain_{{i:02}}_first_byte_leaf_00000000",
+    "tampered/chain_value_bit/chain_{{i:02}}_first_byte_leaf_ffffffff",
+    "tampered/chain_value_bit/chain_{{i:02}}_first_byte_leaf_a5c37e19",
+]
+replace = 'bytes16 value = bytes16(values[16 * i:16 * i + 16]);'
+either = [
+    '''
+bytes16 value = bytes16(values[16 * i:16 * i + 16]);
+            if (i == {{i}}) value &= ~bytes16(uint128(1) << 120);''',
+    '''
+bytes16 value = bytes16(values[16 * i:16 * i + 16]);
+            if (i == {{i}}) value |= bytes16(uint128(1) << 120);''',
+]
+each.i = [0, 1, 31, 32, 57, 58, 59, 60, 61, 62, 63]
+
+[[mutant]]
+name = "chain_{{i:02}}_last_byte_ignored"
+mistake = "The high bit of the last byte of the value of chain {{i}} is ignored"
+accepts = "more"
+caught_by = [
+    "tampered/chain_value_bit/chain_{{i:02}}_last_byte_leaf_00000000",
+    "tampered/chain_value_bit/chain_{{i:02}}_last_byte_leaf_ffffffff",
+    "tampered/chain_value_bit/chain_{{i:02}}_last_byte_leaf_a5c37e19",
+]
+replace = 'bytes16 value = bytes16(values[16 * i:16 * i + 16]);'
+either = [
+    '''
+bytes16 value = bytes16(values[16 * i:16 * i + 16]);
+            if (i == {{i}}) value &= ~bytes16(uint128(0x80));''',
+    '''
+bytes16 value = bytes16(values[16 * i:16 * i + 16]);
+            if (i == {{i}}) value |= bytes16(uint128(0x80));''',
+]
+each.i = [0, 1, 31, 32, 57, 58, 59, 60, 61, 62, 63]
+
+# A chain value that is further along its chain, or behind. The cases change the first chain
+# that the signature has at a digit, and so do the mutants.
+[[mutant]]
+name = "first_chain_at_digit_{{d}}_walked_from_{{place}}"
+mistake = "The first chain at digit {{d}} is walked from {{what}}"
+accepts = "more"
+caught_by = [
+    "transplant/walked_chain/{{case}}_digit_{{d}}_{{base}}leaf_00000000",
+    "transplant/walked_chain/{{case}}_digit_{{d}}_{{base}}leaf_ffffffff",
+    "transplant/walked_chain/{{case}}_digit_{{d}}_{{base}}leaf_a5c37e19",
+]
+each.d = [0, 1, 2, 0, 1, 1, 2, 3]
+each.place = ["the_next_position", "the_next_position", "the_next_position", "the_end", "the_end", "the_position_before", "the_position_before", "the_position_before"]
+each.what = ["the position after its digit", "the position after its digit", "the position after its digit", "its end, so it isn't walked", "its end, so it isn't walked", "the position before its digit", "the position before its digit", "the position before its digit"]
+each.from = ["from + 1", "from + 1", "from + 1", "3", "3", "from - 1", "from - 1", "from - 1"]
+each.case = ["next_step", "next_step", "next_step", "end", "end", "step_before", "step_before", "step_before"]
+each.base = ["", "", "", "", "", "from_starts_", "from_starts_", "from_starts_"]
+[[mutant.edit]]
+replace = ') internal pure returns (bytes memory ends) {'
+with = '''
+) internal pure returns (bytes memory ends) {
+        bool walked;'''
+[[mutant.edit]]
+replace = 'for (uint256 position = x[i]; position < 3; position++) {'
+with = '''
+uint256 from = x[i];
+            if (from == {{d}} && !walked) {
+                walked = true;
+                from = {{from}};
+            }
+            for (uint256 position = from; position < 3; position++) {'''
+
+[[mutant]]
+name = "chain_values_{{a:02}}_and_{{b:02}}_swapped"
+mistake = "The values of chains {{a}} and {{b}} are read from each other's place"
+accepts = "more"
+caught_by = [
+    "transplant/swapped_chain_values/chains_{{a:02}}_{{b:02}}_leaf_00000000",
+    "transplant/swapped_chain_values/chains_{{a:02}}_{{b:02}}_leaf_ffffffff",
+    "transplant/swapped_chain_values/chains_{{a:02}}_{{b:02}}_leaf_a5c37e19",
+]
+replace = 'bytes16 value = bytes16(values[16 * i:16 * i + 16]);'
+with = '''
+uint256 place = i == {{a}} ? {{b}} : i == {{b}} ? {{a}} : i;
+            bytes16 value = bytes16(values[16 * place:16 * place + 16]);'''
+each.a = [0, 0, 31]
+each.b = [1, 63, 32]
+
+# --- The path ---------------------------------------------------------------------------------
+
+[[mutant]]
+name = "sibling_{{l:02}}_first_byte_ignored"
+mistake = "The low bit of the first byte of the sibling of level {{l}} is ignored"
+accepts = "more"
+caught_by = [
+    "tampered/sibling_bit/sibling_{{l:02}}_first_byte_leaf_00000000",
+    "tampered/sibling_bit/sibling_{{l:02}}_first_byte_leaf_ffffffff",
+    "tampered/sibling_bit/sibling_{{l:02}}_first_byte_leaf_a5c37e19",
+]
+replace = 'node = parent(parameter, e, level, node, bytes16(path[16 * level:16 * level + 16]));'
+either = [
+    '''
+bytes16 sibling = bytes16(path[16 * level:16 * level + 16]);
+            if (level == {{l}} - 1) sibling &= ~bytes16(uint128(1) << 120);
+            node = parent(parameter, e, level, node, sibling);''',
+    '''
+bytes16 sibling = bytes16(path[16 * level:16 * level + 16]);
+            if (level == {{l}} - 1) sibling |= bytes16(uint128(1) << 120);
+            node = parent(parameter, e, level, node, sibling);''',
+]
+each.l = [1, 2, 15, 16, 17, 31, 32]
+
+[[mutant]]
+name = "sibling_{{l:02}}_last_byte_ignored"
+mistake = "The high bit of the last byte of the sibling of level {{l}} is ignored"
+accepts = "more"
+caught_by = [
+    "tampered/sibling_bit/sibling_{{l:02}}_last_byte_leaf_00000000",
+    "tampered/sibling_bit/sibling_{{l:02}}_last_byte_leaf_ffffffff",
+    "tampered/sibling_bit/sibling_{{l:02}}_last_byte_leaf_a5c37e19",
+]
+replace = 'node = parent(parameter, e, level, node, bytes16(path[16 * level:16 * level + 16]));'
+either = [
+    '''
+bytes16 sibling = bytes16(path[16 * level:16 * level + 16]);
+            if (level == {{l}} - 1) sibling &= ~bytes16(uint128(0x80));
+            node = parent(parameter, e, level, node, sibling);''',
+    '''
+bytes16 sibling = bytes16(path[16 * level:16 * level + 16]);
+            if (level == {{l}} - 1) sibling |= bytes16(uint128(0x80));
+            node = parent(parameter, e, level, node, sibling);''',
+]
+each.l = [1, 2, 15, 16, 17, 31, 32]
+
+[[mutant]]
+name = "siblings_{{a:02}}_and_{{b:02}}_swapped"
+mistake = "The siblings of levels {{a}} and {{b}} are read from each other's place"
+accepts = "more"
+caught_by = [
+    "transplant/swapped_siblings/siblings_{{a:02}}_{{b:02}}_leaf_00000000",
+    "transplant/swapped_siblings/siblings_{{a:02}}_{{b:02}}_leaf_ffffffff",
+    "transplant/swapped_siblings/siblings_{{a:02}}_{{b:02}}_leaf_a5c37e19",
+]
+replace = 'node = parent(parameter, e, level, node, bytes16(path[16 * level:16 * level + 16]));'
+with = '''
+uint256 place = level == {{a}} - 1 ? {{b}} - 1 : level == {{b}} - 1 ? {{a}} - 1 : level;
+            node = parent(parameter, e, level, node, bytes16(path[16 * place:16 * place + 16]));'''
+each.a = [1, 16, 31]
+each.b = [2, 17, 32]
+
+[[mutant]]
+name = "children_of_level_{{l:02}}_swapped"
+mistake = "The two children of the node of level {{l}} are hashed in the other order"
+accepts = "more"
+caught_by = [
+    "root/swapped_children/swapped_children_{{l:02}}_leaf_00000000",
+    "root/swapped_children/swapped_children_{{l:02}}_bit_08",
+    "root/swapped_children/swapped_children_{{l:02}}_leaf_a5c37e19",
+]
+replace = 'bool swapped = (e / 2 ** level) % 2 == 1;'
+with = 'bool swapped = ((e / 2 ** level) % 2 == 1) != (level == {{l}} - 1);'
+each.l = [1, 16, 17, 32]
+
+# --- The root ---------------------------------------------------------------------------------
+
+[[mutant]]
+name = "leaf_taken_for_the_root"
+mistake = "The path has no levels, so the leaf is compared with the root of the key"
+accepts = "more"
+caught_by = [
+    "root/value_on_the_way/leaf_hash_leaf_00000000",
+    "root/value_on_the_way/leaf_hash_bit_08",
+    "root/value_on_the_way/leaf_hash_leaf_a5c37e19",
+]
+replace = 'for (uint256 level; level < HEIGHT; level++) {'
+with = 'for (uint256 level; level < 0; level++) {'
+
+[[mutant]]
+name = "path_of_{{l:02}}_levels"
+mistake = "The path stops after {{l}} of its 32 levels"
+accepts = "more"
+caught_by = [
+    "root/value_on_the_way/node_{{l:02}}_leaf_00000000",
+    "root/value_on_the_way/node_{{l:02}}_bit_08",
+    "root/value_on_the_way/node_{{l:02}}_leaf_a5c37e19",
+]
+replace = 'for (uint256 level; level < HEIGHT; level++) {'
+with = 'for (uint256 level; level < {{l}}; level++) {'
+each.l = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+    17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+]
+
+[[mutant]]
+name = "stops_at_the_root_of_the_key"
+mistake = "The path stops at the first node that is the root of the key"
+accepts = "more"
+caught_by = ["root/value_on_the_way/leaf_hash_", "root/value_on_the_way/node_01_", "root/value_on_the_way/node_31_"]
+[[mutant.edit]]
+replace = 'reached = fold(parameter, index, leaf, signature[1044:1556]);'
+with = 'reached = fold(parameter, index, leaf, signature[1044:1556], bytes16(publicKey));'
+[[mutant.edit]]
+replace = 'function fold(bytes16 parameter, uint256 e, bytes16 node, bytes calldata path)'
+with = 'function fold(bytes16 parameter, uint256 e, bytes16 node, bytes calldata path, bytes16 wanted)'
+[[mutant.edit]]
+replace = 'for (uint256 level; level < HEIGHT; level++) {'
+with = '''
+for (uint256 level; level < HEIGHT; level++) {
+            if (node == wanted) return node;'''
+
+[[mutant]]
+name = "last_sibling_taken_for_the_root"
+mistake = "The last sibling is compared with the root of the key, in place of the node above it"
+accepts = "more"
+caught_by = [
+    "root/value_on_the_way/last_sibling_leaf_00000000",
+    "root/value_on_the_way/last_sibling_bit_08",
+    "root/value_on_the_way/last_sibling_leaf_a5c37e19",
+]
+replace = 'return node;'
+with = 'return bytes16(path[496:512]);'
+
+[[mutant]]
+name = "root_byte_{{j:02}}_not_compared"
+mistake = "Byte {{j}} of the root isn't compared"
+accepts = "more"
+caught_by = ["root/changed_bit/root_byte_{{j:02}}_leaf_00000000"]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = 'return codeword && ((reached ^ bytes16(publicKey)) & ~(bytes16(bytes1(0xff)) >> (8 * {{j}}))) == 0;'
+each.j = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+
+[[mutant]]
+name = "root_{{end}}_bit_not_compared"
+mistake = "The {{end}} bit of the root isn't compared"
+accepts = "more"
+caught_by = [
+    "root/changed_bit/root_{{end}}_bit_leaf_00000000",
+    "root/changed_bit/root_{{end}}_bit_leaf_ffffffff",
+    "root/changed_bit/root_{{end}}_bit_leaf_a5c37e19",
+]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = 'return codeword && ((reached ^ bytes16(publicKey)) & ~{{mask}}) == 0;'
+each.end = ["first", "last"]
+each.mask = ["bytes16(bytes1(0x80))", "bytes16(uint128(1))"]
+
+[[mutant]]
+name = "root_compared_on_its_{{half}}_half"
+mistake = "The root is compared on its {{half}} 8 bytes"
+accepts = "more"
+caught_by = ["root/changed_bit/root_byte_{{other:02}}_leaf_00000000", "root/changed_bit/root_{{end}}_bit_"]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = 'return codeword && bytes8(reached{{shift}}) == bytes8(bytes16(publicKey){{shift}});'
+each.half = ["first", "last"]
+each.shift = ["", " << 64"]
+each.other = [8, 7]
+each.end = ["last", "first"]
+
+[[mutant]]
+name = "difference_of_the_roots_folded_in_{{parts}}"
+mistake = "The {{parts}} of the difference of the two roots are xored before it is tested"
+accepts = "more"
+caught_by = ["root/folded_halves/same_bit_in_{{case}}", "root/folded_halves/same_bytes_in_{{case}}"]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = '''
+uint128 difference = uint128(reached ^ bytes16(publicKey));
+        return codeword && ({{folded}}) == 0;'''
+each.parts = ["halves", "quarters"]
+each.case = ["both_halves", "four_quarters"]
+each.folded = [
+    "uint64(difference >> 64) ^ uint64(difference)",
+    "uint32(difference >> 96) ^ uint32(difference >> 64) ^ uint32(difference >> 32) ^ uint32(difference)",
+]
+
+[[mutant]]
+name = "difference_of_the_roots_folded_in_bytes"
+mistake = "The 16 bytes of the difference of the two roots are xored before it is tested"
+accepts = "more"
+caught_by = ["root/folded_halves/same_bit_in_every_byte"]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = '''
+uint128 difference = uint128(reached ^ bytes16(publicKey));
+        uint8 folded;
+        for (uint256 i; i < 16; i++) {
+            folded ^= uint8(difference >> (8 * i));
+        }
+        return codeword && folded == 0;'''
+
+[[mutant]]
+name = "zero_root_is_any_root"
+mistake = "A key whose root is zeros is taken for one with no root, which every signature reaches"
+accepts = "more"
+caught_by = [
+    "root/zero_root/zero_root_leaf_00000000",
+    "root/zero_root/zero_root_leaf_ffffffff",
+    "root/zero_root/zero_root_leaf_a5c37e19",
+]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = 'return codeword && (reached == bytes16(publicKey) || bytes16(publicKey) == 0);'
+
+[[mutant]]
+name = "zero_key_is_no_key"
+mistake = "A key of 32 zero bytes is taken for no key, which every signature is under"
+accepts = "more"
+caught_by = ["root/zero_key/zero_key"]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = 'return codeword && (reached == bytes16(publicKey) || publicKey == 0);'
+
+[[mutant]]
+name = "halves_of_the_key_swapped"
+mistake = "The root is read from the second half of the key and the parameter from the first"
+accepts = "more"
+caught_by = [
+    "root/swapped_halves_of_key/swapped_halves_leaf_00000000",
+    "root/swapped_halves_of_key/swapped_halves_leaf_ffffffff",
+    "root/swapped_halves_of_key/swapped_halves_leaf_a5c37e19",
+]
+[[mutant.edit]]
+replace = 'bytes16 parameter = bytes16(publicKey << 128);'
+with = 'bytes16 parameter = bytes16(publicKey);'
+[[mutant.edit]]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = 'return codeword && reached == bytes16(publicKey << 128);'
+
+[[mutant]]
+name = "no_root_check"
+mistake = "The root that the path reaches isn't compared with the root of the key"
+accepts = "more"
+caught_by = [
+    "leanvm/changed_byte/verify_reject_first_chain_value",
+    "leanvm/changed_byte/verify_reject_last_chain_value",
+    "leanvm/changed_byte/verify_reject_first_path_node",
+    "leanvm/changed_byte/verify_reject_last_path_node",
+    "leanvm/changed_byte/verify_reject_root",
+    "tampered/other_codeword",
+    "tampered/chain_value_bit",
+    "tampered/sibling_bit/last_sibling_zeros_",
+    "transplant/walked_chain",
+    "transplant/swapped_chain_values",
+    "transplant/swapped_siblings",
+    "transplant/two_signatures/path_of_",
+    "transplant/two_signatures/chain_values_of_",
+    "full_key/two_signatures/path_of_",
+    "full_key/two_signatures/chain_values_of_",
+    "root/zero_root",
+    "root/zero_key",
+    "root/changed_bit",
+    "root/folded_halves",
+    "root/swapped_children",
+    "root/value_on_the_way",
+    "root/refilled",
+]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = 'return codeword;'
+
+# --- The key ----------------------------------------------------------------------------------
+
+[[mutant]]
+name = "parameter_{{end}}_ignored"
+mistake = "The {{bit}} of the parameter is ignored"
+accepts = "more"
+caught_by = [
+    "tampered/parameter_bit/parameter_{{end}}_leaf_00000000",
+    "tampered/parameter_bit/parameter_{{end}}_leaf_ffffffff",
+    "tampered/parameter_bit/parameter_{{end}}_leaf_a5c37e19",
+]
+replace = 'bytes16 parameter = bytes16(publicKey << 128);'
+either = [
+    'bytes16 parameter = bytes16(publicKey << 128) & ~{{mask}};',
+    'bytes16 parameter = bytes16(publicKey << 128) | {{mask}};',
+]
+each.end = ["first_byte", "last_byte"]
+each.bit = ["low bit of the first byte", "high bit of the last byte"]
+each.mask = ["bytes16(uint128(1) << 120)", "bytes16(uint128(0x80))"]
+
+# --- Everything -------------------------------------------------------------------------------
+
+[[mutant]]
+name = "no_check_but_the_size"
+mistake = "Every signature of 1556 bytes verifies"
+accepts = "more"
+caught_by = [
+    "leanvm/changed_byte/verify_reject_leaf_index",
+    "leanvm/changed_byte/verify_reject_randomizer",
+    "leanvm/changed_byte/verify_reject_public_param",
+    "leanvm/changed_byte/verify_reject_message",
+    "tampered/other_key/other_seed_",
+    "tampered/other_key/other_range_",
+    "tampered/other_message",
+    "transplant/two_signatures/randomizer_of_",
+    "transplant/two_signatures/index_of_",
+    "full_key/two_signatures/randomizer_of_",
+    "full_key/two_signatures/index_of_",
+    "length/old_size/two_layer_first_1556",
+    "degenerate/same_byte/zeros",
+    "degenerate/same_byte/ones",
+]
+replace = 'return codeword && reached == bytes16(publicKey);'
+with = 'return true;'
+
+# --- Signatures that verify, with unusual bytes -----------------------------------------------
+
+[[mutant]]
+name = "randomizer_of_{{byte}}_rejected"
+mistake = "A randomizer of {{byte}} is taken for one that isn't there"
+accepts = "less"
+caught_by = ["valid/unusual_bytes/randomizer_{{byte}}"]
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = '''
+if (signature.length != SIGNATURE_LENGTH) return false;
+        if (bytes16(signature[4:20]) == {{value}}) return false;'''
+each.byte = ["zeros", "ones"]
+each.value = ["0", "~bytes16(0)"]
+
+[[mutant]]
+name = "message_of_{{byte}}_rejected"
+mistake = "A message of {{byte}} is taken for one that isn't there"
+accepts = "less"
+caught_by = ["valid/unusual_bytes/message_{{byte}}"]
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = '''
+if (signature.length != SIGNATURE_LENGTH) return false;
+        if (message == {{value}}) return false;'''
+each.byte = ["zeros", "ones"]
+each.value = ["0", "~bytes32(0)"]
+
+[[mutant]]
+name = "parameter_of_{{byte}}_rejected"
+mistake = "A parameter of {{byte}} is taken for one that isn't there"
+accepts = "less"
+caught_by = ["valid/unusual_bytes/parameter_{{byte}}"]
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = '''
+if (signature.length != SIGNATURE_LENGTH) return false;
+        if (bytes16(publicKey << 128) == {{value}}) return false;'''
+each.byte = ["zeros", "ones"]
+each.value = ["0", "~bytes16(0)"]
+
+[[mutant]]
+name = "chain_value_of_{{byte}}_rejected"
+mistake = "A chain value of {{byte}} is taken for one that isn't there"
+accepts = "less"
+caught_by = ["valid/unusual_bytes/{{case}}"]
+replace = 'bytes16 value = bytes16(values[16 * i:16 * i + 16]);'
+with = '''
+bytes16 value = bytes16(values[16 * i:16 * i + 16]);
+            require(value != {{value}});'''
+each.byte = ["zeros", "ones"]
+each.value = ["0", "~bytes16(0)"]
+each.case = ["chain_values_zeros", "all_ones"]
+
+[[mutant]]
+name = "sibling_of_{{byte}}_rejected"
+mistake = "A sibling of {{byte}} is taken for one that isn't there"
+accepts = "less"
+caught_by = ["valid/unusual_bytes/{{case}}"]
+replace = 'node = parent(parameter, e, level, node, bytes16(path[16 * level:16 * level + 16]));'
+with = '''
+bytes16 sibling = bytes16(path[16 * level:16 * level + 16]);
+            require(sibling != {{value}});
+            node = parent(parameter, e, level, node, sibling);'''
+each.byte = ["zeros", "ones"]
+each.value = ["0", "~bytes16(0)"]
+each.case = ["siblings_zeros", "all_ones"]
+
+[[mutant]]
+name = "last_sibling_of_zeros_rejected"
+mistake = "A last sibling of zeros is taken for one that isn't there"
+accepts = "less"
+caught_by = ["valid/unusual_bytes/last_sibling_zeros", "valid/unusual_bytes/siblings_zeros"]
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = '''
+if (signature.length != SIGNATURE_LENGTH) return false;
+        if (bytes16(signature[1540:1556]) == 0) return false;'''
+
+[[mutant]]
+name = "sibling_equal_to_its_node_rejected"
+mistake = "A sibling that is equal to its node is rejected"
+accepts = "less"
+caught_by = ["valid/unusual_bytes/siblings_equal_to_nodes"]
+replace = 'node = parent(parameter, e, level, node, bytes16(path[16 * level:16 * level + 16]));'
+with = '''
+bytes16 sibling = bytes16(path[16 * level:16 * level + 16]);
+            require(sibling != node);
+            node = parent(parameter, e, level, node, sibling);'''
+
+[[mutant]]
+name = "root_with_a_zero_{{end}}_byte_rejected"
+mistake = "A root whose {{end}} byte is zero is taken for one that isn't set"
+accepts = "less"
+caught_by = ["valid/zero_in_root/root_{{end}}_byte_zero"]
+replace = 'if (signature.length != SIGNATURE_LENGTH) return false;'
+with = '''
+if (signature.length != SIGNATURE_LENGTH) return false;
+        if (publicKey[{{place}}] == 0) return false;'''
+each.end = ["first", "last"]
+each.place = [0, 15]
