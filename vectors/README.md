@@ -98,6 +98,7 @@ So a case with `codeword` alone passes every other check, and one with `root` al
 
 A test that replays the cases should read this list, and fail on a case that the list has and the directory doesn't, or the other way around.
 It should also name the suites and the families that it expects.
+The tests in Solidity of leanxmss-evm-verifier name every case, with its leaf and the checks that it fails, in `contracts/test/helpers/LeanXmssSuites.sol`.
 
 ## Keys
 
@@ -247,10 +248,11 @@ xmss/sums.sh
 
 No case is edited by hand: `cargo run --release -- vectors --check` fails unless the files are the ones that it would write, and CI runs it.
 
-The outputs have two checks that share no code with each other, and CI runs both on every case:
+The outputs have three checks that share no code with each other, and CI runs them on every case:
 
 - leanVM's Rust `verify`, with `cargo run --release -- check ../vectors/cases.json ../vectors/leanxmss_pop.json`. It also computes each entry of `leanxmss_pop.json` again from its bytes.
 - The `verify` of leanVM's statement in Lean, with `xmss/leanvm-verify.sh`.
+- The two verifiers in Solidity of `contracts/`, with `forge test`. The one with loops also finds the checks that `fails` has for each case, and the values of each trace.
 
 ## What the vectors don't cover
 

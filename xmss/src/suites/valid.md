@@ -35,8 +35,8 @@ With `--check` it fails unless the files are the ones it would write.
 CI runs that, so nobody edits a case by hand.
 
 The output of a case is what leanVM's Rust `verify` answers for it.
-The `verify` of leanVM's statement in Lean gives the same outputs, with `xmss/leanvm-verify.sh`.
-CI runs both on these files.
+The `verify` of leanVM's statement in Lean gives the same outputs, with `xmss/leanvm-verify.sh`, and so do the two verifiers in Solidity of `contracts/`, with `forge test`.
+CI runs the three on these files.
 
 Every seed, message and value is the hash of a public label, so no key here is a secret and a run gives the bytes of the run before.
 
