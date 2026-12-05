@@ -3,7 +3,7 @@ pragma solidity 0.8.38;
 
 import {Test} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
-import {LeanXmssHarness} from "./LeanXmss.t.sol";
+import {LeanXmssHarness} from "./helpers/LeanXmssHarnesses.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
 /// Calls a contract and returns the gas that call's frame used.
@@ -14,7 +14,7 @@ contract Meter {
     function measure(address to, bytes calldata data) external returns (uint256) {
         (bool ok,) = to.call(data);
         require(ok);
-        return vm.lastCallGas().gasTotalUsed;
+        return vm.lastFrameGas().gasTotalUsed;
     }
 }
 
@@ -41,15 +41,14 @@ contract VerifyGasTest is Test {
         ];
         uint32[3] memory leaves = [0, 0xffffffff, 0xa5c37e19];
         for (uint256 i; i < paths.length; i++) {
-            LeanXmssVectors.VerifyCase memory c =
-                LeanXmssVectors.loadCase(string.concat(LeanXmssVectors.VECTORS, paths[i]));
+            LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(paths[i]);
             assertEq(LeanXmssHarness(harness).signatureIndex(c.signature), leaves[i], paths[i]);
             bytes memory data = abi.encodeCall(
                 LeanXmssHarness.verify, (bytes32(c.publicKey), bytes32(c.message), c.signature)
             );
             (bool ok, bytes memory ret) = harness.call(data);
             assertTrue(ok && abi.decode(ret, (bool)), paths[i]);
-            vm.snapshotGasLastCall(group, string.concat("transaction ", paths[i]));
+            vm.snapshotGasLastFrame(group, string.concat("transaction ", paths[i]));
             vm.snapshotValue(
                 group, string.concat("execution ", paths[i]), meter.measure(harness, data)
             );

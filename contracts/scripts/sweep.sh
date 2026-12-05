@@ -4,7 +4,7 @@
 #     contracts/scripts/sweep.sh [--from <leaf>] [--count <n>] [--key <name>] [--part <i>/<n>]
 #
 # The generator in xmss/ signs a message at each leaf of the window, under one key that is
-# pruned to the window, with leanVM. Then test_Sweep, in test/VerifierConformance.t.sol, runs
+# pruned to the window, with leanVM. Then test_Sweep, in test/VerifierConformance.sol, runs
 # each verifier that has the test on every signature. It fails unless the verifier accepts all
 # of them, at the leaves of the window in order.
 #
