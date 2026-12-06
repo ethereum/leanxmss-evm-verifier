@@ -23,11 +23,12 @@ leanXMSS is specified in [leanVM](https://github.com/leanEthereum/leanVM). This 
 follows the release in [`vectors/leanvm/RELEASE`](vectors/leanvm/RELEASE), where the scheme is
 one XMSS tree of height 32, with a public key of 32 bytes and a signature of 1556.
 
-sys-asm and the genesis generator of the devnets still have the scheme of the release before:
-two layers of trees of height 16, with a signature of 2404 bytes. Until they have the new one,
-the tests of sys-asm's bytecode are skipped here, and so are the registrations on a devnet on a
-pull request. [`contracts/test/sys-asm/PENDING`](contracts/test/sys-asm/PENDING) and
-[`devnet/PENDING`](devnet/PENDING) say what each one waits for.
+The bytecode of sys-asm that is tested here is the one of the commit in
+[`contracts/test/sys-asm/COMMIT`](contracts/test/sys-asm/COMMIT). The genesis generator of the
+devnets still has the contracts of the release before: two layers of trees of height 16, with a
+signature of 2404 bytes. Until its released image has the new ones, the registrations on a
+devnet are skipped on a pull request, and [`devnet/PENDING`](devnet/PENDING) says what they
+wait for.
 
 | Directory | Contents |
 | --- | --- |

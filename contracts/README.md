@@ -16,8 +16,8 @@ each contract checks that itself, before it runs the verifier, which takes any l
 
 sys-asm tests that verifier and its contracts with the vectors of [`vectors/`](../vectors/),
 which it copies. In the other direction, `scripts/copy-wrapper.sh` copies the bytecode of that
-verifier here, behind a test wrapper, and `test/SysAsmWrapper.t.sol` runs it on the tests that
-the two verifiers in Solidity pass. [The tests](#the-tests) has more on them.
+verifier here, behind its test wrappers, and `test/SysAsmWrapper.t.sol` runs it on the tests
+that the two verifiers in Solidity pass. [The tests](#the-tests) has more on them.
 
 ## The proof of possession
 
@@ -89,11 +89,11 @@ verifier under test behind one function. A contract for each verifier runs it:
 | --- | --- |
 | `VerifierWithLoopsTest` | `test/helpers/LeanXmssReference.sol` |
 | `UnrolledVerifierTest` | `src/LeanXmss.sol` |
-| `SysAsmWrapperTest` | The bytecode of the verifier of sys-asm, behind its test wrapper |
+| `SysAsmWrapperTest`, `SysAsmBuilderOffsetsTest`, `SysAsmValidatorOffsetsTest` | The bytecode of the verifier of sys-asm, behind each of the three builds of its test wrapper |
 
-The three run the same tests:
+The five run the same tests:
 
-- The 754 cases of [`vectors/`](../vectors/), one test per suite. A verifier has to give the
+- The 755 cases of [`vectors/`](../vectors/), one test per suite. A verifier has to give the
   output of each one.
 - The cases that verify take each of the 64 chains at each of its four digits, over the cases
   at leaf 0 and again over the ones at the other leaves. So every branch of an unrolled
@@ -120,37 +120,40 @@ Some tests are for one verifier:
   which the generator writes from leanVM's functions.
 - The unrolled verifier leaves the memory of its caller as it was, gives the same answer over
   memory full of `0xff`, and never takes more gas than [its bound](#gas-of-a-verification).
-- The wrapper rejects calldata of every other size. A rejection is a revert with no data and
-  with gas left, since a halt on a bad jump would read as a rejection too. Its code has no
-  opcode that reads or writes state.
+- A build of the wrapper rejects calldata of every other size. A rejection is a revert with no
+  data and with gas left, since a halt on a bad jump would read as a rejection too. No call
+  takes more gas than [the bound of the build](#gas-of-a-verification), and with less gas than
+  a verification takes a build never returns 1. Its code has the opcodes of a list and no
+  other, and none of them reads or writes state.
 
 The other test files:
 
 | File | What it tests |
 | --- | --- |
 | `test/Vectors.t.sol` | `test/helpers/LeanXmssSuites.sol` names every case, by suite and family, with its leaf and the checks that it fails. The list, `cases.json` and the directories have to be the same cases, so a test can't pass on a list that the generator cut short |
-| `test/LeanXmssParts.t.sol` | The codeword check and the address of a node of the path, on any input. Neither has a hash in it, and signatures only reach a few of the digests that the check takes. The script that writes the verifier writes the two alone too, in `test/helpers/LeanXmssParts.sol`, from the same text |
+| `test/LeanXmssParts.t.sol` | The codeword check and the address of a node of the path, on any input. Neither has a hash in it, and signatures only reach a few of the digests that the check takes. The script that writes the verifier writes the two alone too, in `test/helpers/LeanXmssParts.sol`, from the same text. `SysAsmCodewordCheckTest`, in `test/SysAsmWrapper.t.sol`, runs the tests of the codeword check on the one of sys-asm, which sys-asm assembles alone behind a wrapper |
 | `test/LeanXmss.t.sol` | `signatureIndex`, which reads the leaf index of a signature without verifying it |
 | `test/ProofOfPossession.t.sol` | [The requests](#the-proof-of-possession) of `leanxmss_pop.json` |
 | `test/VerifyGas.t.sol` | The [gas snapshot](#gas-of-a-verification) |
 
 ### The long run
 
-`forge test` takes seconds. On the unrolled verifier it changes every bit and swaps every two
-parts of three cases: at leaf 0, at the last leaf and at a leaf with mixed bits. The verifier
-with loops takes 10G gas for every changed bit of one case, so by default it changes two bits
-of each part and swaps the parts that are next to each other. The `deep` profile is the long
-run:
+`forge test` takes seconds. On the unrolled verifier and on each build of the wrapper of
+sys-asm it changes every bit and swaps every two parts of three cases: at leaf 0, at the last
+leaf and at a leaf with mixed bits. The verifier with loops takes 10G gas for every changed bit
+of one case, so by default it changes two bits of each part and swaps the parts that are next
+to each other. The `deep` profile is the long run:
 
 ```sh
 FOUNDRY_PROFILE=deep forge test --fuzz-seed <seed>
 ```
 
-On the unrolled verifier it changes every bit and swaps every two parts of each of the 232
-cases that verify. On the one with loops it does that for those three cases, and the shorter
-test for the 232. The fuzz tests run up to 10,000 times, where they run up to 256. It takes
-about 4 minutes on 16 threads. The workflow `nightly` runs it each night with a new seed, which
-it prints. A night that fails opens an issue with the seed, and
+On the unrolled verifier and on each build it changes every bit and swaps every two parts of
+each of the 233 cases that verify. On the one with loops it does that for those three cases,
+and the shorter test for the 233. The fuzz tests run up to 10,000 times, where they run up to
+256. It takes about 8 minutes on 16 threads. The workflow `nightly` runs it each
+night with a new seed, which it prints, in a job for the verifiers in Solidity and one for each
+build of the wrapper. A night that fails opens an issue with the seed, and
 `gh workflow run nightly.yml -f seed=<seed>` runs it again.
 
 ### The mutants
@@ -178,42 +181,136 @@ CI runs the first command, which takes half a minute on 16 cores. The workflow `
 the second one, which takes 15 minutes of CPU time and prints every case that catches each
 mutant.
 
-### A window of consecutive leaves
+### The mutants of the bytecode
 
-`test_Sweep` runs a verifier on a signature at each leaf of a window of consecutive leaves,
-which leanVM signs under one key. The signatures aren't committed, so the test only runs when
-it is asked to. `scripts/sweep.sh` signs a window with the generator in [`xmss/`](../xmss/),
-and runs the test on the two verifiers in Solidity:
+sys-asm has no second verifier to put mistakes in, so the mutants of its verifier are made on
+the bytes. `scripts/bytecode-mutants.py` takes each build of the wrapper and changes one thing:
+
+- a bit of the constant of a push, for every bit of every push but the targets of jumps,
+- an opcode, for another one that takes and leaves as many words, like `AND` for `OR`, `SHL`
+  for `SHR` or `DUP2` for `DUP3`,
+- a `JUMPI`, which never jumps or always does.
+
+That is 3,606 mutants of the first build and 3,768 of each of the other two. A mutant runs on
+the 755 cases, the ones that verify first, and it is caught when it answers one otherwise than
+the build: it returns the word 1 where the build reverts, or the other way, or it takes all
+its gas, or reverts with data. The wrapper of the codeword check has 637 more, which run on
+digests of every sum.
 
 ```sh
-./scripts/sweep.sh                                     # the first 2^15 leaves
-./scripts/sweep.sh --from 0xfffff000 --count 0x1000    # another window, here the last leaves
-./scripts/sweep.sh --key <name>                        # another key
-./scripts/sweep.sh --part 3/8                          # the third of 8 parts of the window
+python3 scripts/bytecode-mutants.py                  # fails unless the survivors are the listed ones
+python3 scripts/bytecode-mutants.py --show <regex>   # also prints what the mutants of that name do
+python3 scripts/bytecode-mutants.py --update         # writes the list again, after new bytecode
 ```
 
-The default window takes 53 MB and about 45 minutes of CPU time to sign, 3 and a half on 16
-cores, and the test a minute and a half more. The workflow `every reserved leaf` runs it, in
-one job. Its name and its window are from the two-layer verifier of sys-asm, which only
-accepted those leaves. On a pull request it does nothing while `test/sys-asm/PENDING` exists,
-and a run that someone starts always runs: `gh workflow run every-reserved-leaf.yml`.
+954 of the 11,779 survive. `test/sys-asm/mutants.toml` lists them in 89 entries, each with one
+of three ends and the reason for it, and the script checks them:
+
+- `same`: it is the same program. The `OR` of two words with no bit in common is their `ADD`,
+  a bit of a mask over a place that is always zero changes nothing, and so on.
+- `guard`: it is in the check that a build with offsets makes of its memory after the
+  verifier, which passes for every input.
+- `offsets`: it makes the loop over the chains run more passes. They change no answer, and
+  they write memory past the end that the verifier declares, which the first build can't see.
+  The script checks that the two builds with offsets catch the same change.
+
+A survivor with no end is a missing case, and one was. The geas reads the four digits of a
+byte of the digest with masks. With `LT` in place of the `AND` that tests the last of them, it
+is wrong for a byte of exactly `0x40` and for no other, and no valid case had that byte. The
+vectors have it now, in `valid/digest_byte_40`.
+
+The gas of an input doesn't count as a catch. The tests have the gas of each valid case to
+the unit, but those numbers are fitted to the code, and a mistake that was there from the start
+would have its gas in them. CI runs the script, which takes 11 seconds on 16 cores after the
+build.
+
+### The mutants of the two contracts
+
+The contracts are what gets deployed, and the wrappers are other programs around the same
+verifier. A contract only gives the verifier leaf 0, so no request can show what its copy of
+the verifier does at another leaf. `scripts/contract-mutants.py` finds the verifier in each
+contract by matching its instructions with the ones of the build of the wrapper for that
+contract. It fails unless they are the whole verifier of the build, the same but for where the
+jumps go, and then the mutants of the bytecode are what judges them. Every other instruction
+of a contract gets mutants here: the size of a request, the check of the leaf, the message of
+a proof, the fee and the queue.
+
+```sh
+python3 scripts/contract-mutants.py <path to sys-asm>
+```
+
+The judge is the test contract that sys-asm has for each contract, at the commit of
+`test/sys-asm/COMMIT`, which takes the runtime under test from an environment variable. The
+script runs forge for each of 6,101 mutants: first on a few tests that most mutants fail, and
+last on the fuzz tests for 5,000 runs. That takes 21 minutes on 16 cores, so it isn't part of
+`ci`. The workflow `contract mutants` runs it when the copied bytecode, the script or the list
+of survivors changes.
+
+103 survive, and `test/sys-asm/contract-mutants.toml` lists them, each with the reason why it
+is the same program for every call that a contract can get. A survivor that isn't one is a
+test that sys-asm lacks. The first run had 10 of those, for two gaps. The test of the sizes
+of a request sent one size and stopped, so a contract that takes a request cut short passed.
+And no test sent calldata of another size with no value, which a contract has to reject and a
+mutant answered with the fee. sys-asm has both tests now.
+
+### Windows of consecutive leaves
+
+`test_Sweep` runs a verifier on a signature at each leaf of windows of consecutive leaves, which
+leanVM signs, each window under a key of its own. The signatures aren't committed, so the test
+only runs when it is asked to. `scripts/sweep.sh` signs the windows with the generator in
+[`xmss/`](../xmss/), and runs the test on the five verifiers:
+
+```sh
+./scripts/sweep.sh                                     # 23 windows over the whole tree
+./scripts/sweep.sh --from 0xfffff000 --count 0x1000    # one window, here the last leaves
+./scripts/sweep.sh --key <name>                        # other keys
+```
+
+The vectors have a case at each leaf that a path can go wrong at alone, each under a key of
+one leaf. The sweep is a sample of the leaves around them, under keys whose siblings are real
+below the size of a window: the first 2,048 leaves, which go across `2^k` for k up to 10, then
+1,024 leaves across `2^k` for each k from 11 to 31, half of them on each side, and the last
+1,024, up to `0xffffffff`. That is 24,576 signatures, in 39 MB. They take 25 minutes of CPU
+time to sign, 2 on 16 cores, and the test a minute more, most of it on the verifier with
+loops. The workflow `nightly` runs the sweep each night, and
+`gh workflow run nightly.yml -f key=<name>` runs it under other keys.
 
 ### The verifier of sys-asm
 
 `test/SysAsmWrapper.t.sol` runs the tests above on the verifier of sys-asm. sys-asm replays the
 committed cases on it and has no other verifier to compare it with, so this is where its
-bytecode runs on signatures that a test builds, on every changed bit of a case and on calldata
-of every size.
+bytecode runs on signatures that a test builds, on every changed bit of a case and on the
+sweep.
 
-The bytecode is the test wrapper that sys-asm assembles around the verifier, in
-`test/sys-asm/leanxmss_test/main.hex`, and `test/sys-asm/COMMIT` has the commit it was copied
-from. The tests say nothing about a later commit. The wrapper takes
-`key (32) ‖ message (32) ‖ signature (1556)`, and returns the word 1 or reverts with no data.
+sys-asm assembles the verifier behind a test wrapper, in three builds, and
+`scripts/copy-wrapper.sh` copies their bytecode to `test/sys-asm/`:
 
-The committed wrapper is still the one of the two-layer scheme, which rejects every signature
-of 1556 bytes, and so is `scripts/copy-wrapper.sh`, which copied it. So these tests are skipped
-while `test/sys-asm/PENDING` exists, and CI prints a warning for it. They come back when
-sys-asm has the verifier for one tree.
+| Build | Calldata | How it runs the verifier |
+| --- | --- | --- |
+| `leanxmss_test` | `key (32) ‖ message (32) ‖ signature (1556)` | In new memory |
+| `leanxmss_builder_test` | `message (32) ‖ 16 bytes ‖ key (32) ‖ signature (1556)` | With the offsets that the builder contract gives it, in memory full of `0xff` |
+| `leanxmss_validator_test` | `message (32) ‖ 16 bytes ‖ key (32) ‖ 32 bytes ‖ signature (1556)` | The same for the validator contract |
+
+A build returns the word 1 for a signature that verifies, and reverts with no data for anything
+else. A contract runs the verifier after other code wrote memory, with the key at offset 48 of
+its calldata, and only at leaf 0. The last two builds run it as a contract does, at every
+leaf. They don't read the 16 bytes or the 32, and they revert with data if the verifier touches
+memory past the end that it declares, which fails every test here.
+
+The script also copies `leanxmss_codeword_test`, which wraps the codeword check alone, and the
+runtime of the two contracts, `pq_builder_registrations` and `pq_validator_registrations`,
+which the mutants of the contracts and the script of the devnet compare with.
+
+```sh
+./scripts/copy-wrapper.sh <path to sys-asm>           # after `make build` there
+./scripts/copy-wrapper.sh --check <path to sys-asm>   # writes nothing
+```
+
+`test/sys-asm/COMMIT` has the commit that the files are from, and the tests say nothing about
+a later one. The script takes the files of the commit that is checked out, after it assembled
+the sources of that commit again with its Makefile and its geas. A copy can't say by itself
+that it is what the commit gives, so the job `sys-asm` of CI fetches sys-asm at that commit and
+runs the script with `--check`.
 
 ## Gas of a verification
 
@@ -249,6 +346,25 @@ model again after a change of the verifier.
 Those numbers are for a call in new memory. When its caller has allocated memory, `verify`
 copies what it writes over and puts it back, which adds up to 559 gas for 4 kB.
 
+The verifier of sys-asm has one loop for the path, with the same code on both sides and at
+every level, and no code for index zero. So its gas doesn't depend on the leaf, and its model
+is one number and the chains. `test/SysAsmWrapper.t.sol` has it for each build, with the same
+tests:
+
+| Build | Every chain at digit 2 or 3 | The bound |
+| --- | --- | --- |
+| `leanxmss_test` | 17,023 gas | 17,052 gas |
+| `leanxmss_builder_test`, `leanxmss_validator_test` | 18,917 gas | 18,946 gas |
+
+A chain at digit 0 takes 21 gas off and one at digit 1 adds 1, so the bound is with 29 chains
+at digit 1. The builds with offsets pay 1,894 gas more for the fill of their memory and the
+check of it. Over the 24,576 signatures of the sweep the first build takes 16,731 to 17,021
+gas, at every leaf alike, and the unrolled verifier 11,280 to 13,814.
+
+A contract has the same verifier, so a proof of possession costs it about 17k gas to verify,
+where the unrolled verifier takes 11.4k at leaf 0. The geas is 714 bytes of a contract, and it
+has no code that only leaf 0 runs.
+
 A registration also pays the calldata of the signature. Its 1556 bytes cost up to 24,896 gas,
 at 16 gas per nonzero byte and 4 per zero byte, and 99,584 at the calldata floor of 64 gas per
 byte.
@@ -264,5 +380,6 @@ python3 scripts/gas-model.py           # the numbers of the gas model, after a c
 forge build
 forge test
 python3 scripts/mutants.py
+python3 scripts/bytecode-mutants.py
 forge fmt
 ```

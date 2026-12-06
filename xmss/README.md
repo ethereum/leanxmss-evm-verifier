@@ -129,11 +129,12 @@ have the chain ID in their seed.
 `sweep` signs at each leaf of a window of consecutive leaves, under one key:
 
 ```sh
-cargo run --release -- sweep --from 0 --count 4096 [--key <name>] [--part 3/8] --out <directory>
+cargo run --release -- sweep --from 0 --count 4096 [--key <name>] --out <directory>
 ```
 
-`contracts/scripts/sweep.sh` runs it and then the test that reads the signatures, and
-[`contracts/README.md`](../contracts/README.md#a-window-of-consecutive-leaves) has more on it.
+`contracts/scripts/sweep.sh` runs it on 23 windows over the whole tree and then the test that
+reads the signatures, and
+[`contracts/README.md`](../contracts/README.md#windows-of-consecutive-leaves) has more on it.
 
 ## To follow a newer spec
 
@@ -164,13 +165,18 @@ step to the sixth. The move to one tree took these steps, in this order:
 7. Run `contracts/scripts/mutants.py`. It stops on a row whose text the verifier with loops no
    longer has, and on a mutant that the new cases don't catch.
 8. Change what is downstream. The verifier that the registration contracts include is
-   `src/common/leanxmss.eas` in sys-asm, which copies the vectors from here again. Its test
-   wrapper is then copied here, with `contracts/scripts/copy-wrapper.sh`. The genesis generator
-   of the devnets gets the new contracts after that.
+   `src/common/leanxmss.eas` in sys-asm, which copies the vectors from here again. The
+   bytecode of its test wrappers and of the two contracts is then copied here, with
+   `contracts/scripts/copy-wrapper.sh`. `contracts/scripts/gas-model.py` gives the gas of each
+   wrapper, and `contracts/scripts/bytecode-mutants.py --update` the mutants of the new
+   bytecode that no case catches. Each one needs a reason, or a new case. The genesis
+   generator of the devnets gets the new contracts after that.
 
-sys-asm and the genesis generator follow later than this repository. Until they do,
-`contracts/test/sys-asm/PENDING` skips the tests of the wrapper and `devnet/PENDING` the
-registrations on a devnet, and CI says so on every run.
+sys-asm and the genesis generator follow later than this repository. In between, the tests of
+`contracts/test/SysAsmWrapper.t.sol` fail on the old bytecode, so the move to one tree parked
+them behind a file until sys-asm had the new verifier. `devnet/PENDING` does the same for the
+registrations on a devnet, until the released image of the genesis generator has the new
+contracts.
 
 One case is signed under leanVM's test key, with the one-time key that the generator computes
 from the public seed of that key. The generator has two functions of leanVM that aren't public
