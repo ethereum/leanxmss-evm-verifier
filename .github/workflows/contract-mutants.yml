@@ -6,6 +6,10 @@ name: contract mutants
 # that commit, on the script and on the list of survivors, so it runs when one of them changes,
 # and when someone starts it:
 #   gh workflow run contract-mutants.yml
+#
+# Each contract has its job, so the two run at once. The script judges the mutants of a
+# contract with the tests of that contract alone, and checks the survivors of each one against
+# its own entries of the list, so a job says everything about its contract.
 on:
   pull_request:
     paths:
@@ -25,9 +29,14 @@ concurrency:
 
 jobs:
   contract-mutants:
-    name: mutants of the two contracts
+    name: mutants of the ${{ matrix.role }} contract
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
+    strategy:
+      # The mutants of a contract that fail don't stop the job of the other one.
+      fail-fast: false
+      matrix:
+        role: [validator, builder]
     steps:
       - uses: actions/checkout@v5
 
@@ -48,6 +57,6 @@ jobs:
       # A mutant is a contract with one change outside its verifier, and the tests of sys-asm
       # have to fail on it. The ones that pass have to be the ones of
       # test/sys-asm/contract-mutants.toml, each with the reason why.
-      - name: Mutants of the two contracts
-        timeout-minutes: 150
-        run: python3 contracts/scripts/contract-mutants.py "$RUNNER_TEMP/sys-asm"
+      - name: Mutants of the ${{ matrix.role }} contract
+        timeout-minutes: 75
+        run: python3 contracts/scripts/contract-mutants.py "$RUNNER_TEMP/sys-asm" --only ${{ matrix.role }}

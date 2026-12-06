@@ -244,7 +244,8 @@ The judge is the test contract that sys-asm has for each contract, at the commit
 script runs forge for each of 6,101 mutants: first on a few tests that most mutants fail, and
 last on the fuzz tests for 5,000 runs. That takes 21 minutes on 16 cores, so it isn't part of
 `ci`. The workflow `contract mutants` runs it when the copied bytecode, the script or the list
-of survivors changes.
+of survivors changes, in a job for each contract. `--only validator` or `--only builder` runs
+the mutants of one.
 
 103 survive, and `test/sys-asm/contract-mutants.toml` lists them, each with the reason why it
 is the same program for every call that a contract can get. A survivor that isn't one is a
