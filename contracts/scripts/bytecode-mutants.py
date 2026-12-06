@@ -37,7 +37,6 @@ It writes the tests to mutants/bytecode/, which git ignores, and forge builds an
 that as its test directory, so no other build or test sees them.
 """
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -46,7 +45,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from evm_mutants import around, entries_of, fail, mutants_of, read_list, twin, write_list  # noqa: E402
+from evm_mutants import around, fail, judged, listed, mutants_of, read_code, settle, twin  # noqa: E402
 
 CONTRACTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILDS = ["leanxmss_test", "leanxmss_builder_test", "leanxmss_validator_test"]
@@ -75,12 +74,6 @@ HEADER = [
     "# The mutants of the bytecode of sys-asm that no input catches, which",
     "# scripts/bytecode-mutants.py checks. Its header says what a mutant is and what an end is.",
 ]
-
-
-def read_code(build):
-    with open(os.path.join(CONTRACTS, "test/sys-asm", build, "main.hex")) as file:
-        text = file.read().strip()
-    return bytes.fromhex(text), hashlib.sha256(text.encode()).hexdigest()
 
 
 def write_tests(mutants):
@@ -174,15 +167,15 @@ def main():
     parser.add_argument("--only", choices=BUILDS + [CODEWORD])
     parser.add_argument("--show")
     args = parser.parse_args()
+    if args.update and args.only:
+        fail("--update is for every build")
 
     codes, hashes = {}, {}
     for build in BUILDS + [CODEWORD]:
-        codes[build], hashes[build] = read_code(build)
+        codes[build], hashes[build] = read_code(os.path.join(CONTRACTS, "test/sys-asm"), build)
     mutants = {build: mutants_of(codes[build], CLASSES) for build in BUILDS + [CODEWORD]}
     path = os.path.join(CONTRACTS, LIST)
-    listed_hashes, reasons, ends = read_list(path)
-    if not args.update and listed_hashes != hashes:
-        fail(f"{LIST} is for other bytecode: run the script with --update, and give each new survivor an end")
+    reasons, ends = listed(path, LIST, hashes, args.update)
 
     running = [args.only] if args.only else BUILDS + [CODEWORD]
     start = time.monotonic()
@@ -196,7 +189,7 @@ def main():
                 at = int(name.split()[0], 16)
                 print(f"{build}: {name}: {what} {'' if number is None else number}: {around(codes[build], at)}")
 
-    wrong, survivors = [], {}
+    survivors = {}
     for build in running:
         caught = dict.fromkeys(["accepts", "rejects", "halts", "other"], 0)
         for mutant in mutants[build]:
@@ -212,40 +205,24 @@ def main():
             f"take all their gas ({caught['halts']}) or do something else ({caught['other']})."
         )
 
-    for (build, name), mutant in survivors.items():
-        text = around(codes[build], mutant["at"])
-        end, reason = ends.get((build, name), ("", ""))
-        if (build, name) not in ends and not args.update:
-            wrong.append(f"{name} survives in {build}, and {LIST} doesn't have it: {text}")
-        elif end not in ENDS:
-            wrong.append(f"{name} in {build} has no end: {text}")
-        elif reason not in reasons:
-            wrong.append(f"{name} in {build}: no reason {reason!r} in {LIST}")
-        elif end == "offsets":
-            if build != BUILDS[0]:
-                wrong.append(f"{name} in {build}: the end `offsets` is for a survivor of {BUILDS[0]} alone")
-            for other in BUILDS[1:]:
-                there = twin(codes[build], mutant, codes[other])
-                if other in running and did[other, there][0] == "survives":
-                    wrong.append(f"{name}: the same change isn't caught in {other}, as {there}")
-    entries = entries_of(survivors, ends, codes)
+    def offsets(build, name, mutant, end):
+        """What is wrong with a survivor whose end is `offsets`: it has to be of the first build,
+        and the same change has to be caught in the two builds with offsets."""
+        if end != "offsets":
+            return []
+        wrong = []
+        if build != BUILDS[0]:
+            wrong.append(f"{name} in {build}: the end `offsets` is for a survivor of {BUILDS[0]} alone")
+        for other in BUILDS[1:]:
+            there = twin(codes[build], mutant, codes[other])
+            if other in running and did[other, there][0] == "survives":
+                wrong.append(f"{name}: the same change isn't caught in {other}, as {there}")
+        return wrong
 
-    for build, name in ends:
-        if build in running and (build, name) not in survivors and not args.update:
-            wrong.append(f"{name} is in {LIST} for {build}, and an input catches it now")
-
-    if args.update:
-        if args.only:
-            fail("--update is for every build")
-        write_list(path, HEADER, hashes, reasons, entries)
-        print(f"wrote {LIST} with {len(entries)} entries")
+    wrong, entries = judged(LIST, survivors, codes, running, reasons, ends, ENDS, args.update, "an input", offsets)
     total = sum(len(mutants[build]) for build in running)
-    print(f"{total} mutants in {seconds:.0f} s. {len(survivors)} survive, in {len(entries)} entries of the list.")
-    if wrong:
-        for line in wrong:
-            print(line)
-        fail(f"{len(wrong)} things are wrong with the survivors")
-    print("The survivors are the listed ones, each with an end that holds.")
+    summary = f"{total} mutants in {seconds:.0f} s. {len(survivors)} survive, in {len(entries)} entries of the list."
+    settle(path, LIST, HEADER, hashes, reasons, entries, wrong, args.update, summary)
 
 
 if __name__ == "__main__":

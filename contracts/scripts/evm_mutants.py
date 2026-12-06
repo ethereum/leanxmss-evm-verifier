@@ -1,5 +1,5 @@
 """What scripts/bytecode-mutants.py and scripts/contract-mutants.py share: the mutants of a runtime,
-made on its bytes, and the list of the ones that survive.
+made on its bytes, the list of the ones that survive, and the check of a run against that list.
 
 A mutant is a runtime with one change:
 
@@ -14,8 +14,12 @@ A mutant is a runtime with one change:
     on the stack, and the mutant would fail for that and not for an input.
 
 A list of survivors is a TOML file with the hash of each runtime, the reasons, and an entry for
-each instruction that has a change which survives.
+each instruction that has a change which survives. A run fails unless its survivors are the
+listed ones, each with an end that its script knows and a reason that the list has. --update
+writes the list again for the bytecode that is there: it keeps the ends of the entries that are
+still survivors, and a new one gets no end, which fails until someone gives it one.
 """
+import hashlib
 import json
 import os
 import re
@@ -37,6 +41,13 @@ JUMP, JUMPI, JUMPDEST, POP = CODES["jump"], CODES["jumpi"], CODES["jumpdest"], C
 
 def fail(message):
     sys.exit(f"{os.path.basename(sys.argv[0])}: {message}")
+
+
+def read_code(directory, name):
+    """The runtime in `<directory>/<name>/main.hex`, and the SHA-256 of the text of that file."""
+    with open(os.path.join(directory, name, "main.hex")) as file:
+        text = file.read().strip()
+    return bytes.fromhex(text), hashlib.sha256(text.encode()).hexdigest()
 
 
 def name_of(opcode):
@@ -290,3 +301,53 @@ def entries_of(survivors, ends, codes):
                 if (runtime, f"{entry['at']} {change}") not in survivors:
                     fail(f"{entry['at']} {change} survives in some of {entry['builds']} and not in {runtime}")
     return entries
+
+
+def listed(path, label, hashes, update):
+    """The reasons and the ends of the list of survivors at `path`. Unless `update` is about to
+    write it again, the list has to be for the runtimes with those hashes."""
+    listed_hashes, reasons, ends = read_list(path)
+    if not update and listed_hashes != hashes:
+        fail(f"{label} is for other bytecode: run the script with --update, and give each new survivor an end")
+    return reasons, ends
+
+
+def judged(label, survivors, codes, running, reasons, ends, allowed, update, catcher, also=None):
+    """What is wrong with the survivors of a run, as lines, and their entries of the list.
+
+    A survivor has to be in the list, with an end among `allowed` and a reason that the list
+    has, and `also` can find more that is wrong with one. An entry of the list for a runtime of
+    `running` has to survive still: `catcher` is what catches it otherwise. With `update` the
+    list is about to be written from the run, so a survivor that it lacks and an entry that is
+    caught aren't wrong."""
+    wrong = []
+    for (runtime, name), mutant in survivors.items():
+        text = around(codes[runtime], mutant["at"])
+        end, reason = ends.get((runtime, name), ("", ""))
+        if (runtime, name) not in ends and not update:
+            wrong.append(f"{name} survives in {runtime}, and {label} doesn't have it: {text}")
+        elif end not in allowed:
+            wrong.append(f"{name} in {runtime} has no end: {text}")
+        elif reason not in reasons:
+            wrong.append(f"{name} in {runtime}: no reason {reason!r} in {label}")
+        elif also:
+            wrong += also(runtime, name, mutant, end)
+    entries = entries_of(survivors, ends, codes)
+    for runtime, name in ends:
+        if runtime in running and (runtime, name) not in survivors and not update:
+            wrong.append(f"{name} is in {label} for {runtime}, and {catcher} catches it now")
+    return wrong, entries
+
+
+def settle(path, label, header, hashes, reasons, entries, wrong, update, summary):
+    """Writes the list with `update`, prints the summary of the run, and fails if anything is
+    wrong with the survivors."""
+    if update:
+        write_list(path, header, hashes, reasons, entries)
+        print(f"wrote {label} with {len(entries)} entries")
+    print(summary)
+    if wrong:
+        for line in wrong:
+            print(line)
+        fail(f"{len(wrong)} things are wrong with the survivors")
+    print("The survivors are the listed ones, each with an end that holds.")

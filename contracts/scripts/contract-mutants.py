@@ -41,7 +41,6 @@ of its tests.
 """
 import argparse
 import difflib
-import hashlib
 import json
 import os
 import re
@@ -52,8 +51,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from evm_mutants import (  # noqa: E402
-    JUMP, JUMPI, around, entries_of, fail, instructions, jump_targets, mutants_of, mutated, read_list,
-    write_list,
+    around, fail, instructions, judged, jump_targets, listed, mutants_of, mutated, read_code, settle,
 )
 
 CONTRACTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -95,10 +93,8 @@ def runtime_of(role):
     return f"pq_{role}_registrations"
 
 
-def read_code(name):
-    with open(os.path.join(CONTRACTS, "test/sys-asm", name, "main.hex")) as file:
-        text = file.read().strip()
-    return bytes.fromhex(text), hashlib.sha256(text.encode()).hexdigest()
+def read_runtime(name):
+    return read_code(os.path.join(CONTRACTS, "test/sys-asm"), name)
 
 
 def tokens(code):
@@ -121,8 +117,8 @@ def verifier_in(role):
     """Where the verifier is in a contract, as the offsets of its first byte and of the byte
     after it. It is the longest run of instructions that the contract has in common with the
     build of the wrapper for it, and it has to have every hash of that build."""
-    contract, _ = read_code(runtime_of(role))
-    build, _ = read_code(f"leanxmss_{role}_test")
+    contract, _ = read_runtime(runtime_of(role))
+    build, _ = read_runtime(f"leanxmss_{role}_test")
     (mine, a), (theirs, b) = tokens(contract), tokens(build)
     match = difflib.SequenceMatcher(None, a, b, autojunk=False).find_longest_match()
     keccak = 0x20
@@ -163,7 +159,7 @@ def failed_tests(checkout, role, code, tier):
     return sorted(name.split("(")[0] for name, result in results.items() if result["status"] == "Failure")
 
 
-def judged(checkout, role, code):
+def judged_by_the_tests(checkout, role, code):
     """The tests of the first tier that catches a runtime, or none."""
     for tier in range(len(TIERS)):
         failed = failed_tests(checkout, role, "0x" + code.hex(), tier)
@@ -182,6 +178,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     parser.add_argument("--show")
     args = parser.parse_args()
+    if args.update and args.only:
+        fail("--update is for both contracts")
     checkout = os.path.abspath(args.checkout)
 
     with open(os.path.join(CONTRACTS, "test/sys-asm/COMMIT")) as file:
@@ -197,11 +195,9 @@ def main():
     codes, hashes, mutants = {}, {}, {}
     for role in ROLES:
         name = runtime_of(role)
-        codes[name], hashes[name] = read_code(name)
+        codes[name], hashes[name] = read_runtime(name)
     path = os.path.join(CONTRACTS, LIST)
-    listed_hashes, reasons, ends = read_list(path)
-    if not args.update and listed_hashes != hashes:
-        fail(f"{LIST} is for other bytecode: run the script with --update, and give each new survivor an end")
+    reasons, ends = listed(path, LIST, hashes, args.update)
 
     start = time.monotonic()
     did = {}
@@ -210,12 +206,14 @@ def main():
         first, last = verifier_in(role)
         mutants[name] = mutants_of(codes[name], CLASSES, lambda offset: not first <= offset < last)
         # The judge passes on the contract itself, from the variable, and fails on what isn't code.
-        if judged(checkout, role, codes[name]):
+        if judged_by_the_tests(checkout, role, codes[name]):
             fail(f"the tests of sys-asm fail on {name} as it is")
         if failed_tests(checkout, role, "0x", 0) != ["setUp"]:
             fail("the tests of sys-asm don't fail on an empty runtime")
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            results = pool.map(lambda mutant: judged(checkout, role, mutated(codes[name], mutant)), mutants[name])
+            results = pool.map(
+                lambda mutant: judged_by_the_tests(checkout, role, mutated(codes[name], mutant)), mutants[name]
+            )
             for done, (mutant, tests) in enumerate(zip(mutants[name], results), 1):
                 did[name, mutant["name"]] = tests
                 if done % 500 == 0 or done == len(mutants[name]):
@@ -228,42 +226,19 @@ def main():
                 at = int(mutant.split()[0], 16)
                 print(f"{name}: {mutant}: {', '.join(tests) or 'survives'}: {around(codes[name], at)}")
 
-    wrong, survivors = [], {}
-    for role in roles:
-        name = runtime_of(role)
+    survivors = {}
+    running = [runtime_of(role) for role in roles]
+    for name in running:
         for mutant in mutants[name]:
             if not did[name, mutant["name"]]:
                 survivors[name, mutant["name"]] = mutant
         left = sum(1 for other, _ in survivors if other == name)
         print(f"{name}: {len(mutants[name])} mutants, {left} survive.")
 
-    for (name, mutant_name), mutant in survivors.items():
-        text = around(codes[name], mutant["at"])
-        end, reason = ends.get((name, mutant_name), ("", ""))
-        if (name, mutant_name) not in ends and not args.update:
-            wrong.append(f"{mutant_name} survives in {name}, and {LIST} doesn't have it: {text}")
-        elif end not in ENDS:
-            wrong.append(f"{mutant_name} in {name} has no end: {text}")
-        elif reason not in reasons:
-            wrong.append(f"{mutant_name} in {name}: no reason {reason!r} in {LIST}")
-    entries = entries_of(survivors, ends, codes)
-    running = [runtime_of(role) for role in roles]
-    for name, mutant_name in ends:
-        if name in running and (name, mutant_name) not in survivors and not args.update:
-            wrong.append(f"{mutant_name} is in {LIST} for {name}, and a test catches it now")
-
-    if args.update:
-        if args.only:
-            fail("--update is for both contracts")
-        write_list(path, HEADER, hashes, reasons, entries)
-        print(f"wrote {LIST} with {len(entries)} entries")
+    wrong, entries = judged(LIST, survivors, codes, running, reasons, ends, ENDS, args.update, "a test")
     total = sum(len(mutants[name]) for name in running)
-    print(f"{total} mutants in {seconds:.0f} s. {len(survivors)} survive, in {len(entries)} entries of the list.")
-    if wrong:
-        for line in wrong:
-            print(line)
-        fail(f"{len(wrong)} things are wrong with the survivors")
-    print("The survivors are the listed ones, each with an end that holds.")
+    summary = f"{total} mutants in {seconds:.0f} s. {len(survivors)} survive, in {len(entries)} entries of the list."
+    settle(path, LIST, HEADER, hashes, reasons, entries, wrong, args.update, summary)
 
 
 if __name__ == "__main__":
