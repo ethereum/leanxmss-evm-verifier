@@ -5,12 +5,13 @@ import {LeanXmss} from "../src/LeanXmss.sol";
 import {LeanXmssBuilder} from "./helpers/LeanXmssBuilder.sol";
 import {LeanXmssHarness, LeanXmssMemoryHarness} from "./helpers/LeanXmssHarnesses.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
-import {SolidityVerifierConformance} from "./VerifierConformance.sol";
+import {GasModelConformance} from "./GasModelConformance.sol";
+import {SolidityVerifierConformance, VerifierConformance} from "./VerifierConformance.sol";
 
 /// Runs the tests of `VerifierConformance` on the unrolled verifier, `src/LeanXmss.sol`, and has
 /// the tests of what only that verifier does: it works at fixed memory addresses, over the
 /// memory of its caller, and it has a bound on its gas.
-contract UnrolledVerifierTest is SolidityVerifierConformance {
+contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformance {
     // --- What a verification costs ------------------------------------------------------------
     //
     // The gas is the one of the frame of `verify` behind its harness, with the ABI decoding, in
@@ -46,105 +47,45 @@ contract UnrolledVerifierTest is SolidityVerifierConformance {
     function verifies(bytes32 key, bytes32 message, bytes memory signature)
         internal
         view
-        override
+        override(SolidityVerifierConformance, VerifierConformance)
         returns (bool accepted)
     {
         accepted = super.verifies(key, message, signature);
         assertLe(vm.lastFrameGas().gasTotalUsed, GAS_BOUND);
     }
 
-    /// What chain `chain` adds to the gas at a digit. It is counted against chains at digits 2
-    /// and 3 that take the same steps, which add nothing. The digits of a codeword sum to 133,
-    /// so every signature that verifies has the same 59 chain steps, and a step costs the same
-    /// wherever it is. What differs is the tests that a chain makes to find its digit: one at 3,
-    /// two at 2, and three at 1 and at 0. Three steps in one chain take one test fewer than in
-    /// three chains, which is the 21 gas of a chain at digit 0. The first chain has other
-    /// numbers, since the compiler lays it out in another way.
-    function chainGas(uint256 chain, uint256 digit) internal pure returns (int256) {
+    function acceptsForGas(LeanXmssVectors.VerifyCase memory c)
+        internal
+        view
+        override
+        returns (bool)
+    {
+        return super.verifies(bytes32(c.publicKey), bytes32(c.message), c.signature);
+    }
+
+    /// A chain makes tests to find its digit: one at 3, two at 2, and three at 1 and at 0.
+    /// Three steps in one chain take one test fewer than in three chains, which is the 21 gas
+    /// of a chain at digit 0, and a step costs the same wherever it is. The first chain has
+    /// other numbers, since the compiler lays it out in another way.
+    function chainGas(uint256 chain, uint256 digit) internal pure override returns (int256) {
         if (chain == 0) return [int256(-17), 6, 6, 0][digit];
         return [int256(-21), 1, 0, 0][digit];
     }
 
-    /// What a signature that verifies costs, from its leaf and the digits of its digest.
-    function modelGas(uint32 leaf, uint256[64] memory digits) internal pure returns (uint256) {
-        int256 gas = int256(GAS_AT_LEAF_ZERO);
-        if (leaf != 0) gas = int256(GAS_AT_ANOTHER_LEAF);
+    /// Leaf 0 has code of its own for the path. At another leaf each node that is a right
+    /// child, which is a bit of the index, adds the same.
+    function leafGas(uint32 leaf) internal pure override returns (uint256 gas) {
+        if (leaf == 0) return GAS_AT_LEAF_ZERO;
+        gas = GAS_AT_ANOTHER_LEAF;
         for (uint256 level; level < 32; level++) {
-            if ((leaf >> level) & 1 == 1) gas += int256(GAS_OF_A_RIGHT_CHILD);
-        }
-        for (uint256 chain; chain < digits.length; chain++) {
-            gas += chainGas(chain, digits[chain]);
-        }
-        return uint256(gas);
-    }
-
-    /// The model gives the gas of each of the 233 cases that verify, to the unit. They take
-    /// every chain at every digit and paths of every shape, so the model has what a verification
-    /// does. With `LEANXMSS_PRINT_GAS` the test prints what `scripts/gas-model.py` reads.
-    function test_GasOfAValidCaseIsWhatTheModelGives() public {
-        bool print = vm.envOr("LEANXMSS_PRINT_GAS", false);
-        for (uint256 i; i < validPaths.length; i++) {
-            (uint256 gas, uint32 leaf, uint256[64] memory digits) = this.gasOfCase(validPaths[i]);
-            if (print) emit log_string(gasLine(gas, leaf, digits));
-            else assertEq(gas, modelGas(leaf, digits), validPaths[i]);
-        }
-    }
-
-    /// The gas that the verifier takes on a case that verifies, with its leaf and its digits.
-    /// It doesn't compare the gas with `GAS_BOUND`, as `verifies` does: after a change of the
-    /// verifier that takes more, `scripts/gas-model.py` reads the new numbers from here.
-    function gasOfCase(string calldata path)
-        external
-        view
-        returns (uint256 gas, uint32 leaf, uint256[64] memory digits)
-    {
-        LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(path);
-        bytes32 key = bytes32(c.publicKey);
-        assertTrue(super.verifies(key, bytes32(c.message), c.signature), path);
-        gas = vm.lastFrameGas().gasTotalUsed;
-        leaf = LeanXmssBuilder.leafOf(c.signature);
-        digits = loops.digits(
-            loops.messageDigest(
-                LeanXmssBuilder.parameterOf(key),
-                leaf,
-                bytes32(c.message),
-                LeanXmssBuilder.randomizerOf(c.signature)
-            )
-        );
-    }
-
-    /// `gas <gas> <leaf> <the 64 digits>`.
-    function gasLine(uint256 gas, uint32 leaf, uint256[64] memory digits)
-        internal
-        pure
-        returns (string memory line)
-    {
-        line = string.concat("gas ", vm.toString(gas), " ", vm.toString(uint256(leaf)), " ");
-        for (uint256 chain; chain < digits.length; chain++) {
-            line = string.concat(line, vm.toString(digits[chain]));
+            if ((leaf >> level) & 1 == 1) gas += GAS_OF_A_RIGHT_CHILD;
         }
     }
 
     /// `GAS_BOUND` is the most that the model gives: at a leaf whose 32 nodes are right
-    /// children, for the digits that cost the most among the ones with 59 chain steps. The test
-    /// tries every digit of the first chain with every number of the other 63 chains at each
-    /// digit.
+    /// children, for the digits that cost the most among the ones with 59 chain steps.
     function test_GasBoundIsTheMostOfTheModel() public pure {
-        int256 most = type(int256).min;
-        for (uint256 first; first < 4; first++) {
-            // The other chains have the steps that the first one leaves.
-            uint256 steps = 59 - (3 - first);
-            for (uint256 zeros; 3 * zeros <= steps; zeros++) {
-                for (uint256 ones; 3 * zeros + 2 * ones <= steps; ones++) {
-                    uint256 twos = steps - 3 * zeros - 2 * ones;
-                    if (zeros + ones + twos > 63) continue;
-                    int256 gas = chainGas(0, first);
-                    gas += int256(zeros) * chainGas(1, 0) + int256(ones) * chainGas(1, 1);
-                    gas += int256(twos) * chainGas(1, 2);
-                    if (gas > most) most = gas;
-                }
-            }
-        }
+        int256 most = mostOfTheChains();
         // Six for the first chain at digit 1 or 2, and one for each of 29 chains at digit 1.
         assertEq(most, 35);
         assertEq(GAS_AT_ANOTHER_LEAF + 32 * GAS_OF_A_RIGHT_CHILD + uint256(most), GAS_BOUND);

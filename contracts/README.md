@@ -329,8 +329,9 @@ at leaf 0, at the last leaf and leanVM's test signature. CI runs the tests with
 | `verify` at the other leaves of the snapshot | 22,682 to 22,865 gas | 13,592 and 13,696 gas |
 
 The gas of a signature that verifies depends on its leaf and on the digits of its digest, and
-on nothing else. `test/UnrolledVerifier.t.sol` has a model of it, and a test that the model
-gives the gas of each of the 233 cases that verify, to the unit:
+on nothing else. `test/GasModelConformance.sol` has a model of it, and a test that the model
+gives the gas of each of the 233 cases that verify, to the unit. The numbers of the unrolled
+verifier are in `test/UnrolledVerifier.t.sol`:
 
 - 11,419 gas at leaf 0, where a proof of possession is, and 13,534 at another leaf, whose path
   takes the code for any index.

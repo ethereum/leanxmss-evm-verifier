@@ -5,6 +5,7 @@ import {LeanXmssBuilder} from "./helpers/LeanXmssBuilder.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 import {SysAsmBytecode} from "./helpers/SysAsm.sol";
 import {CodewordCheckConformance} from "./CodewordCheckConformance.sol";
+import {GasModelConformance} from "./GasModelConformance.sol";
 import {VerifierConformance} from "./VerifierConformance.sol";
 
 /// Runs the tests of `VerifierConformance` on the leanXMSS verifier of ethereum/sys-asm, which is
@@ -27,7 +28,7 @@ import {VerifierConformance} from "./VerifierConformance.sol";
 ///
 /// A build returns the word 1 for a signature that verifies, and reverts with no data for
 /// anything else.
-abstract contract SysAsmBuildConformance is VerifierConformance, SysAsmBytecode {
+abstract contract SysAsmBuildConformance is GasModelConformance, SysAsmBytecode {
     address internal constant WRAPPER = address(uint160(uint256(keccak256("leanxmss_test"))));
 
     /// The most that the chains add to the gas of a verification, which
@@ -146,87 +147,31 @@ abstract contract SysAsmBuildConformance is VerifierConformance, SysAsmBytecode 
     // on both sides, and no code for index zero. So the gas of a signature that verifies doesn't
     // depend on its leaf, and the chains are all the model has.
 
-    /// What a chain adds to the gas at a digit. It is counted against chains at digits 2 and 3
-    /// that take the same steps, which add nothing. The digits of a codeword sum to 133, so
-    /// every signature that verifies has the same 59 chain steps. What differs is the tests that
-    /// a chain makes to find its digit: one at 3, two at 2, and three at 1 and at 0, at 23 gas
-    /// each. Three steps in one chain take one test fewer than in three chains. And the step
-    /// that leaves position 2 is one gas cheaper than the other two, since its buffer is at
-    /// address 0, which a `PUSH0` gives.
-    function chainGas(uint256 digit) internal pure returns (int256) {
+    /// A chain makes tests to find its digit: one at 3, two at 2, and three at 1 and at 0, at
+    /// 23 gas each. Three steps in one chain take one test fewer than in three chains. And the
+    /// step that leaves position 2 is one gas cheaper than the other two, since its buffer is at
+    /// address 0, which a `PUSH0` gives. Every chain has the same code.
+    function chainGas(uint256, uint256 digit) internal pure override returns (int256) {
         return [int256(-21), 1, 0, 0][digit];
     }
 
-    /// What a signature that verifies costs, from the digits of its digest.
-    function modelGas(uint256[64] memory digits) internal pure returns (uint256) {
-        int256 gas = int256(gasOfAVerification());
-        for (uint256 chain; chain < digits.length; chain++) {
-            gas += chainGas(digits[chain]);
-        }
-        return uint256(gas);
+    function leafGas(uint32) internal pure override returns (uint256) {
+        return gasOfAVerification();
     }
 
-    /// The model gives the gas of each of the 233 cases that verify, to the unit. They are at
-    /// leaves of every shape and take every chain at every digit, so the model has what a
-    /// verification does. With `LEANXMSS_PRINT_GAS` the test prints what `scripts/gas-model.py`
-    /// reads.
-    function test_GasOfAValidCaseIsWhatTheModelGives() public {
-        bool print = vm.envOr("LEANXMSS_PRINT_GAS", false);
-        for (uint256 i; i < validPaths.length; i++) {
-            (uint256 gas, uint32 leaf, uint256[64] memory digits) = this.gasOfCase(validPaths[i]);
-            if (print) emit log_string(gasLine(gas, leaf, digits));
-            else assertEq(gas, modelGas(digits), validPaths[i]);
-        }
+    function acceptsForGas(LeanXmssVectors.VerifyCase memory c)
+        internal
+        view
+        override
+        returns (bool)
+    {
+        return wrapperAccepts(WRAPPER, input(c.publicKey, c.message, c.signature));
     }
 
     /// `GAS_OF_THE_CHAINS_AT_MOST` is the most that the model gives for the chains, over the
-    /// digits with 59 chain steps: each number of the 64 chains at digits 0 and 1, with the rest
-    /// of the steps at digit 2.
+    /// digits with 59 chain steps.
     function test_GasBoundIsTheMostOfTheModel() public pure {
-        int256 most = type(int256).min;
-        for (uint256 zeros; 3 * zeros <= 59; zeros++) {
-            for (uint256 ones; 3 * zeros + 2 * ones <= 59; ones++) {
-                uint256 twos = 59 - 3 * zeros - 2 * ones;
-                if (zeros + ones + twos > 64) continue;
-                int256 gas = int256(zeros) * chainGas(0) + int256(ones) * chainGas(1);
-                gas += int256(twos) * chainGas(2);
-                if (gas > most) most = gas;
-            }
-        }
-        assertEq(uint256(most), GAS_OF_THE_CHAINS_AT_MOST);
-    }
-
-    /// The gas that the build takes on a case that verifies, with its leaf and its digits.
-    function gasOfCase(string calldata path)
-        external
-        view
-        returns (uint256 gas, uint32 leaf, uint256[64] memory digits)
-    {
-        LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(path);
-        bytes32 key = bytes32(c.publicKey);
-        assertTrue(wrapperAccepts(WRAPPER, input(c.publicKey, c.message, c.signature)), path);
-        gas = vm.lastFrameGas().gasTotalUsed;
-        leaf = LeanXmssBuilder.leafOf(c.signature);
-        digits = loops.digits(
-            loops.messageDigest(
-                LeanXmssBuilder.parameterOf(key),
-                leaf,
-                bytes32(c.message),
-                LeanXmssBuilder.randomizerOf(c.signature)
-            )
-        );
-    }
-
-    /// `gas <gas> <leaf> <the 64 digits>`.
-    function gasLine(uint256 gas, uint32 leaf, uint256[64] memory digits)
-        internal
-        pure
-        returns (string memory line)
-    {
-        line = string.concat("gas ", vm.toString(gas), " ", vm.toString(uint256(leaf)), " ");
-        for (uint256 chain; chain < digits.length; chain++) {
-            line = string.concat(line, vm.toString(digits[chain]));
-        }
+        assertEq(uint256(mostOfTheChains()), GAS_OF_THE_CHAINS_AT_MOST);
     }
 
     /// With less gas than a verification takes, the build never returns the word 1: at each gas

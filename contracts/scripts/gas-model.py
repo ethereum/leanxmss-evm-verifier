@@ -7,8 +7,9 @@ at digits 0 and 1, with three more for the first chain, which the compiler lays 
 a codeword sum to 133, so every such signature has the same 59 chain steps. So what a chain adds is counted
 against a chain that takes the same steps at digits 2 and 3, which add nothing.
 
-The builds of the verifier of sys-asm have the same test, in test/SysAsmWrapper.t.sol. Their path is one loop, so
-for them the two leaves cost the same, a right child adds nothing and the first chain is as the others.
+The model and its test are in test/GasModelConformance.sol, and each test contract gives its numbers. The builds
+of the verifier of sys-asm have theirs in test/SysAsmWrapper.t.sol. Their path is one loop, so for them the two
+leaves cost the same, a right child adds nothing and the first chain is as the others.
 
 `test_GasOfAValidCaseIsWhatTheModelGives` checks the numbers on every case that verifies. After a change of the
 verifier it fails, and this script gives the new numbers: it runs that test with LEANXMSS_PRINT_GAS, which makes
