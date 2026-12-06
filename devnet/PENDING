@@ -1,9 +1,10 @@
 The image of ethereum-genesis-generator that registrations.sh names by default, in
 GENESIS_GENERATOR, has the registration contracts of the two-layer leanXMSS, which take
 signatures of 2404 bytes. This repository signs proofs of leanXMSS with one tree of height 32,
-of 1556 bytes, and those contracts reject every one of them.
+of 1556 bytes, for the contracts of sys-asm in contracts/test/sys-asm. registrations.sh stops
+on that image before it sends anything, since the code at the two addresses isn't theirs.
 
 While this file exists, the workflow `devnet registrations` does nothing on a pull request. A
 run that someone starts still runs, and with `generator_ref` it has the contracts of a pull
 request of the genesis generator. Remove the file once GENESIS_GENERATOR names an image with
-the contracts for one tree.
+the contracts of sys-asm that are tested here.

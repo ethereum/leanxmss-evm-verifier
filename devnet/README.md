@@ -26,34 +26,46 @@ summary of its job has what was registered.
 
 The released image of the genesis generator still has the contracts of the two-layer leanXMSS,
 which take signatures of 2404 bytes and reject every proof that is signed here. So the script
-fails with that image, at its first valid proof. While [`PENDING`](PENDING) exists, the
-workflow does nothing on a pull request. A run that someone starts still runs, and
-[Versions](#versions) says how to start one with the contracts of a pull request of the genesis
-generator.
+stops with that image, before it sends anything: the code at the two addresses isn't the one
+of sys-asm that this repository tests. While [`PENDING`](PENDING) exists, the workflow does
+nothing on a pull request. A run that someone starts still runs, and [Versions](#versions)
+says how to start one with the contracts of a pull request of the genesis generator.
 
 ## What it checks
 
 The script starts a devnet with [Kurtosis](https://github.com/kurtosis-tech/kurtosis) and
 [ethereum-package](https://github.com/ethpandaops/ethereum-package), with one node of each of
-geth, Nethermind, Besu, Reth and Erigon, all of them with Lighthouse. Then the generator in
-[`xmss/`](../xmss/) signs three proofs of possession for the chain ID of the devnet, and the
-signatures that a registration must reject.
+geth, Nethermind, Besu, Reth and Erigon, all of them with Lighthouse. It first compares the
+code at the address of each contract with the runtime of sys-asm in
+[`contracts/test/sys-asm`](../contracts/test/sys-asm), and stops if they differ. Then the
+generator in [`xmss/`](../xmss/) writes the file of proofs of possession for the chain ID of
+the devnet, as it writes [`vectors/leanxmss_pop.json`](../vectors/leanxmss_pop.json) for the
+tests.
 
-Each contract gets ten requests, each one in a transaction:
+Each contract gets every request of that file, each one in a transaction, and one more:
 
-- The three valid proofs. Each one has to log its record, `sender ‖ bls_pubkey ‖ pq_data`, and
-  be in the queue, in the storage slots that the system call will read.
-- Four requests that are right in everything but their leaf, which is 1, 2^8, 2^16 and 2^31: a
-  bit in each byte of the index. Their signatures verify, so the contract's check of the leaf
-  is what rejects them.
-- A proof without the domain.
-- A proof for another chain, the one with the chain ID after the devnet's.
-- A valid proof that pays one wei less than the fee.
+- The four that register: three proofs, and one whose last sibling is zeros. Each one has to
+  log its record, `sender ‖ bls_pubkey ‖ pq_data`, and be in the queue, in the storage slots
+  that the system call will read.
+- The 57 that a contract has to reject, each one built for a mistake that a contract can make.
+  32 are right in everything but their leaf, which is `2^k` for each bit of the index, and
+  3 more are at leaves with several bits. Their signatures verify, so the contract's check of
+  the leaf is what rejects them. 15 sign what a wrong computation of the message gives, like
+  the message without the domain or with the next chain ID. 2 have a digest that isn't a
+  codeword, 3 reach another root than the key's, and 2 are proofs for other chains. The
+  [README of the vectors](../vectors/README.md#proofs-of-possession) has each one.
+- A proof that registers, with one wei less than the fee.
 
-The last seven have to revert. Their transactions are sent with a fixed gas limit, so they are
-in blocks too, and every client executes them.
+A validator's request has 32 bytes that the proof doesn't sign, and each one is sent with the
+`pqData` of its entry. The file for the devnet leaves out the two-layer proof of the vectors,
+whose message is the one of chain 31337.
 
-At the end every client must have the blocks of the 20 transactions, with the same hash. A
+The 58 that don't register have to revert. Their transactions are sent with a fixed gas limit,
+so they are in blocks too, and every client executes them. An account sends 16 requests at a
+time and waits for their blocks, since geth and reth give a sender 16 slots in their pool by
+default.
+
+At the end every client must have the blocks of the 124 transactions, with the same hash. A
 client whose EVM gave another result for a request would have rejected its block.
 
 ## What it doesn't check
