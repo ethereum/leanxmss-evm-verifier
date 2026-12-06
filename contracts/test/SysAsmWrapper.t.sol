@@ -23,8 +23,8 @@ import {VerifierConformance} from "./VerifierConformance.sol";
 /// its calldata and the signature at 80 or 112, and it runs the verifier after other code wrote
 /// memory. It also only gives it leaf 0. So the other two builds have the offsets of each
 /// contract, and they run the verifier at every leaf in memory full of `0xff`. They revert with
-/// data if the verifier touches memory past the end that it declares, which fails every test
-/// here.
+/// data if the verifier touches memory past the end that it declares, whether it accepts the
+/// signature or not, which fails every test here.
 ///
 /// A build returns the word 1 for a signature that verifies, and reverts with no data for
 /// anything else.
@@ -213,14 +213,14 @@ contract SysAsmWrapperTest is SysAsmBuildConformance {
         return WRAPPER_BUILD;
     }
 
-    /// ADD, MUL, ISZERO, AND, OR, XOR, BYTE, SHL, SHR, KECCAK256, CALLDATALOAD, CALLDATASIZE,
+    /// ADD, MUL, AND, OR, XOR, BYTE, SHL, SHR, KECCAK256, CALLDATALOAD, CALLDATASIZE,
     /// CALLDATACOPY, POP, MSTORE, JUMPI, JUMPDEST, RETURN and REVERT.
     function opcodes() internal pure override returns (bytes memory) {
-        return hex"0102151617181a1b1c203536375052575bf3fd";
+        return hex"01021617181a1b1c203536375052575bf3fd";
     }
 
     function gasOfAVerification() internal pure override returns (uint256) {
-        return 17_023;
+        return 16_831;
     }
 
     // --- Signatures that a test builds -------------------------------------------------------
@@ -266,7 +266,7 @@ abstract contract SysAsmOffsetsConformance is SysAsmBuildConformance {
     /// The ones of the first build and NOT, MLOAD and MSIZE, which fill memory with `0xff` and
     /// check what the verifier left of it.
     function opcodes() internal pure override returns (bytes memory) {
-        return hex"010215161718191a1b1c20353637505152575b59f3fd";
+        return hex"0102161718191a1b1c20353637505152575b59f3fd";
     }
 
     /// A build gives the answer of a case whatever the bytes that it doesn't read are: zeros,
@@ -301,7 +301,7 @@ contract SysAsmBuilderOffsetsTest is SysAsmOffsetsConformance {
     }
 
     function gasOfAVerification() internal pure override returns (uint256) {
-        return 18_917;
+        return 18_565;
     }
 
     // --- Signatures that a test builds -------------------------------------------------------
@@ -344,7 +344,7 @@ contract SysAsmValidatorOffsetsTest is SysAsmOffsetsConformance {
     }
 
     function gasOfAVerification() internal pure override returns (uint256) {
-        return 18_917;
+        return 18_565;
     }
 
     // --- Signatures that a test builds -------------------------------------------------------

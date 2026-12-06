@@ -178,10 +178,10 @@ the bytes. `scripts/bytecode-mutants.py` takes each build of the wrapper and cha
   for `SHR` or `DUP2` for `DUP3`,
 - a `JUMPI`, which never jumps or always does.
 
-That is 3,606 mutants of the first build and 3,768 of each of the other two. A mutant runs on
+That is 3,476 mutants of the first build and 3,710 of each of the other two. A mutant runs on
 the 755 cases, the ones that verify first, and it is caught when it answers one otherwise than
 the build: it returns the word 1 where the build reverts, or the other way, or it takes all
-its gas, or reverts with data. The wrapper of the codeword check has 637 more, which run on
+its gas, or reverts with data. The wrapper of the codeword check has 620 more, which run on
 digests of every sum.
 
 ```sh
@@ -190,13 +190,13 @@ python3 scripts/bytecode-mutants.py --show <regex>   # also prints what the muta
 python3 scripts/bytecode-mutants.py --update         # writes the list again, after new bytecode
 ```
 
-954 of the 11,779 survive. `test/sys-asm/mutants.toml` lists them in 89 entries, each with one
+858 of the 11,516 survive. `test/sys-asm/mutants.toml` lists them in 92 entries, each with one
 of three ends and the reason for it, and the script checks them:
 
 - `same`: it is the same program. The `OR` of two words with no bit in common is their `ADD`,
   a bit of a mask over a place that is always zero changes nothing, and so on.
 - `guard`: it is in the check that a build with offsets makes of its memory after the
-  verifier, which passes for every input.
+  verifier, whether the verifier accepted or not, which passes for every input.
 - `offsets`: it makes the loop over the chains run more passes. They change no answer, and
   they write memory past the end that the verifier declares, which the first build can't see.
   The script checks that the two builds with offsets catch the same change.
@@ -217,10 +217,11 @@ The contracts are what gets deployed, and the wrappers are other programs around
 verifier. A contract only gives the verifier leaf 0, so no request can show what its copy of
 the verifier does at another leaf. `scripts/contract-mutants.py` finds the verifier in each
 contract by matching its instructions with the ones of the build of the wrapper for that
-contract. It fails unless they are the whole verifier of the build, the same but for where the
-jumps go, and then the mutants of the bytecode are what judges them. Every other instruction
-of a contract gets mutants here: the size of a request, the check of the leaf, the message of
-a proof, the fee and the queue.
+contract. It fails unless they are the whole verifier of the build: the same instructions,
+with jumps that go as far. The jumps that leave the verifier when it rejects go to the label
+of its caller, which is another one in a contract. Then the mutants of the bytecode are what
+judges them. Every other instruction of a contract gets mutants here: the size of a request,
+the check of the leaf, the message of a proof, the fee and the queue.
 
 ```sh
 python3 scripts/contract-mutants.py <path to sys-asm>
@@ -234,7 +235,7 @@ last on the fuzz tests for 5,000 runs. That takes 21 minutes on 16 cores, so it 
 of survivors changes, in a job for each contract. `--only validator` or `--only builder` runs
 the mutants of one.
 
-103 survive, and `test/sys-asm/contract-mutants.toml` lists them, each with the reason why it
+101 survive, and `test/sys-asm/contract-mutants.toml` lists them, each with the reason why it
 is the same program for every call that a contract can get. A survivor that isn't one is a
 test that sys-asm lacks. The first run had 10 of those, for two gaps. The test of the sizes
 of a request sent one size and stopped, so a contract that takes a request cut short passed.
@@ -342,16 +343,16 @@ tests:
 
 | Build | Every chain at digit 2 or 3 | The bound |
 | --- | --- | --- |
-| `leanxmss_test` | 17,023 gas | 17,052 gas |
-| `leanxmss_builder_test`, `leanxmss_validator_test` | 18,917 gas | 18,946 gas |
+| `leanxmss_test` | 16,831 gas | 16,860 gas |
+| `leanxmss_builder_test`, `leanxmss_validator_test` | 18,565 gas | 18,594 gas |
 
 A chain at digit 0 takes 21 gas off and one at digit 1 adds 1, so the bound is with 29 chains
-at digit 1. The builds with offsets pay 1,894 gas more for the fill of their memory and the
-check of it. Over the 24,576 signatures of the sweep the first build takes 16,731 to 17,021
+at digit 1. The builds with offsets pay 1,734 gas more for the fill of their memory and the
+check of it. Over the 24,576 signatures of the sweep the first build takes 16,539 to 16,829
 gas, at every leaf alike, and the unrolled verifier 11,280 to 13,814.
 
 A contract has the same verifier, so a proof of possession costs it about 17k gas to verify,
-where the unrolled verifier takes 11.4k at leaf 0. The geas is 714 bytes of a contract, and it
+where the unrolled verifier takes 11.4k at leaf 0. The geas is 690 bytes of a contract, and it
 has no code that only leaf 0 runs.
 
 A registration also pays the calldata of the signature. Its 1556 bytes cost up to 24,896 gas,
