@@ -1,0 +1,796 @@
+# The mutants of the bytecode of sys-asm that no input catches, which
+# scripts/bytecode-mutants.py checks. Its header says what a mutant is and what an end is.
+#
+# An entry is an instruction of one or two runtimes, at the offset `at`, in hex. `around` has
+# it in brackets, between the instructions around it. `changes` has the changes of it that
+# survive: a bit of what it pushes, counted from the low end, with `bits 3-7` for each bit
+# from 3 to 7, another opcode in its place, or a jumpi that never or always jumps.
+
+# The SHA-256 of the main.hex of each runtime that the list is for.
+[sha256]
+leanxmss_test = "4108122e08755abe84fd74458b6a04afd58f77c8a4ad50e73606422a2a0137cd"
+leanxmss_builder_test = "ea9f8689a89a3daf011eb31b48682f0723f6a9e690a994d1a6847c665339c60f"
+leanxmss_validator_test = "92c43ad8690abdd762e4701b36339a2966a11da15fd09e67274ed23c3fb152ac"
+leanxmss_codeword_test = "f471faa740af6a8117e4aa5ee30dabd28d0055af537e1bd54c94eb20513170b9"
+
+# Why the survivors have the end that they have.
+[reasons]
+no_common_bit = """
+The two words have no bit in common, so OR, ADD and XOR give the same word. They are parts of
+the first word of a hash input, each at bits of its own: the parameter, the index of a leaf or
+of a node, the level of a node and the type of the hash.
+"""
+not_zero = """
+The jump that follows is taken when the word isn't zero, and the XOR and the SUB of two words
+are zero for the same pairs of words.
+"""
+counter_reaches_bound = """
+A loop goes on while its counter differs from a bound, and the counter starts below the bound
+and goes up in steps that reach it exactly. So "differs", which is the XOR, and "below", which
+is the GT, say the same for every value that the counter takes.
+"""
+pointer_multiple_of_32 = """
+The pointer to a chain is a multiple of 32 there, after the first and after the third chain of
+a pass. So its bit of value 16 is clear, and adding 16 to it, ORing it with 16 and XORing it
+with 16 give the same.
+"""
+side_is_0_or_16 = """
+The side of a node is a word that is 0 or 16, and it is XORed with 0x20 and with 0x30 to give
+the places of the node and of its sibling. 0x20 has the bit of value 16 clear, so XOR, OR and
+ADD give the same. 0x30 has it set, so XOR and SUB do.
+"""
+mask_over_zeros = """
+The mask takes the bits of the index of a node from the first word of the hash input of the
+node below, shifted by one bit to the right or by 15 to the left. The bit of the mask that
+changes is at a place where that shifted word is always zero: the zeros that end an address,
+the bits of the level that are zero below level 32, the bytes after the level, and the zeros
+that the shift to the left brings in. The word of level 32 is the last one and is never
+shifted. Bit 64 of the first mask is the exception: the shifted word has a one there, from the
+type of the hash, and the word that it is ORed into has that one too.
+"""
+sum_of_two_digits = """
+The mask takes the low half of each byte of a word whose half bytes are each the sum of two
+digits, which is 6 at most. So the bit of value 8 of a half byte is always zero, in that word
+and in the same word shifted by 4 bits, and the mask takes the same with or without it.
+"""
+no_bit_7_in_threes = """
+The mask is applied to `threes`, which is the byte of four digits ANDed with itself shifted
+right by one bit. Its bit 7 is always zero, so a mask with that bit takes the same.
+"""
+high_bit_tested_before = """
+The mask takes the low bit of a digit, and the change adds the high bit of the same digit to
+it. The test before this one jumps when that high bit is set, so it is zero here.
+"""
+offset_of_no_bytes = """
+It is the offset of a revert of no bytes, which isn't read.
+"""
+no_memory_yet = """
+No memory was used when this instruction runs, so MSIZE is zero there, as the PUSH0 is. It runs
+at the start of a wrapper, or at the label that a wrapper jumps to when its calldata has
+another size. The wrapper of the codeword check uses no memory before it returns.
+"""
+memory_check = """
+After the verifier, a build with offsets checks that the size of memory is still the one that
+it filled, and that the last bytes of the fill are still 0xff. Otherwise it reverts with those
+bytes as data. The verifier of sys-asm leaves both as they were for every input, so the check
+never fails, the code that reverts with data never runs, and no input shows a change in either.
+What shows it is a verifier that writes too far: the mutants with the end `offsets` are caught
+by this check.
+"""
+more_passes = """
+The loop over the chains makes more passes, over bytes after the digest and after the 64 chain
+values. What they write is after the input of the leaf, so the answer is the same. It is also
+past the end of the memory that the verifier says it writes, which the first build can't see.
+"""
+
+[[survivor]]
+at = "0004"
+builds = ["leanxmss_test"]
+around = "calldatasize push2 0x0654 [xor] push2 0x02dd jumpi push1 0x20"
+changes = ["xor as sub"]
+end = "same"
+reason = "not_zero"
+
+[[survivor]]
+at = "000c"
+builds = ["leanxmss_test"]
+around = "jumpi push1 0x20 calldataload [push0] calldataload push1 0x80 shl"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "001b"
+builds = ["leanxmss_test"]
+around = "shr push1 0x60 shl [or] swap2 push1 0x20 mstore"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "002c"
+builds = ["leanxmss_test"]
+around = "swap1 dup1 push9 0x0c0000000000000000 [or] push0 mstore push1 0x44"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "0057"
+builds = ["leanxmss_test"]
+around = "swap2 and add [push16 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f] dup2 push1 0x04 shr"
+changes = ["push16 bit 3", "push16 bit 7", "push16 bit 11", "push16 bit 15", "push16 bit 19", "push16 bit 23", "push16 bit 27", "push16 bit 31", "push16 bit 35", "push16 bit 39", "push16 bit 43", "push16 bit 47", "push16 bit 51", "push16 bit 55", "push16 bit 59", "push16 bit 63", "push16 bit 67", "push16 bit 71", "push16 bit 75", "push16 bit 79", "push16 bit 83", "push16 bit 87", "push16 bit 91", "push16 bit 95", "push16 bit 99", "push16 bit 103", "push16 bit 107", "push16 bit 111", "push16 bit 115", "push16 bit 119", "push16 bit 123", "push16 bit 127"]
+end = "same"
+reason = "sum_of_two_digits"
+
+[[survivor]]
+at = "0088"
+builds = ["leanxmss_test"]
+around = "push1 0x10 byte push1 0x85 [xor] push2 0x02cf jumpi dup2"
+changes = ["xor as sub"]
+end = "same"
+reason = "not_zero"
+
+[[survivor]]
+at = "0098"
+builds = ["leanxmss_test"]
+around = "jumpi dup2 push9 0x410000000000000000 [or] push0 mstore dup2"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "00a6"
+builds = ["leanxmss_test"]
+around = "mstore dup2 push9 0x210000000000000000 [or] push1 0x80 mstore dup2"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "00b5"
+builds = ["leanxmss_test"]
+around = "mstore dup2 push9 0x010000000000000000 [or] push2 0x0100 mstore dup2"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "00c5"
+builds = ["leanxmss_test"]
+around = "mstore dup2 push9 0x020000000000000000 [or] push2 0x0180 mstore push0"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "00df"
+builds = ["leanxmss_test"]
+around = "add calldataload dup4 [push1 0x01] and push2 0x0127 jumpi"
+changes = ["push1 bit 7"]
+end = "same"
+reason = "no_bit_7_in_threes"
+
+[[survivor]]
+at = "00ef"
+builds = ["leanxmss_test"]
+around = "push2 0x0118 jumpi dup3 [push1 0x01] and push2 0x0108 jumpi"
+changes = ["push1 bit 1"]
+end = "same"
+reason = "high_bit_tested_before"
+
+[[survivor]]
+at = "0130"
+builds = ["leanxmss_test"]
+around = "add mstore push1 0x10 [add] dup1 push1 0x54 add"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "pointer_multiple_of_32"
+
+[[survivor]]
+at = "0137"
+builds = ["leanxmss_test"]
+around = "add calldataload dup4 [push1 0x04] and push2 0x017f jumpi"
+changes = ["push1 bit 7"]
+end = "same"
+reason = "no_bit_7_in_threes"
+
+[[survivor]]
+at = "0147"
+builds = ["leanxmss_test"]
+around = "push2 0x0170 jumpi dup3 [push1 0x04] and push2 0x0160 jumpi"
+changes = ["push1 bit 3"]
+end = "same"
+reason = "high_bit_tested_before"
+
+[[survivor]]
+at = "018f"
+builds = ["leanxmss_test"]
+around = "add calldataload dup4 [push1 0x10] and push2 0x01d7 jumpi"
+changes = ["push1 bit 7"]
+end = "same"
+reason = "no_bit_7_in_threes"
+
+[[survivor]]
+at = "019f"
+builds = ["leanxmss_test"]
+around = "push2 0x01c8 jumpi dup3 [push1 0x10] and push2 0x01b8 jumpi"
+changes = ["push1 bit 5"]
+end = "same"
+reason = "high_bit_tested_before"
+
+[[survivor]]
+at = "01e0"
+builds = ["leanxmss_test"]
+around = "add mstore push1 0x10 [add] dup1 push1 0x54 add"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "pointer_multiple_of_32"
+
+[[survivor]]
+at = "01e7"
+builds = ["leanxmss_test"]
+around = "add calldataload dup4 [push1 0x40] and push2 0x022f jumpi"
+changes = ["push1 bit 7"]
+end = "same"
+reason = "no_bit_7_in_threes"
+
+[[survivor]]
+at = "01f7"
+builds = ["leanxmss_test"]
+around = "push2 0x0220 jumpi dup3 [push1 0x40] and push2 0x0210 jumpi"
+changes = ["push1 bit 7"]
+end = "same"
+reason = "high_bit_tested_before"
+
+[[survivor]]
+at = "023d"
+builds = ["leanxmss_test"]
+around = "pop pop dup1 [push2 0x0400] xor push1 0xcb jumpi"
+changes = ["push2 bits 6-9", "push2 bit 11"]
+end = "offsets"
+reason = "more_passes"
+
+[[survivor]]
+at = "0240"
+builds = ["leanxmss_test"]
+around = "pop dup1 push2 0x0400 [xor] push1 0xcb jumpi pop"
+changes = ["xor as sub", "xor as gt"]
+end = "same"
+reason = "counter_reaches_bound"
+
+[[survivor]]
+at = "0258"
+builds = ["leanxmss_test"]
+around = "keccak256 swap2 push9 0x030000000000000000 [or] swap2 swap1 push1 0x10"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "0269"
+builds = ["leanxmss_test"]
+around = "swap3 dup4 push1 0x20 [xor] mstore push1 0x10 dup2"
+changes = ["xor as add", "xor as or"]
+end = "same"
+reason = "side_is_0_or_16"
+
+[[survivor]]
+at = "0275"
+builds = ["leanxmss_test"]
+around = "add dup5 push1 0x30 [xor] calldatacopy swap1 dup1"
+changes = ["xor as sub"]
+end = "same"
+reason = "side_is_0_or_16"
+
+[[survivor]]
+at = "027c"
+builds = ["leanxmss_test"]
+around = "dup1 push1 0x01 shr [push16 0x7f7f7f7f000000000000000000000000] and swap1 push1 0x0f"
+changes = ["push16 bits 0-62", "push16 bits 64-86", "push16 bits 92-94"]
+end = "same"
+reason = "mask_over_zeros"
+
+[[survivor]]
+at = "0292"
+builds = ["leanxmss_test"]
+around = "swap1 push1 0x0f shl [push16 0x80808000000000000000000000000000] and or dup2"
+changes = ["push16 bits 0-78", "push16 bits 81-102", "push16 bits 108-110"]
+end = "same"
+reason = "mask_over_zeros"
+
+[[survivor]]
+at = "02a4"
+builds = ["leanxmss_test"]
+around = "shl push16 0x80808000000000000000000000000000 and [or] dup2 push1 0x54 shl"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "02a9"
+builds = ["leanxmss_test"]
+around = "dup2 push1 0x54 shl [or] dup4 or dup1"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "02ab"
+builds = ["leanxmss_test"]
+around = "shl or dup4 [or] dup1 push0 mstore"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "02bd"
+builds = ["leanxmss_test"]
+around = "add dup1 push2 0x0210 [xor] push2 0x025d jumpi pop"
+changes = ["xor as sub", "xor as gt"]
+end = "same"
+reason = "counter_reaches_bound"
+
+[[survivor]]
+at = "02d1"
+builds = ["leanxmss_test"]
+around = "jumpi jumpdest push0 [push0] revert jumpdest pop"
+changes = ["push0 as calldatasize", "push0 as msize"]
+end = "same"
+reason = "offset_of_no_bytes"
+
+[[survivor]]
+at = "02de"
+builds = ["leanxmss_test"]
+around = "push0 return jumpdest [push0] push0 revert"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "02df"
+builds = ["leanxmss_test"]
+around = "return jumpdest push0 [push0] revert"
+changes = ["push0 as calldatasize", "push0 as msize"]
+end = "same"
+reason = "offset_of_no_bytes"
+
+[[survivor]]
+at = "0004"
+builds = ["leanxmss_builder_test"]
+around = "calldatasize push2 0x0664 [xor] push2 0x030c jumpi push0"
+changes = ["xor as sub"]
+end = "same"
+reason = "not_zero"
+
+[[survivor]]
+at = "0009"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "xor push2 0x030c jumpi [push0] jumpdest push0 not"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "0016"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "add dup1 push2 0x05c0 [xor] push1 0x0a jumpi pop"
+changes = ["xor as sub", "xor as gt"]
+end = "same"
+reason = "counter_reaches_bound"
+
+[[survivor]]
+at = "002d"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "shr push1 0x60 shl [or] swap2 push1 0x20 mstore"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "003e"
+builds = ["leanxmss_builder_test"]
+around = "swap1 dup1 push9 0x0c0000000000000000 [or] push0 mstore push1 0x54"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "0069"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "swap2 and add [push16 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f] dup2 push1 0x04 shr"
+changes = ["push16 bit 3", "push16 bit 7", "push16 bit 11", "push16 bit 15", "push16 bit 19", "push16 bit 23", "push16 bit 27", "push16 bit 31", "push16 bit 35", "push16 bit 39", "push16 bit 43", "push16 bit 47", "push16 bit 51", "push16 bit 55", "push16 bit 59", "push16 bit 63", "push16 bit 67", "push16 bit 71", "push16 bit 75", "push16 bit 79", "push16 bit 83", "push16 bit 87", "push16 bit 91", "push16 bit 95", "push16 bit 99", "push16 bit 103", "push16 bit 107", "push16 bit 111", "push16 bit 115", "push16 bit 119", "push16 bit 123", "push16 bit 127"]
+end = "same"
+reason = "sum_of_two_digits"
+
+[[survivor]]
+at = "009a"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "push1 0x10 byte push1 0x85 [xor] push2 0x02e2 jumpi dup2"
+changes = ["xor as sub"]
+end = "same"
+reason = "not_zero"
+
+[[survivor]]
+at = "00aa"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "jumpi dup2 push9 0x410000000000000000 [or] push0 mstore dup2"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "00b8"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "mstore dup2 push9 0x210000000000000000 [or] push1 0x80 mstore dup2"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "00c7"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "mstore dup2 push9 0x010000000000000000 [or] push2 0x0100 mstore dup2"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "00d7"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "mstore dup2 push9 0x020000000000000000 [or] push2 0x0180 mstore push0"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "00f1"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "add calldataload dup4 [push1 0x01] and push2 0x0139 jumpi"
+changes = ["push1 bit 7"]
+end = "same"
+reason = "no_bit_7_in_threes"
+
+[[survivor]]
+at = "0101"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "push2 0x012a jumpi dup3 [push1 0x01] and push2 0x011a jumpi"
+changes = ["push1 bit 1"]
+end = "same"
+reason = "high_bit_tested_before"
+
+[[survivor]]
+at = "0142"
+builds = ["leanxmss_builder_test"]
+around = "add mstore push1 0x10 [add] dup1 push1 0x64 add"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "pointer_multiple_of_32"
+
+[[survivor]]
+at = "0149"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "add calldataload dup4 [push1 0x04] and push2 0x0191 jumpi"
+changes = ["push1 bit 7"]
+end = "same"
+reason = "no_bit_7_in_threes"
+
+[[survivor]]
+at = "0159"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "push2 0x0182 jumpi dup3 [push1 0x04] and push2 0x0172 jumpi"
+changes = ["push1 bit 3"]
+end = "same"
+reason = "high_bit_tested_before"
+
+[[survivor]]
+at = "01a1"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "add calldataload dup4 [push1 0x10] and push2 0x01e9 jumpi"
+changes = ["push1 bit 7"]
+end = "same"
+reason = "no_bit_7_in_threes"
+
+[[survivor]]
+at = "01b1"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "push2 0x01da jumpi dup3 [push1 0x10] and push2 0x01ca jumpi"
+changes = ["push1 bit 5"]
+end = "same"
+reason = "high_bit_tested_before"
+
+[[survivor]]
+at = "01f2"
+builds = ["leanxmss_builder_test"]
+around = "add mstore push1 0x10 [add] dup1 push1 0x64 add"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "pointer_multiple_of_32"
+
+[[survivor]]
+at = "01f9"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "add calldataload dup4 [push1 0x40] and push2 0x0241 jumpi"
+changes = ["push1 bit 7"]
+end = "same"
+reason = "no_bit_7_in_threes"
+
+[[survivor]]
+at = "0209"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "push2 0x0232 jumpi dup3 [push1 0x40] and push2 0x0222 jumpi"
+changes = ["push1 bit 7"]
+end = "same"
+reason = "high_bit_tested_before"
+
+[[survivor]]
+at = "0252"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "pop dup1 push2 0x0400 [xor] push1 0xdd jumpi pop"
+changes = ["xor as sub", "xor as gt"]
+end = "same"
+reason = "counter_reaches_bound"
+
+[[survivor]]
+at = "026a"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "keccak256 swap2 push9 0x030000000000000000 [or] swap2 swap1 push1 0x10"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "027b"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "swap3 dup4 push1 0x20 [xor] mstore push1 0x10 dup2"
+changes = ["xor as add", "xor as or"]
+end = "same"
+reason = "side_is_0_or_16"
+
+[[survivor]]
+at = "0287"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "add dup5 push1 0x30 [xor] calldatacopy swap1 dup1"
+changes = ["xor as sub"]
+end = "same"
+reason = "side_is_0_or_16"
+
+[[survivor]]
+at = "028e"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "dup1 push1 0x01 shr [push16 0x7f7f7f7f000000000000000000000000] and swap1 push1 0x0f"
+changes = ["push16 bits 0-62", "push16 bits 64-86", "push16 bits 92-94"]
+end = "same"
+reason = "mask_over_zeros"
+
+[[survivor]]
+at = "02a4"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "swap1 push1 0x0f shl [push16 0x80808000000000000000000000000000] and or dup2"
+changes = ["push16 bits 0-78", "push16 bits 81-102", "push16 bits 108-110"]
+end = "same"
+reason = "mask_over_zeros"
+
+[[survivor]]
+at = "02b6"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "shl push16 0x80808000000000000000000000000000 and [or] dup2 push1 0x54 shl"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "02bb"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "dup2 push1 0x54 shl [or] dup4 or dup1"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "02bd"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "shl or dup4 [or] dup1 push0 mstore"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "02cf"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "add dup1 push2 0x0210 [xor] push2 0x026f jumpi pop"
+changes = ["xor as sub", "xor as gt"]
+end = "same"
+reason = "counter_reaches_bound"
+
+[[survivor]]
+at = "02e4"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "jumpi jumpdest push0 [push0] revert jumpdest pop"
+changes = ["push0 as calldatasize", "push0 as msize"]
+end = "same"
+reason = "offset_of_no_bytes"
+
+[[survivor]]
+at = "02ec"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "pop msize push2 0x05c0 [xor] push2 0x0305 jumpi push2 0x05a0"
+changes = ["xor as sub"]
+end = "same"
+reason = "not_zero"
+
+[[survivor]]
+at = "02ec"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "pop msize push2 0x05c0 [xor] push2 0x0305 jumpi push2 0x05a0"
+changes = ["xor as lt", "xor as gt", "xor as byte", "xor as shl", "xor as shr"]
+end = "guard"
+reason = "memory_check"
+
+[[survivor]]
+at = "02f0"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "push2 0x05c0 xor push2 0x0305 [jumpi] push2 0x05a0 mload not"
+changes = ["jumpi never"]
+end = "guard"
+reason = "memory_check"
+
+[[survivor]]
+at = "02f5"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "jumpi push2 0x05a0 mload [not] push1 0x80 shl push2 0x0305"
+changes = ["not as iszero"]
+end = "guard"
+reason = "memory_check"
+
+[[survivor]]
+at = "02f6"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "push2 0x05a0 mload not [push1 0x80] shl push2 0x0305 jumpi"
+changes = ["push1 bits 0-6"]
+end = "guard"
+reason = "memory_check"
+
+[[survivor]]
+at = "02f8"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "mload not push1 0x80 [shl] push2 0x0305 jumpi push1 0x01"
+changes = ["shl as gt", "shl as eq", "shl as and", "shl as byte"]
+end = "guard"
+reason = "memory_check"
+
+[[survivor]]
+at = "02fc"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "push1 0x80 shl push2 0x0305 [jumpi] push1 0x01 push0 mstore"
+changes = ["jumpi never"]
+end = "guard"
+reason = "memory_check"
+
+[[survivor]]
+at = "0306"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "push0 return jumpdest [push1 0x20] push2 0x05a0 revert jumpdest"
+changes = ["push1 bits 0-7"]
+end = "guard"
+reason = "memory_check"
+
+[[survivor]]
+at = "0308"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "return jumpdest push1 0x20 [push2 0x05a0] revert jumpdest push0"
+changes = ["push2 bits 0-15"]
+end = "guard"
+reason = "memory_check"
+
+[[survivor]]
+at = "030b"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "jumpdest push1 0x20 push2 0x05a0 [revert] jumpdest push0 push0"
+changes = ["revert as return"]
+end = "guard"
+reason = "memory_check"
+
+[[survivor]]
+at = "030d"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "push2 0x05a0 revert jumpdest [push0] push0 revert"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "030e"
+builds = ["leanxmss_builder_test", "leanxmss_validator_test"]
+around = "revert jumpdest push0 [push0] revert"
+changes = ["push0 as calldatasize", "push0 as msize"]
+end = "same"
+reason = "offset_of_no_bytes"
+
+[[survivor]]
+at = "0004"
+builds = ["leanxmss_validator_test"]
+around = "calldatasize push2 0x0684 [xor] push2 0x030c jumpi push0"
+changes = ["xor as sub"]
+end = "same"
+reason = "not_zero"
+
+[[survivor]]
+at = "003e"
+builds = ["leanxmss_validator_test"]
+around = "swap1 dup1 push9 0x0c0000000000000000 [or] push0 mstore push1 0x74"
+changes = ["or as add", "or as xor"]
+end = "same"
+reason = "no_common_bit"
+
+[[survivor]]
+at = "0142"
+builds = ["leanxmss_validator_test"]
+around = "add mstore push1 0x10 [add] dup1 push1 0x84 add"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "pointer_multiple_of_32"
+
+[[survivor]]
+at = "01f2"
+builds = ["leanxmss_validator_test"]
+around = "add mstore push1 0x10 [add] dup1 push1 0x84 add"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "pointer_multiple_of_32"
+
+[[survivor]]
+at = "0003"
+builds = ["leanxmss_codeword_test"]
+around = "calldatasize push1 0x20 [xor] push1 0x65 jumpi push0"
+changes = ["xor as sub"]
+end = "same"
+reason = "not_zero"
+
+[[survivor]]
+at = "0007"
+builds = ["leanxmss_codeword_test"]
+around = "xor push1 0x65 jumpi [push0] calldataload dup1 push1 0x80"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "0027"
+builds = ["leanxmss_codeword_test"]
+around = "swap2 and add [push16 0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f] dup2 push1 0x04 shr"
+changes = ["push16 bit 3", "push16 bit 7", "push16 bit 11", "push16 bit 15", "push16 bit 19", "push16 bit 23", "push16 bit 27", "push16 bit 31", "push16 bit 35", "push16 bit 39", "push16 bit 43", "push16 bit 47", "push16 bit 51", "push16 bit 55", "push16 bit 59", "push16 bit 63", "push16 bit 67", "push16 bit 71", "push16 bit 75", "push16 bit 79", "push16 bit 83", "push16 bit 87", "push16 bit 91", "push16 bit 95", "push16 bit 99", "push16 bit 103", "push16 bit 107", "push16 bit 111", "push16 bit 115", "push16 bit 119", "push16 bit 123", "push16 bit 127"]
+end = "same"
+reason = "sum_of_two_digits"
+
+[[survivor]]
+at = "0058"
+builds = ["leanxmss_codeword_test"]
+around = "push1 0x10 byte push1 0x85 [xor] push1 0x65 jumpi pop"
+changes = ["xor as sub"]
+end = "same"
+reason = "not_zero"
+
+[[survivor]]
+at = "005f"
+builds = ["leanxmss_codeword_test"]
+around = "jumpi pop push1 0x01 [push0] mstore push1 0x20 push0"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "0066"
+builds = ["leanxmss_codeword_test"]
+around = "push0 return jumpdest [push0] push0 revert"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "0067"
+builds = ["leanxmss_codeword_test"]
+around = "return jumpdest push0 [push0] revert"
+changes = ["push0 as calldatasize", "push0 as msize"]
+end = "same"
+reason = "offset_of_no_bytes"

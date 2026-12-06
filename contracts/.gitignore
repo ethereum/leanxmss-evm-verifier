@@ -4,5 +4,7 @@ broadcast/
 .env
 # The signatures at the leaves of each window, which `scripts/sweep.sh` writes for `test_Sweep`.
 sweep/
-# The mutants of the verifier with loops, which `scripts/mutants.py` writes and builds.
+# The mutants that `scripts/mutants.py` and `scripts/bytecode-mutants.py` write and build.
 mutants/
+# What Python leaves when one script imports another.
+__pycache__/
