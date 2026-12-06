@@ -11,8 +11,9 @@ vectors are too few to take every chain at every digit. So the two are judged ap
 
   - The instructions of the verifier are judged in the build of the wrapper with the offsets of
     the contract, by scripts/bytecode-mutants.py. This script finds them in the contract by
-    matching the two programs, and fails unless they are the whole verifier of the build, the
-    same instructions but for where their jumps go.
+    matching the two programs, and fails unless they are the whole verifier of the build: the
+    same instructions, with jumps that go as far, but for the ones that leave the verifier
+    when it rejects, which go to the label of its caller.
   - Every other instruction of the contract gets mutants here: the size of a request, the check
     of the leaf, the message of a proof, the offsets that the verifier gets, the fee and the
     queue. scripts/evm_mutants.py makes them, and its header says what a mutant is.
@@ -99,33 +100,54 @@ def read_runtime(name):
 
 def tokens(code):
     """The instructions of a runtime as they compare between two programs: the opcode and what
-    it pushes. The push of the target of a jump is how many instructions away the target is,
-    whatever its size: a label below 256 is pushed in one byte and another one in two."""
+    it pushes. The push of the target of a jump compares as one, whatever the target, and
+    `verifier_in` compares where the jumps go once it has found the verifier. Returns the
+    instructions, the place of the target of each jump by the place of its push, and what
+    compares."""
     listed = instructions(code)
-    targets = jump_targets(listed)
     place_of = {offset: place for place, (offset, _, _) in enumerate(listed)}
-    found = []
-    for place, (_, opcode, pushed) in enumerate(listed):
-        if place in targets:
-            found.append(("target", place_of[int.from_bytes(pushed)] - place))
-        else:
-            found.append((opcode, pushed))
-    return listed, found
+    goes = {place: place_of[int.from_bytes(listed[place][2])] for place in jump_targets(listed)}
+    found = [("target",) if place in goes else (opcode, pushed) for place, (_, opcode, pushed) in enumerate(listed)]
+    return listed, goes, found
 
 
 def verifier_in(role):
     """Where the verifier is in a contract, as the offsets of its first byte and of the byte
     after it. It is the longest run of instructions that the contract has in common with the
-    build of the wrapper for it, and it has to have every hash of that build."""
+    build of the wrapper for it, and it has to have every hash of that build.
+
+    A jump inside the verifier has to go as many instructions away in both. The verifier also
+    jumps out, when it rejects, to the label that its caller gives it, which is another one in
+    a contract than in a build. So a jump out of the run has to be one in both, and the jumps
+    out of a program all go to one label."""
     contract, _ = read_runtime(runtime_of(role))
     build, _ = read_runtime(f"leanxmss_{role}_test")
-    (mine, a), (theirs, b) = tokens(contract), tokens(build)
+    (mine, my_jumps, a), (theirs, their_jumps, b) = tokens(contract), tokens(build)
     match = difflib.SequenceMatcher(None, a, b, autojunk=False).find_longest_match()
     keccak = 0x20
     inside = sum(1 for _, opcode, _ in theirs[match.b : match.b + match.size] if opcode == keccak)
     hashes = sum(1 for _, opcode, _ in theirs if opcode == keccak)
     if inside != hashes or hashes == 0:
         fail(f"the {role} contract has {inside} of the {hashes} hashes of the verifier of its build")
+
+    out = [set(), set()]
+    for k in range(match.size):
+        here, there = match.a + k, match.b + k
+        if here not in my_jumps:
+            continue
+        to = (my_jumps[here] - match.a, their_jumps[there] - match.b)
+        stays = [0 <= place < match.size for place in to]
+        if stays[0] != stays[1] or (stays[0] and to[0] != to[1]):
+            fail(
+                f"the jump after {mine[here][0]:#06x} of the {role} contract doesn't go where the "
+                f"one after {theirs[there][0]:#06x} of its build goes"
+            )
+        if not stays[0]:
+            out[0].add(my_jumps[here])
+            out[1].add(their_jumps[there])
+    if len(out[0]) > 1 or len(out[1]) > 1:
+        fail(f"the verifier of the {role} contract or of its build jumps out to more than one label")
+
     start = mine[match.a][0]
     end = mine[match.a + match.size][0] if match.a + match.size < len(mine) else len(contract)
     there = theirs[match.b][0]
