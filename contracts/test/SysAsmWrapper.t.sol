@@ -466,7 +466,7 @@ contract SysAsmCodewordCheckTest is CodewordCheckConformance, SysAsmBytecode {
         for (uint256 k; k < TARGET_SUM; k++) {
             digits[k / 3]++;
         }
-        bytes memory data = bytes.concat(digestOf(digits), new bytes(16 + 65536));
+        bytes memory data = bytes.concat(LeanXmssBuilder.digestOf(digits), new bytes(16 + 65536));
         for (uint256 size; size <= 100; size++) {
             assembly ("memory-safe") {
                 mstore(data, size)

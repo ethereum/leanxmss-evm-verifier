@@ -22,20 +22,10 @@ abstract contract CodewordCheckConformance is Test {
     /// Whether the check under test takes the digest for a codeword.
     function isCodeword(bytes16 digest) internal view virtual returns (bool);
 
-    /// The digest with those 64 digits: digit `i` is bits `2i` and `2i + 1` of the digest as a
-    /// little-endian number.
-    function digestOf(uint8[64] memory digits) internal pure returns (bytes16) {
-        bytes memory digest = new bytes(16);
-        for (uint256 i; i < digits.length; i++) {
-            digest[i / 4] |= bytes1(digits[i] << uint8(2 * (i % 4)));
-        }
-        return bytes16(digest);
-    }
-
     /// Checks the digest with those digits, which has to be a codeword when its digits sum to
     /// 133 and only then. The verifier with loops has to read the same digits from it.
     function check(uint8[64] memory digits) internal view {
-        bytes16 digest = digestOf(digits);
+        bytes16 digest = LeanXmssBuilder.digestOf(digits);
         uint256[64] memory read = loops.digits(digest);
         uint256 sum;
         for (uint256 i; i < digits.length; i++) {
@@ -45,16 +35,8 @@ abstract contract CodewordCheckConformance is Test {
         assertEq(isCodeword(digest), sum == TARGET_SUM, vm.toString(digest));
     }
 
-    /// The chain that step `k` of a walk over the 64 chains is at, in one of four orders: from
-    /// the first chain, from the last one, and two that jump.
-    function placeOf(uint256 order, uint256 k) internal pure returns (uint256) {
-        if (order == 0) return k;
-        if (order == 1) return 63 - k;
-        return order == 2 ? (37 * k + 11) % 64 : (5 * k) % 64;
-    }
-
     /// Digests of every sum from 0 to 192, in eight shapes each. The sum is put on the chains in
-    /// one of the four orders of `placeOf`, either three at a time, so most digits are 3 or 0,
+    /// one of the four orders of `LeanXmssBuilder.placeOf`, either three at a time, so most digits are 3 or 0,
     /// or one at a time around the chains, so the digits are close to each other. A check that
     /// leaves a bit of the sum out, or that compares part of it, takes a sum other than 133 for
     /// a codeword, and no signature has a sum like 5 or 165.
@@ -64,8 +46,8 @@ abstract contract CodewordCheckConformance is Test {
                 uint8[64] memory filled;
                 uint8[64] memory spread;
                 for (uint256 k; k < sum; k++) {
-                    filled[placeOf(order, k / 3)]++;
-                    spread[placeOf(order, k % 64)]++;
+                    filled[LeanXmssBuilder.placeOf(order, k / 3)]++;
+                    spread[LeanXmssBuilder.placeOf(order, k % 64)]++;
                 }
                 check(filled);
                 check(spread);
@@ -90,14 +72,14 @@ abstract contract CodewordCheckConformance is Test {
                     left -= take;
                 }
                 check(digits);
-                assertTrue(isCodeword(digestOf(digits)));
+                assertTrue(isCodeword(LeanXmssBuilder.digestOf(digits)));
                 if (value < 3) {
                     digits[i] = value + 1;
-                    assertFalse(isCodeword(digestOf(digits)));
+                    assertFalse(isCodeword(LeanXmssBuilder.digestOf(digits)));
                 }
                 if (value > 0) {
                     digits[i] = value - 1;
-                    assertFalse(isCodeword(digestOf(digits)));
+                    assertFalse(isCodeword(LeanXmssBuilder.digestOf(digits)));
                 }
             }
         }
@@ -111,7 +93,7 @@ abstract contract CodewordCheckConformance is Test {
                 digits[i] = value;
             }
             check(digits);
-            assertFalse(isCodeword(digestOf(digits)));
+            assertFalse(isCodeword(LeanXmssBuilder.digestOf(digits)));
         }
     }
 
@@ -125,7 +107,7 @@ abstract contract CodewordCheckConformance is Test {
             digits[i] = uint8(read[i]);
             sum += read[i];
         }
-        assertEq(digestOf(digits), digest);
+        assertEq(LeanXmssBuilder.digestOf(digits), digest);
         check(digits);
         for (uint256 k; sum != TARGET_SUM; k++) {
             uint256 i = uint256(keccak256(abi.encode(seed, k))) % 64;
@@ -133,6 +115,6 @@ abstract contract CodewordCheckConformance is Test {
             if (sum > TARGET_SUM && digits[i] > 0) (digits[i], sum) = (digits[i] - 1, sum - 1);
         }
         check(digits);
-        assertTrue(isCodeword(digestOf(digits)));
+        assertTrue(isCodeword(LeanXmssBuilder.digestOf(digits)));
     }
 }

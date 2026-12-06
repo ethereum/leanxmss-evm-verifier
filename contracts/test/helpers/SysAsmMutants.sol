@@ -2,6 +2,7 @@
 pragma solidity 0.8.38;
 
 import {console} from "forge-std/Test.sol";
+import {LeanXmssBuilder} from "./LeanXmssBuilder.sol";
 import {LeanXmssSuites} from "./LeanXmssSuites.sol";
 import {LeanXmssVectors} from "./LeanXmssVectors.sol";
 import {SysAsmBytecode} from "./SysAsm.sol";
@@ -166,11 +167,11 @@ abstract contract SysAsmMutantReplay is SysAsmBytecode {
                 uint8[64] memory filled;
                 uint8[64] memory spread;
                 for (uint256 k; k < sum; k++) {
-                    filled[placeOf(order, k / 3)]++;
-                    spread[placeOf(order, k % 64)]++;
+                    filled[LeanXmssBuilder.placeOf(order, k / 3)]++;
+                    spread[LeanXmssBuilder.placeOf(order, k % 64)]++;
                 }
-                all[count++] = digestOf(filled);
-                all[count++] = digestOf(spread);
+                all[count++] = LeanXmssBuilder.digestOf(filled);
+                all[count++] = LeanXmssBuilder.digestOf(spread);
             }
         }
         for (uint256 i; i < 64; i++) {
@@ -185,11 +186,11 @@ abstract contract SysAsmMutantReplay is SysAsmBytecode {
                     digits[(i + k) % 64] = take;
                     left -= take;
                 }
-                all[count++] = digestOf(digits);
+                all[count++] = LeanXmssBuilder.digestOf(digits);
                 digits[i] = value < 3 ? value + 1 : value - 1;
-                all[count++] = digestOf(digits);
+                all[count++] = LeanXmssBuilder.digestOf(digits);
                 digits[i] = value > 0 ? value - 1 : value + 1;
-                all[count++] = digestOf(digits);
+                all[count++] = LeanXmssBuilder.digestOf(digits);
             }
         }
         for (uint8 value; value < 4; value++) {
@@ -197,7 +198,7 @@ abstract contract SysAsmMutantReplay is SysAsmBytecode {
             for (uint256 i; i < 64; i++) {
                 digits[i] = value;
             }
-            all[count++] = digestOf(digits);
+            all[count++] = LeanXmssBuilder.digestOf(digits);
         }
         for (uint256 i; i < 256; i++) {
             all[count++] = bytes16(keccak256(abi.encode("a digest", i)));
@@ -231,28 +232,10 @@ abstract contract SysAsmMutantReplay is SysAsmBytecode {
         require(inputs.accepted == others && inputs.accepted > 0, "unexpected digests");
     }
 
-    /// The digest with those 64 digits: digit `i` is bits `2i` and `2i + 1` of the digest as a
-    /// little-endian number.
-    function digestOf(uint8[64] memory digits) private pure returns (bytes16) {
-        bytes memory digest = new bytes(16);
-        for (uint256 i; i < digits.length; i++) {
-            digest[i / 4] |= bytes1(digits[i] << uint8(2 * (i % 4)));
-        }
-        return bytes16(digest);
-    }
-
     /// The sum of the 64 digits of a digest, one digit at a time.
     function sumOf(bytes16 digest) private pure returns (uint256 sum) {
         for (uint256 i; i < 64; i++) {
             sum += (uint8(digest[i / 4]) >> (2 * (i % 4))) & 3;
         }
-    }
-
-    /// The digit that step `k` of a walk over the 64 digits is at, in one of four orders: from
-    /// the first digit, from the last one, and two that jump.
-    function placeOf(uint256 order, uint256 k) private pure returns (uint256) {
-        if (order == 0) return k;
-        if (order == 1) return 63 - k;
-        return order == 2 ? (37 * k + 11) % 64 : (5 * k) % 64;
     }
 }

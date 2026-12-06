@@ -111,4 +111,22 @@ library LeanXmssBuilder {
         built = bytes.concat(indexOf(leaf), randomizer, new bytes(SIGNATURE_LENGTH - VALUES));
         fill(built, VALUES, SIGNATURE_LENGTH, seed);
     }
+
+    /// The digest with those 64 digits: digit `i` is bits `2i` and `2i + 1` of the digest as a
+    /// little-endian number.
+    function digestOf(uint8[64] memory digits) internal pure returns (bytes16) {
+        bytes memory digest = new bytes(16);
+        for (uint256 i; i < digits.length; i++) {
+            digest[i / 4] |= bytes1(digits[i] << uint8(2 * (i % 4)));
+        }
+        return bytes16(digest);
+    }
+
+    /// The digit that step `k` of a walk over the 64 digits is at, in one of four orders: from
+    /// the first digit, from the last one, and two that jump.
+    function placeOf(uint256 order, uint256 k) internal pure returns (uint256) {
+        if (order == 0) return k;
+        if (order == 1) return 63 - k;
+        return order == 2 ? (37 * k + 11) % 64 : (5 * k) % 64;
+    }
 }
