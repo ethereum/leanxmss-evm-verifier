@@ -5,9 +5,12 @@ name: devnet registrations
 # sends the requests to the two contracts of EIP-8483 and checks what came of them. The summary
 # of the job has what was registered.
 #
-# It runs on every pull request, with the released image of the genesis generator that the
-# script names. A run with the contracts of another generator is one that someone starts, from
-# the Actions tab or with
+# It runs on every pull request, with the genesis generator that the script names. No release
+# of the generator has the contracts of sys-asm that are tested here yet, so that is a commit,
+# and the script builds its image, which takes about 3 minutes of the 7 of a run.
+#
+# A run with the contracts of another generator is one that someone starts, from the Actions
+# tab or with
 #   gh workflow run devnet-registrations.yml -f generator_ref=refs/pull/<number>/head
 # It builds the image from that ref of ethpandaops/ethereum-genesis-generator, so the contracts
 # of a pull request there can be tried on a devnet before it is merged.
@@ -18,7 +21,7 @@ on:
       generator_ref:
         description: >-
           Ref of ethpandaops/ethereum-genesis-generator to build the genesis image from. Leave
-          it empty for the released image.
+          it empty for the generator that the script names.
         required: false
         default: ""
 

@@ -9,33 +9,48 @@
 # contracts. This script starts one and registers on it:
 #
 #  1. It starts a devnet with Kurtosis and ethereum-package, with a node of each execution
-#     client in EL_CLIENTS. The genesis generator puts the two contracts in genesis.
-#  2. It signs proofs of possession for the chain ID of the devnet, with the generator in xmss/.
-#  3. It sends each contract the valid proofs, and requests that it has to reject: a proof at
-#     another leaf than 0, one without the domain, one for another chain, and a valid one that
-#     pays less than the fee. Every request is a transaction, so the rejected ones are in
-#     blocks too.
-#  4. It fails unless each valid request logged its record and is in the queue, in the storage
-#     that the system call will read, and each of the others reverted.
-#  5. It fails unless every execution client has the blocks of those transactions.
+#     client in EL_CLIENTS. The genesis generator puts the two contracts in genesis. No
+#     release of it has the contracts that are tested here yet, so the script builds its
+#     image from the commit in GENESIS_GENERATOR_COMMIT, once.
+#  2. It stops unless the code at the two addresses is the runtime of the two contracts of
+#     sys-asm, as contracts/test/sys-asm has it.
+#  3. It writes the file of proofs of possession for the chain ID of the devnet, with the
+#     generator in xmss/. The file has the requests that a contract has to accept, and many
+#     that it has to reject, each one built for a mistake that a contract can make.
+#  4. It sends each contract every request of the file, and a valid one that pays less than the
+#     fee. Every request is a transaction, so the rejected ones are in blocks too.
+#  5. It fails unless each request that registers logged its record and is in the queue, in the
+#     storage that the system call will read, and each of the others reverted.
+#  6. It fails unless every execution client has the blocks of those transactions.
 #
 # No client reads the queue yet, so the run says nothing about what the fork does with it.
 #
-# It needs kurtosis, docker, cast, jq and cargo.
+# It needs kurtosis, docker, git, cast, jq and cargo.
 #
 # --enclave names the Kurtosis enclave. If one with that name runs, the script uses it and
 # leaves it running. Otherwise it starts one and removes it at the end, unless --keep is given.
 #
 # The environment can set:
 #   ETHEREUM_PACKAGE   the package that Kurtosis runs, at a tag, a branch or a full commit
-#   GENESIS_GENERATOR  the image of ethereum-genesis-generator that builds the genesis. The
-#                      contracts are at the addresses that this image has.
+#   GENESIS_GENERATOR  an image of ethereum-genesis-generator to build the genesis with, in
+#                      the place of the one that the script builds. The contracts are at the
+#                      addresses that the image has.
 #   EL_CLIENTS         the execution clients, one node each
 set -euo pipefail
+# A command that fails inside $(...) stops the script too. Without it, a field that a file of
+# proofs doesn't have would be sent as no bytes, and the contract would reject the request for
+# its size.
+shopt -s inherit_errexit
 
 # ethereum-package has no release with the switch for the contracts yet, so this is a commit.
 ETHEREUM_PACKAGE=${ETHEREUM_PACKAGE:-github.com/ethpandaops/ethereum-package@8cd8b0fbb7a55cfef098b12b48439bb9eb2b333d}
-GENESIS_GENERATOR=${GENESIS_GENERATOR:-ethpandaops/ethereum-genesis-generator:6.2.11}
+# Nor has ethereum-genesis-generator one with the contracts of sys-asm that are tested here:
+# 6.2.11 has the ones of the two-layer leanXMSS. So this is a commit too, the one of
+# ethpandaops/ethereum-genesis-generator#351. There is no image of it to pull, so the script
+# builds it, unless GENESIS_GENERATOR names an image.
+GENESIS_GENERATOR_REPO=https://github.com/ethpandaops/ethereum-genesis-generator
+GENESIS_GENERATOR_COMMIT=c9c9143a1575409c8aa8756e36a23bd18e6a8c40
+GENESIS_GENERATOR=${GENESIS_GENERATOR:-}
 EL_CLIENTS=${EL_CLIENTS:-geth nethermind besu reth erigon}
 CL_CLIENT=lighthouse
 
@@ -65,6 +80,9 @@ QUEUE_OFFSET=4
 declare -A item_slots=([validator]=5 [builder]=4)
 
 VALID_PROOFS=3
+# The requests of an account that wait for a block at once. geth and reth give a sender 16
+# slots in their pool by default, so the requests are sent in parts.
+PART=16
 # The seconds to wait for the chain to start, and for a transaction to be in a block.
 TIMEOUT=600
 
@@ -95,7 +113,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-for tool in kurtosis docker cast jq cargo; do
+for tool in kurtosis docker git cast jq cargo; do
   command -v "$tool" >/dev/null || die "no $tool"
 done
 
@@ -112,6 +130,19 @@ cleanup() {
 trap cleanup EXIT
 
 # --- The devnet ---------------------------------------------------------------------------
+
+# The image of the genesis generator at GENESIS_GENERATOR_COMMIT. Docker keeps it under the
+# name of the commit, so only the first run builds it.
+if [[ -z $GENESIS_GENERATOR ]]; then
+  GENESIS_GENERATOR=genesis-generator:$GENESIS_GENERATOR_COMMIT
+  if ! docker image inspect "$GENESIS_GENERATOR" >/dev/null 2>&1; then
+    echo "building $GENESIS_GENERATOR"
+    git init -q "$work/generator"
+    git -C "$work/generator" fetch -q --depth 1 "$GENESIS_GENERATOR_REPO" "$GENESIS_GENERATOR_COMMIT"
+    git -C "$work/generator" checkout -q FETCH_HEAD
+    docker build -t "$GENESIS_GENERATOR" "$work/generator"
+  fi
+fi
 
 # The address of the contract of a role, from the file that the generator reads it from.
 address() {
@@ -169,34 +200,60 @@ for i in "${!clients[@]}"; do
 done
 
 chain_id=$(cast chain-id --rpc-url "$rpc")
-committed=$root/contracts/test/vectors/leanxmss_pop.json
-other_chain_id=$(jq -er .chainId "$committed")
-[[ $chain_id != "$other_chain_id" ]] ||
-  die "the devnet has the chain ID of the committed proofs, $chain_id"
+
+# The contracts of the devnet have to be the ones of sys-asm that this repository tests. A
+# genesis generator with other contracts, like the ones of an older scheme, shows here and not
+# as a proof that fails.
+sys_asm=$root/contracts/test/sys-asm
+for role in validator builder; do
+  expected=0x$(<"$sys_asm/pq_${role}_registrations/main.hex")
+  [[ $(cast code --rpc-url "$rpc" "${contract[$role]}") == "$expected" ]] ||
+    die "the code at ${contract[$role]} isn't the $role contract of sys-asm at $(<"$sys_asm/COMMIT"): $GENESIS_GENERATOR has other contracts"
+done
 
 # --- The requests -------------------------------------------------------------------------
 
+# The proofs for the devnet.
 vectors=$work/leanxmss_pop.json
 (cd "$root/xmss" &&
-  cargo run --release -- --chain-id "$chain_id" --proofs "$VALID_PROOFS" --out "$vectors")
+  cargo run --release --locked -- pop \
+    --chain-id "$chain_id" --proofs "$VALID_PROOFS" --out "$vectors")
+# A file has its chain ID in hex.
+[[ $(($(jq -er .chainId "$vectors"))) -eq $chain_id ]] ||
+  die "the proofs aren't for the chain of the devnet, $chain_id"
 
-# A field of a proof of a vectors file, without its 0x.
-field() { # <file> <proof> <field>
+# The entries of the file, each as its path, a name and whether it registers. A file for
+# another chain than 31337 leaves some entries out, and says which in `leftOut`.
+mapfile -t entries < <(jq -er '
+  def list($key): .[$key] // [] | to_entries[]
+    | [".\($key)[\(.key)]", "\($key) \(.value.name // .key)", .value.registers];
+  def one($key): if has($key) then [".\($key)", $key, .[$key].registers] else empty end;
+  list("proofs"), one("zeroLastSibling"), list("leafPowersOfTwo"), list("leafSeveralBits"),
+    list("wrongMessage"), list("notCodeword"), list("wrongRoot"), one("twoLayer"),
+    list("otherChain")
+  | @tsv' "$vectors")
+left_out=$(jq -er '.leftOut | join(", ")' "$vectors")
+# The valid proofs and the one whose last sibling is zeros register, and nothing else does.
+registering=$(printf '%s\n' "${entries[@]}" | grep -c $'\ttrue$')
+[[ $registering -eq $((VALID_PROOFS + 1)) && ${#entries[@]} -ge 55 ]] ||
+  die "the file of proofs has ${#entries[@]} requests, of which $registering register"
+
+# A field of an entry of the file, without its 0x.
+field() { # <entry> <field>
   local value
-  value=$(jq -er "$2.$3" "$1")
+  value=$(jq -er "$1.$2" "$vectors")
   echo "${value#0x}"
 }
 
-# The input of the request of a proof, which is what a contract logs and queues after the
+# The input of the request of an entry, which is what a contract logs and queues after the
 # sender: bls_pubkey (48) ‖ pq_data. For a builder pq_data is the XMSS key. A validator has 32
-# more bytes after it, which the proof doesn't sign, and here they are the hash of the key.
-input() { # <role> <file> <proof>
-  local xmss more=""
-  xmss=$(field "$2" "$3" xmssPubkey)
+# more bytes after it, which the proof doesn't sign: the `pqData` of the entry.
+input() { # <role> <entry>
+  local more=""
   if [[ $1 == validator ]]; then
-    more=$(cast keccak "0x$xmss")
+    more=$(field "$2" pqData)
   fi
-  echo "$(field "$2" "$3" blsPubkey)$xmss${more#0x}"
+  echo "$(field "$2" blsPubkey)$(field "$2" xmssPubkey)$more"
 }
 
 # The word in a storage slot of the contract of a role.
@@ -206,8 +263,6 @@ slot() { # <role> <slot>
 
 declare -A sender nonce fee tail
 for role in validator builder; do
-  [[ $(cast code --rpc-url "$rpc" "${contract[$role]}") != 0x ]] ||
-    die "the devnet has no code at ${contract[$role]}, the address of the $role contract"
   [[ $(slot "$role" "$SLOT_EXCESS") == "$PRE_FORK" ]] ||
     die "the excess slot of the $role contract doesn't hold PRE_FORK"
   [[ $(($(slot "$role" "$SLOT_COUNT"))) -eq $(($(slot "$role" "$QUEUE_TAIL"))) ]] ||
@@ -240,31 +295,6 @@ submit() { # <role> <name> <value> <request> <record>
   tx_record+=("$5")
 }
 
-# Sends the request of a proof that the contract has to reject.
-reject() { # <role> <name> <file> <proof> <value>
-  submit "$1" "$2" "$5" "0x$(input "$1" "$3" "$4")$(field "$3" "$4" signature)" ""
-}
-
-for role in validator builder; do
-  address=${sender[$role],,}
-  paid=${fee[$role]}
-  for ((i = 0; i < VALID_PROOFS; i++)); do
-    proof=".proofs[$i]"
-    bytes=$(input "$role" "$vectors" "$proof")
-    submit "$role" "proof $i" "$paid" \
-      "0x$bytes$(field "$vectors" "$proof" signature)" "0x${address#0x}$bytes"
-  done
-  reject "$role" "the proof at leaf 1" "$vectors" .leafOne "$paid"
-  reject "$role" "the proof at the last reserved leaf" "$vectors" .lastReservedLeaf "$paid"
-  reject "$role" "the proof at a leaf that isn't reserved" "$vectors" .notReservedLeaf "$paid"
-  reject "$role" "the proof without the domain" "$vectors" .noDomain "$paid"
-  reject "$role" "the proof for chain $other_chain_id" "$committed" ".proofs[0]" "$paid"
-  reject "$role" "proof 0 with less than the fee" "$vectors" ".proofs[0]" "$((paid - 1))"
-done
-echo "sent ${#tx_hash[@]} requests"
-
-# --- What came of them --------------------------------------------------------------------
-
 # The receipt of a transaction, once it is in a block.
 receipt() { # <hash>
   local deadline=$((SECONDS + TIMEOUT)) json
@@ -276,6 +306,41 @@ receipt() { # <hash>
   done
   echo "$json"
 }
+
+# Sends the request of an entry to the contract of a role, with a value. The contract has to
+# queue it when `registers` is true, and to reject it otherwise.
+request() { # <role> <entry> <name> <value> <registers>
+  local bytes signature record=""
+  bytes=$(input "$1" "$2")
+  signature=$(field "$2" signature)
+  if [[ $5 == true ]]; then
+    record=0x${sender[$1]#0x}$bytes
+  fi
+  submit "$1" "$3" "$4" "0x$bytes$signature" "${record,,}"
+}
+
+# The requests go out in parts, and the ones of a part are in blocks before the next part.
+settled=0
+settle() {
+  for ((; settled < ${#tx_hash[@]}; settled++)); do
+    receipt "${tx_hash[settled]}" >/dev/null
+  done
+}
+for i in "${!entries[@]}"; do
+  IFS=$'\t' read -r entry name registers <<<"${entries[i]}"
+  for role in validator builder; do
+    request "$role" "$entry" "$name" "${fee[$role]}" "$registers"
+  done
+  (((i + 1) % PART)) || settle
+done
+# A proof that registers, with one wei less than the fee.
+for role in validator builder; do
+  request "$role" ".proofs[0]" "proofs 0 with less than the fee" "$((fee[$role] - 1))" false
+done
+settle
+echo "sent ${#tx_hash[@]} requests"
+
+# --- What came of them --------------------------------------------------------------------
 
 declare -A queued rejected lowest highest
 blocks=()
@@ -363,4 +428,5 @@ for role in validator builder; do
   echo "    queued: ${queued[$role]} requests, in ${lowest[$role]} to ${highest[$role]} gas"
   echo "    rejected: ${rejected[$role]} requests"
 done
+echo "  entries that the file of proofs leaves out for this chain: ${left_out:-none}"
 echo "  blocks of the requests, on every client: ${blocks[*]}"

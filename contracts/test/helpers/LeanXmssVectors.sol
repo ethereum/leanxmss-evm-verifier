@@ -3,110 +3,150 @@ pragma solidity 0.8.38;
 
 import {Vm} from "forge-std/Vm.sol";
 
-/// The leanXMSS vectors: leanVM's, copied by `xmss/sync-vectors.sh`, and three kinds of cases in
-/// the format of leanVM's. The fixed cases are built without a secret key at three leaves, and
-/// `LeanXmssReferenceTest` writes them. The cases at the reserved leaves and past them are signed
-/// with leanVM by the generator in `xmss/`. The cases of the index check are for the verifier of
-/// sys-asm, and `LeanXmssWrapperTest` writes them.
+/// Reads the leanXMSS vectors of `vectors/`, at the root of the repository: leanVM's cases, which
+/// `xmss/sync-vectors.sh` writes, and the suites of this repository, which the generator in
+/// `xmss/` writes, with `cases.json`, the list of every case.
+///
+/// The tests run on the cases of that list. What the list has to have is in the tests of the
+/// generator, `xmss/src/suites/tests.rs`, which name each case of each family, and CI fails
+/// unless the committed list is the one that the generator writes. `VectorsTest` has what
+/// `forge test` can say alone: the list has its number of cases, and they are the directories.
 library LeanXmssVectors {
     // forge-lint: disable-next-line(screaming-snake-case-const)
     Vm private constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
-    string internal constant DIR = "test/vectors/leanvm/xmss/";
-    /// The proofs of possession, which also have the number of reserved leaves.
-    string internal constant POP = "test/vectors/leanxmss_pop.json";
-    /// The `verify` cases at the reserved leaves and past them, which leanVM signed.
-    string internal constant RESERVED = "test/vectors/reserved/verify";
-    /// How many of those cases are at reserved leaves drawn from a hash, under their second
-    /// key: `drawn_<i>`. It is `DRAWN_LEAVES` in the generator of `xmss/`.
-    uint256 internal constant DRAWN_LEAVES = 16;
-    /// The `verify` cases that only the index check of the verifier of sys-asm rejects.
-    string internal constant INDEX_CHECK = "test/vectors/index_check/verify";
-    /// The bits of the fixed leaf that has some nodes of its path on each side.
-    uint32 internal constant MIXED_BITS = 0x5aa5;
+    /// The vectors, from `contracts/`.
+    string internal constant VECTORS = "../vectors/";
+    /// The list of every case, each with its path from `VECTORS`.
+    string internal constant CASES = "../vectors/cases.json";
+    /// The proofs of possession.
+    string internal constant POP = "../vectors/leanxmss_pop.json";
+
+    /// How many of the cases verify.
+    uint256 internal constant VALID = 233;
+
+    /// The checks of a verification, as bits of `Case.fails`: the size of the three fields, that
+    /// the digest is a codeword, and that the path reaches the root of the key.
+    uint8 internal constant SIZE = 1;
+    uint8 internal constant CODEWORD = 2;
+    uint8 internal constant ROOT = 4;
+
+    /// What the spec answers for a case: true, false, or null for a field of the wrong length.
+    enum Output {
+        True,
+        False,
+        Null
+    }
 
     struct VerifyCase {
-        string name;
         bytes publicKey;
         bytes message;
         bytes signature;
-        /// The case's output, with null (an input of the wrong length) as false.
-        bool expected;
+        Output output;
     }
 
-    /// A leaf that has fixed cases. `name` is the directory of its cases in `test/vectors`, and
-    /// the name of each case starts with `verify_<name>_`.
-    struct FixedLeaf {
-        string name;
+    /// An entry of `cases.json`. The generator writes it from what its own verification finds
+    /// for the case.
+    struct Case {
+        /// The directory of the case, from `VECTORS`.
+        string path;
+        string suite;
+        string family;
+        /// The leaf index that the signature starts with. A signature of fewer than four bytes
+        /// has none, and the list has null for it, which reads as zero here.
         uint32 leaf;
+        /// The checks that the case fails. A case that fails none verifies.
+        uint8 fails;
     }
 
-    struct SignatureIndexCase {
-        string name;
-        bytes signature;
-        /// False when the output is null: a signature of the wrong length.
-        bool accepted;
-        uint256 index;
-    }
-
-    /// The number of reserved leaves of a key, which are its first ones: `XMSS_RESERVED_LEAVES`
-    /// in the consensus specs. The verifier of sys-asm only accepts a signature at one of them.
-    /// The generator in `xmss/` has the number, and writes it with the proofs of possession.
-    ///
-    /// The number is a power of two, since the verifier of sys-asm checks the index with a mask,
-    /// and at most 2^16, since that verifier only follows the spec in the first bottom tree.
-    function reservedLeaves() internal view returns (uint32 reserved) {
-        reserved = uint32(vm.parseJsonUint(vm.readFile(POP), ".reservedLeaves"));
-        require(reserved >= 4 && reserved <= 1 << 16, "unexpected number of reserved leaves");
-        require(reserved & (reserved - 1) == 0, "unexpected number of reserved leaves");
-    }
-
-    /// The leaves of the fixed cases, for that number of reserved leaves. They are leaf zero,
-    /// where every node of both paths is a left child, the last reserved leaf, where every node
-    /// of the bottom path below the bit that a reserved leaf doesn't have is a right child, and
-    /// a reserved leaf with nodes on both sides.
-    function fixedLeaves(uint32 reserved) internal pure returns (FixedLeaf[3] memory) {
-        return [
-            FixedLeaf("leaf0", 0),
-            FixedLeaf("leaf_last", reserved - 1),
-            FixedLeaf("leaf_mixed", MIXED_BITS & (reserved - 1))
-        ];
-    }
-
-    /// The directory of the fixed cases at a leaf.
-    function fixedDir(FixedLeaf memory f) internal pure returns (string memory) {
-        return string.concat("test/vectors/", f.name, "/verify");
-    }
-
-    /// The directory of a fixed case at a leaf, from what follows `verify_<leaf>_` in its name.
-    function fixedCaseDir(FixedLeaf memory f, string memory kind)
-        internal
-        pure
-        returns (string memory)
-    {
-        return string.concat(fixedDir(f), "/verify_", f.name, "_", kind);
-    }
-
-    /// leanVM's `verify` cases.
-    function loadVerify() internal view returns (VerifyCase[] memory) {
-        return loadVerify(string.concat(DIR, "verify"));
-    }
-
-    /// The `verify` cases of `dir`, one directory per case.
-    function loadVerify(string memory dir) internal view returns (VerifyCase[] memory cases) {
-        string[] memory dirs = caseDirs(dir);
-        cases = new VerifyCase[](dirs.length);
-        for (uint256 i; i < dirs.length; i++) {
-            cases[i] = loadCase(dirs[i]);
+    /// Every case of `cases.json`, in its order: suite by suite, and family by family. Forge
+    /// parses the file for each of the five fields, so a test reads the list once.
+    function cases() internal view returns (Case[] memory listed) {
+        string memory list = vm.readFile(CASES);
+        string[] memory paths = strings(list, ".cases[*].path");
+        string[] memory suites = strings(list, ".cases[*].suite");
+        string[] memory families = strings(list, ".cases[*].family");
+        uint256[] memory leaves = abi.decode(vm.parseJson(list, ".cases[*].leaf"), (uint256[]));
+        string[][] memory fails = abi.decode(vm.parseJson(list, ".cases[*].fails"), (string[][]));
+        listed = new Case[](paths.length);
+        for (uint256 i; i < paths.length; i++) {
+            require(leaves[i] <= type(uint32).max, paths[i]);
+            listed[i] = Case(paths[i], suites[i], families[i], uint32(leaves[i]), failsOf(fails[i]));
         }
     }
 
-    /// The `verify` case of the directory `dir`.
-    function loadCase(string memory dir) internal view returns (VerifyCase memory c) {
-        c.name = name(dir);
-        // The files are flat, so splitting on the quotes yields the hex strings between fixed
+    /// The paths of the cases that verify, in the order of the list. It is one read of the
+    /// file, for the set-up of a test.
+    function validPaths() internal view returns (string[] memory paths) {
+        paths = withOutput("true");
+        require(paths.length == VALID, "unexpected number of cases that verify");
+    }
+
+    /// The paths of the cases whose output in the list is `true` or `false`, in its order. The
+    /// cases in neither have null.
+    function withOutput(string memory output) internal view returns (string[] memory) {
+        return
+            strings(vm.readFile(CASES), string.concat(".cases[?(@.output == ", output, ")].path"));
+    }
+
+    /// The paths of the cases whose leaf in the list isn't null, in its order.
+    function withLeaf() internal view returns (string[] memory) {
+        return strings(vm.readFile(CASES), ".cases[?(@.leaf >= 0)].path");
+    }
+
+    /// The cases of a suite, in the order of the list.
+    function casesOf(string memory suite) internal view returns (Case[] memory found) {
+        Case[] memory all = cases();
+        uint256 count;
+        for (uint256 i; i < all.length; i++) {
+            if (eq(all[i].suite, suite)) count++;
+        }
+        found = new Case[](count);
+        count = 0;
+        for (uint256 i; i < all.length; i++) {
+            if (eq(all[i].suite, suite)) found[count++] = all[i];
+        }
+    }
+
+    /// The name of a case: the last directory of its path.
+    function nameOf(Case memory c) internal pure returns (string memory) {
+        string[] memory parts = vm.split(c.path, "/");
+        return parts[parts.length - 1];
+    }
+
+    /// The output that follows from the checks that a case fails: true when it fails none, null
+    /// when a field has the wrong length, and false otherwise. The spec checks the lengths first,
+    /// so a case that fails the size fails nothing else.
+    function outputOf(uint8 fails) internal pure returns (Output) {
+        if (fails == 0) return Output.True;
+        return fails == SIZE ? Output.Null : Output.False;
+    }
+
+    /// The checks that an entry of `cases.json` fails, as bits. The list has them in the order
+    /// of a verification.
+    function failsOf(string[] memory names) private pure returns (uint8 fails) {
+        string[3] memory checks = ["size", "codeword", "root"];
+        uint256 read;
+        for (uint256 check; check < checks.length; check++) {
+            if (read < names.length && eq(names[read], checks[check])) {
+                fails |= uint8(1 << check);
+                read++;
+            }
+        }
+        require(read == names.length, "unexpected check");
+    }
+
+    /// The strings that a path with several matches gives in a JSON document.
+    function strings(string memory json, string memory key) private pure returns (string[] memory) {
+        return abi.decode(vm.parseJson(json, key), (string[]));
+    }
+
+    /// The case at `path`, from `VECTORS`: the `data.yaml` of that directory.
+    function load(string memory path) internal view returns (VerifyCase memory c) {
+        // The file is flat, so splitting it on the quotes gives the hex strings between fixed
         // separators.
-        string[] memory parts = split(dir);
+        string[] memory parts =
+            vm.split(vm.readFile(string.concat(VECTORS, path, "/data.yaml")), "'");
         require(parts.length == 7, "unexpected data.yaml");
         require(eq(parts[0], "input:\n  public_key: "), "unexpected data.yaml");
         require(eq(parts[2], "\n  message: "), "unexpected data.yaml");
@@ -115,65 +155,13 @@ library LeanXmssVectors {
         c.message = vm.parseBytes(parts[3]);
         c.signature = vm.parseBytes(parts[5]);
         string memory output = vm.trim(vm.replace(parts[6], "output: ", ""));
-        if (eq(output, "true")) c.expected = true;
-        else require(eq(output, "false") || eq(output, "null"), "unexpected output");
-    }
-
-    function loadSignatureIndex() internal view returns (SignatureIndexCase[] memory cases) {
-        string[] memory dirs = caseDirs(string.concat(DIR, "signature_index"));
-        cases = new SignatureIndexCase[](dirs.length);
-        for (uint256 i; i < dirs.length; i++) {
-            SignatureIndexCase memory c = cases[i];
-            c.name = name(dirs[i]);
-            string[] memory parts = split(dirs[i]);
-            require(parts.length == 3, "unexpected data.yaml");
-            require(eq(parts[0], "input:\n  signature: "), "unexpected data.yaml");
-            c.signature = vm.parseBytes(parts[1]);
-            string memory output = vm.trim(vm.replace(parts[2], "output: ", ""));
-            if (!eq(output, "null")) {
-                c.accepted = true;
-                c.index = vm.parseUint(output);
-            }
-        }
-    }
-
-    /// Whether a case can be passed as `verify(bytes32, bytes32, bytes)`.
-    function representable(VerifyCase memory c) internal pure returns (bool) {
-        return c.publicKey.length == 32 && c.message.length == 32;
+        if (eq(output, "true")) c.output = Output.True;
+        else if (eq(output, "false")) c.output = Output.False;
+        else if (eq(output, "null")) c.output = Output.Null;
+        else revert("unexpected output");
     }
 
     function eq(string memory a, string memory b) internal pure returns (bool) {
         return keccak256(bytes(a)) == keccak256(bytes(b));
-    }
-
-    function startsWith(string memory s, string memory prefix) internal pure returns (bool) {
-        if (bytes(s).length < bytes(prefix).length) return false;
-        for (uint256 i; i < bytes(prefix).length; i++) {
-            if (bytes(s)[i] != bytes(prefix)[i]) return false;
-        }
-        return true;
-    }
-
-    /// The directories of the cases in `dir`.
-    function caseDirs(string memory dir) private view returns (string[] memory dirs) {
-        Vm.DirEntry[] memory entries = vm.readDir(dir);
-        dirs = new string[](entries.length);
-        uint256 n;
-        for (uint256 i; i < entries.length; i++) {
-            if (entries[i].isDir) dirs[n++] = entries[i].path;
-        }
-        assembly {
-            mstore(dirs, n)
-        }
-    }
-
-    function name(string memory dir) private pure returns (string memory) {
-        string[] memory path = vm.split(dir, "/");
-        return path[path.length - 1];
-    }
-
-    /// A case's file, split on its quotes.
-    function split(string memory dir) private view returns (string[] memory) {
-        return vm.split(vm.readFile(string.concat(dir, "/data.yaml")), "'");
     }
 }

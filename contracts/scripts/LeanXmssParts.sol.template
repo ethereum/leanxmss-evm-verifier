@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.38;
+
+/// @title LeanXmssParts
+/// @notice Two parts of `LeanXmss.verify` that have no hash in them, so a test can run them on any
+///         input: the codeword check, and the address of a node of the path.
+/// @dev This file is generated: edit `scripts/LeanXmssParts.sol.template` and run
+///      `scripts/generate-verifier.py`, which writes `src/LeanXmss.sol` too. The script gives both
+///      files the same text for these parts, so a mistake in the verifier is in this file as well.
+///      A digest is a codeword about once in 140,000, and a signature has one leaf index, so
+///      signatures alone reach few of the inputs that these parts take.
+contract LeanXmssParts {
+    /// @notice Whether `digest` is a codeword.
+    function isCodeword(bytes16 digest) external pure returns (bool codeword) {
+        assembly ("memory-safe") {
+{{IS_CODEWORD}}
+
+            codeword := isCodeword(shr(128, digest))
+        }
+    }
+
+    /// @notice What the path of the leaf index `leafIndex`, the first four bytes of a signature,
+    ///         has at `level`, from 1 to {{LEVELS}}: the first word of the input of its node there,
+    ///         `P ‖ A`, and whether its node below is a right child. Reverts at any other level.
+    /// @dev The path of the leaf index zero has code of its own in the verifier, which takes
+    ///      nothing but the level. So every signature at leaf 0 runs all of it, and it isn't here.
+    function pathNode(bytes16 parameter, bytes4 leafIndex, uint256 level)
+        external
+        pure
+        returns (bytes32 first, bool right)
+    {
+        assembly ("memory-safe") {
+            let tree := or(parameter, {{TREE}})
+            let index := and(shr(128, leafIndex), {{LO_MASK}})
+            index := or(index, {{LEVEL_ONES}})
+            switch level
+{{NODE_CASES}}
+            default { revert(0, 0) }
+        }
+    }
+}

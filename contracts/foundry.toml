@@ -1,5 +1,5 @@
 # Compiler settings are pinned, since the gas of the verifier depends on them. Changing any of
-# them changes the snapshot of test/VerifyGas.t.sol and the gas numbers of the README.
+# them changes the gas numbers of test/UnrolledVerifier.t.sol and of the README.
 [profile.default]
 src = "src"
 out = "out"
@@ -17,22 +17,25 @@ optimizer_runs = 1_000_000
 # compiler settings, not on comments, file paths, or source formatting.
 bytecode_hash = "none"
 cbor_metadata = false
-# Tests read the leanXMSS vectors: leanVM's cases, the vectors from xmss/, the wrappers of
-# sys-asm and the cases that the tests build. The tests that check those cases write them with
-# LEANXMSS_WRITE_VECTORS=true: the fixed cases at three leaves and the ones of the index check.
+# Tests read the leanXMSS vectors, which are at the root of the repository, the bytecode of
+# sys-asm, and the signatures that `scripts/sweep.sh` writes.
 fs_permissions = [
-    { access = "read", path = "./test/vectors" },
-    { access = "read-write", path = "./test/vectors/leaf0" },
-    { access = "read-write", path = "./test/vectors/leaf_last" },
-    { access = "read-write", path = "./test/vectors/leaf_mixed" },
-    { access = "read-write", path = "./test/vectors/index_check" },
+    { access = "read", path = "../vectors" },
+    { access = "read", path = "./test/sys-asm" },
+    { access = "read", path = "./sweep" },
 ]
 
-# A long differential run of the verifier against its reference. A run builds a signature, which
-# takes about a second, and the two tests that do it set their own number of runs:
-#   FOUNDRY_PROFILE=deep forge test --match-contract LeanXmssReferenceTest --fuzz-seed 1
+# A long run of the tests, which the workflow `nightly` runs each night, with a new seed:
+#   FOUNDRY_PROFILE=deep forge test --fuzz-seed <seed>
+# The tests that change every bit of a case and swap every two of its parts then run on each of
+# the 233 cases that verify, where they run on three by default, and the fuzz tests run for the
+# number of runs of their `deep.fuzz.runs` lines. The verifier with loops takes about 740k gas
+# for a signature, so its test of every changed bit takes 10G gas, more than the 2^30 of a test.
+[profile.deep]
+gas_limit = 20_000_000_000
+
 [profile.deep.fuzz]
-runs = 250
+runs = 10_000
 
 [fmt]
 line_length = 100

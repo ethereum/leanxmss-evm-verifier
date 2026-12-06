@@ -1,76 +1,102 @@
 #!/usr/bin/env bash
-# Copies the test wrapper of sys-asm's leanXMSS verifier from a checkout of ethereum/sys-asm.
+# Copies the bytecode of sys-asm's leanXMSS verifier from a checkout of ethereum/sys-asm.
 #
 #     contracts/scripts/copy-wrapper.sh <path to sys-asm>
+#     contracts/scripts/copy-wrapper.sh --check <path to sys-asm>
 #
-# The registration contracts of sys-asm include a verifier written in geas, which only verifies
-# at the reserved leaves of a key. sys-asm also assembles it alone, behind a wrapper that takes
-# `key (32) ‖ message (32) ‖ signature (2404)` and returns the word 1 or reverts with no data.
-# test/LeanXmssWrapper.t.sol runs the tests of the verifier with loops on that bytecode.
+# The registration contracts of sys-asm include a verifier written in geas,
+# src/common/leanxmss.eas. sys-asm also assembles it behind test wrappers, and this script copies
+# the runtime code of each one to test/sys-asm/<name>/main.hex:
 #
-# This script writes the wrapper's runtime code, as sys-asm builds it, to
-# test/vectors/sys-asm/leanxmss_test/main.hex, and the commit it comes from to COMMIT next to
-# it. Run it again after any change to src/common/leanxmss.eas in sys-asm, and then the tests.
+#     leanxmss_test                 key (32) ‖ message (32) ‖ signature (1556)
+#     leanxmss_builder_test         the same with the offsets that the builder contract gives
+#                                   the verifier, in memory full of 0xff
+#     leanxmss_validator_test       the same for the validator contract
+#     leanxmss_codeword_test        the codeword check alone, on a hash of 32 bytes
+#     pq_builder_registrations      the builder contract
+#     pq_validator_registrations    the validator contract
 #
-# It also assembles the wrapper with another mask in the check of the leaf index, to
-# test/vectors/sys-asm/leanxmss_test_two_byte_mask/main.hex. The verifier rejects a leaf that
-# isn't reserved with a mask over the four index bytes, `not_reserved`. That wrapper has the
-# mask without the bits of the last two bytes, so it accepts a signature past the first bottom
-# tree when the rest of the code does, which the tests of the index check need.
+# The tests of test/SysAsmWrapper.t.sol run on the first four. The two contracts are what the
+# scripts of their mutants and of the devnet compare with.
 #
-# The assembler is geas, the one that sys-asm's `make geas` builds in bin/. GEAS sets another.
+# The files are the ones of the commit that is checked out, whatever the working tree has, and
+# test/sys-asm/COMMIT gets that commit. The script first assembles the sources of the commit
+# again, with its Makefile and the geas that the Makefile names, and stops unless they give the
+# bytecode that the commit has. `make build` in the checkout builds that geas in bin/, and GEAS
+# names another one.
+#
+# With --check it writes nothing, and fails unless the files here are the ones of the checkout
+# and COMMIT is its commit. CI runs it on a checkout at COMMIT, since a copy can't say by itself
+# that it is what that commit gives.
+#
+# Run it again after a change of the verifier in sys-asm, and then scripts/gas-model.py and the
+# tests.
 set -euo pipefail
 
-src=$(cd "${1:?usage: copy-wrapper.sh <path to sys-asm>}" && pwd)
-dest="$(cd "$(dirname "$0")/.." && pwd)/test/vectors/sys-asm"
-# What the wrapper is built from, and what it is built to.
-built=(bytecode/leanxmss_test src/common)
-
-[[ -f "$src/bytecode/leanxmss_test/main.hex" ]] || {
-  echo "error: no bytecode/leanxmss_test/main.hex in $src" >&2
-  exit 1
-}
-geas=${GEAS:-$(echo "$src"/bin/geas-*)}
-[[ -x "$geas" ]] || {
-  echo "error: no geas in $src/bin: run \`make geas\` there, or set GEAS" >&2
-  exit 1
+usage() {
+  echo "usage: $0 [--check] <path to sys-asm>" >&2
+  exit 2
 }
 
-# geas only reads the files of the directory it runs in, so the sources are assembled in a copy.
+check=
+if [[ ${1:-} == --check ]]; then
+  check=1
+  shift
+fi
+[[ $# -eq 1 ]] || usage
+src=$(cd "$1" && pwd)
+dest="$(cd "$(dirname "$0")/.." && pwd)/test/sys-asm"
+builds=(
+  leanxmss_test leanxmss_builder_test leanxmss_validator_test leanxmss_codeword_test
+  pq_builder_registrations pq_validator_registrations
+)
+
+fail() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+commit=$(git -C "$src" rev-parse HEAD)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp -R "$src/src/common" "$work/common"
-assemble() {
-  (cd "$work/common" && "$geas" -a -no-nl -o "$work/$1" leanxmss_test.eas)
-}
+git -C "$src" archive HEAD Makefile src bytecode | tar -x -C "$work"
 
-# The copy must assemble to the wrapper of the checkout, so that the wrapper with the other
-# mask differs from it in the mask alone.
-assemble same.hex
-cmp -s "$work/same.hex" "$src/bytecode/leanxmss_test/main.hex" || {
-  echo "error: src/common doesn't assemble to bytecode/leanxmss_test/main.hex in $src" >&2
-  exit 1
-}
+version=$(sed -n 's/^GEAS_VERSION *?= *//p' "$work/Makefile")
+[[ -n $version ]] || fail "no GEAS_VERSION in the Makefile of $src"
+geas=${GEAS:-$src/bin/geas-$version}
+[[ -x $geas ]] || fail "no geas at $geas: run \`make build\` in $src, or set GEAS"
+geas=$(cd "$(dirname "$geas")" && pwd)/$(basename "$geas")
 
-define='#define not_reserved = '
-mask=$(sed -n "s/^$define\(0x[0-9a-f]\{8\}\)\$/\1/p" "$work/common/leanxmss.eas")
-[[ -n "$mask" ]] || {
-  echo "error: no \`${define}0x...\` of four bytes in src/common/leanxmss.eas" >&2
-  exit 1
-}
-two_bytes=$(printf '0x%08x' $((mask & 0xffff0000)))
-sed -i "s/^$define$mask\$/$define$two_bytes/" "$work/common/leanxmss.eas"
-assemble two_byte_mask.hex
+# The build writes over the bytecode of the commit, so that is kept apart.
+mv "$work/bytecode" "$work/committed"
+make -C "$work" --silent build "GEAS=$geas" >/dev/null
+for build in "${builds[@]}"; do
+  [[ -f $work/committed/$build/main.hex ]] || fail "no bytecode/$build/main.hex at $commit"
+  cmp -s "$work/bytecode/$build/main.hex" "$work/committed/$build/main.hex" ||
+    fail "the sources of $commit don't assemble to its bytecode/$build/main.hex"
+done
 
-mkdir -p "$dest/leanxmss_test" "$dest/leanxmss_test_two_byte_mask"
-cp "$src/bytecode/leanxmss_test/main.hex" "$dest/leanxmss_test/main.hex"
-cp "$work/two_byte_mask.hex" "$dest/leanxmss_test_two_byte_mask/main.hex"
-
-# A checkout whose wrapper isn't the one of its commit is recorded as dirty.
-commit=$(git -C "$src" rev-parse HEAD)
-if [[ -n "$(git -C "$src" status --porcelain -- "${built[@]}")" ]]; then
-  commit="$commit-dirty"
+if [[ -n $check ]]; then
+  [[ $(cat "$dest/COMMIT") == "$commit" ]] ||
+    fail "test/sys-asm/COMMIT is $(cat "$dest/COMMIT"), and the checkout is at $commit"
+  for build in "${builds[@]}"; do
+    cmp -s "$work/bytecode/$build/main.hex" "$dest/$build/main.hex" ||
+      fail "test/sys-asm/$build/main.hex isn't the one of $commit"
+  done
+  # A directory that isn't one of the builds would be bytecode that no commit vouches for.
+  for dir in "$dest"/*/; do
+    name=$(basename "$dir")
+    [[ " ${builds[*]} " == *" $name "* ]] ||
+      fail "test/sys-asm/$name isn't a build that this script copies"
+  done
+  echo "test/sys-asm has the bytecode of sys-asm at $commit, which its sources assemble to"
+  exit 0
 fi
+
+for build in "${builds[@]}"; do
+  mkdir -p "$dest/$build"
+  cp "$work/bytecode/$build/main.hex" "$dest/$build/main.hex"
+done
 echo "$commit" >"$dest/COMMIT"
-echo "copied the wrapper at $commit, and assembled it with the mask $two_bytes for $mask"
-(cd "$dest" && sha256sum leanxmss_test/main.hex leanxmss_test_two_byte_mask/main.hex)
+echo "copied the bytecode of sys-asm at $commit"
+(cd "$dest" && sha256sum "${builds[@]/%//main.hex}")

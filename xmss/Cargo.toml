@@ -4,9 +4,15 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# leanVM's Rust implementation of leanXMSS, which signs the vectors and the demo keys. leanVM
-# tests it on the cases of contracts/test/vectors/leanvm. Keep the two `rev`s equal to the
-# commit in its COMMIT, which `sync-vectors.sh --check` checks.
+# leanVM's Rust implementation of leanXMSS, which signs the vectors. leanVM tests it on the two
+# files of vectors/leanvm/xmss. Keep the two `tag`s equal to the release in
+# vectors/leanvm/RELEASE. Cargo.lock has the commit of the tag, which is the one in
+# vectors/leanvm/COMMIT. `sync-vectors.sh --check` checks both.
 [dependencies]
-keccak256 = { git = "https://github.com/leanEthereum/leanVM", rev = "324c10bd3ecfc33375e53e3a4d8573fed145f381" }
-lean_xmss = { git = "https://github.com/leanEthereum/leanVM", rev = "324c10bd3ecfc33375e53e3a4d8573fed145f381" }
+keccak256 = { git = "https://github.com/leanEthereum/leanVM", tag = "bindings-v0.21.0" }
+lean_xmss = { git = "https://github.com/leanEthereum/leanVM", tag = "bindings-v0.21.0" }
+
+# The tests sign and search for digests, which takes minutes without optimizations. So
+# `cargo test` builds them as a release, with the checks of a debug build.
+[profile.test]
+opt-level = 3

@@ -7,17 +7,20 @@ statement in Lean,
 [`formal/Statement/LeanXmss.lean`](https://github.com/leanEthereum/leanVM/blob/main/formal/Statement/LeanXmss.lean),
 which leanVM's security proof is about.
 
-This repository follows leanVM at the commit in
-[`contracts/test/vectors/leanvm/COMMIT`](../contracts/test/vectors/leanvm/COMMIT). The cases, the
+This repository follows leanVM at the release in
+[`vectors/leanvm/RELEASE`](../vectors/leanvm/RELEASE), and
+[`vectors/leanvm/COMMIT`](../vectors/leanvm/COMMIT) has the commit of its tag. The cases, the
 statement and the Rust implementation that signs the vectors are the ones of that commit. The
 Solidity verifier (`contracts/src/LeanXmss.sol`) must match the spec at that commit byte for byte.
 
 | | |
 | --- | --- |
-| Public key | 32 bytes: root (16) ‖ public parameter (16) |
-| Signature | 2,404 bytes: leaf index (u32 little-endian) ‖ bottom layer (1,200) ‖ top layer (1,200) |
+| Tree | One XMSS tree of height 32 |
 | Leaf indices | 2³², each a one-time key |
-| Verification | 172 Keccak-256 calls |
+| Public key | 32 bytes: root (16) ‖ public parameter (16) |
+| Signature | 1,556 bytes: leaf index (u32 little-endian) ‖ randomizer (16) ‖ 64 chain values (1,024) ‖ 32 siblings (512) |
+| Codeword | A digest whose 64 digits of two bits sum to 133 |
+| Verification | 93 Keccak-256 calls: the digest, 59 chain steps, the leaf and the 32 nodes of the path |
 
 ## Registration proof of possession
 
@@ -32,8 +35,7 @@ M = K(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (32))
 with `K` Keccak-256, `DOMAIN = K("leanXMSS registration proof of possession v1")` and the chain
 ID a big-endian word. A leanXMSS signature carries its leaf index, and the registration contracts
 reject a proof at any other leaf than 0. They check the leaf themselves, since the verifier that
-they include accepts a signature at any reserved leaf. The reserved leaves of a key are its
-first ones, as many as `XMSS_RESERVED_LEAVES` in the consensus specs.
+they include takes a signature at any leaf.
 
 Leaf 0 is [EIP-8450](https://eips.ethereum.org/EIPS/eip-8450)'s `PQ_POSSESSION_XMSS_INDEX`,
 the leaf it reserves for proofs of possession. EIP-8450 signs an SSZ signing root instead of `M`,
@@ -47,101 +49,136 @@ BLS key on one chain. Registering it again there signs the same `M`, which is sa
 neither the role nor a contract address: a validator and a builder that share a BLS key sign the
 same message, as in EIP-8450, and one proof registers the key for both.
 
-## Vectors
+## The generator
 
-| Path | Contents | Written by |
-| --- | --- | --- |
-| `contracts/test/vectors/leanvm/xmss/` | leanVM's `verify` and `signature_index` cases | `./sync-vectors.sh <leanvm-commit>` |
-| `contracts/test/vectors/leanxmss_pop.json` | Proofs of possession, for the tests here and for the tests of the registration contracts in sys-asm, and the number of reserved leaves | `cargo run --release` |
-| `contracts/test/vectors/reserved/verify/` | `verify` cases at the reserved leaves and past them, in leanVM's format, signed under eight keys | `cargo run --release -- --reserved <directory>` |
-| `contracts/test/vectors/leaf0/verify/`, `leaf_last/verify/` and `leaf_mixed/verify/` | The same 66 `verify` cases at three reserved leaves, in leanVM's format, for the tests of the verifier in sys-asm | A test in `contracts/` |
-| `contracts/test/vectors/index_check/verify/` | `verify` cases that the verifier in sys-asm only rejects at its check of the leaf index | A test in `contracts/` |
+`src/` is the generator of [`vectors/`](../vectors/). It signs with leanVM's Rust implementation
+of leanXMSS, at the release that [`Cargo.toml`](Cargo.toml) names, and it has no other
+dependency. It builds with the Rust that [`rust-toolchain.toml`](rust-toolchain.toml) names,
+which rustup installs on the first run.
 
 ```sh
-./sync-vectors.sh <leanvm-commit>   # copies leanVM's cases at that commit and records it
-./sync-vectors.sh --check           # checks the copy and the commit of Cargo.toml against the commit recorded (CI runs it)
-./leanvm-verify.sh                  # runs the verify of leanVM's statement on the cases and on leanxmss_pop.json (CI runs it)
-cargo run --release                 # ~5 s on 16 cores
-cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify   # ~10 s
+cargo run --release -- vectors            # writes the vectors, in ~3 s on 16 cores
+cargo run --release -- vectors --check    # fails unless the committed vectors are the ones it would write (CI runs it)
+cargo run --release -- check ../vectors/cases.json ../vectors/leanxmss_pop.json   # leanVM's Rust verify on every case and proof (CI runs it)
+cargo test --release                      # the tests of the generator, ~10 s
 ```
 
-The fixed cases and the ones of the index check are built in Solidity, without a secret key, and
-[`contracts/README.md`](../contracts/README.md) says how to write them again. Their outputs are
-what the Solidity verifiers answer, and the generator checks them against leanVM's Rust
-`verify`, with the signatures of `leanxmss_pop.json`. CI runs this, and so should you after
-writing any directory of cases:
+`vectors` writes every file of `vectors/` but leanVM's own and the sums: the cases of each
+suite with its `format.md`, the traces, `leanxmss_pop.json` and `cases.json`. CI runs
+`vectors --check`, so nobody edits a vector by hand. The
+[README of the vectors](../vectors/README.md) says what each file is.
+
+The key that the spec gives for a seed is over the 2³² leaves, and building it takes hours. So
+most cases are under a key that leanVM builds over one leaf, or over a short range of them.
+Others have no secret key behind them. Verifying only computes a root again, so the generator
+draws the chain values and the siblings, and gives the key the root that they reach. Then it
+searches for the randomizer whose digest is the one that the case asks for. The search runs on
+every core and returns the first counter that fits, so the bytes don't depend on the number of
+cores.
+
+A one-time key that signs two digests is broken. The generator fails if a key is opened at one
+leaf for two of them, over everything that a run writes, and `vectors --check` looks at the
+committed files too.
+
+| Module | Contents |
+| --- | --- |
+| `leanvm` | The only module that calls leanVM's API, with the sizes of the scheme |
+| `suites/` | One file per suite, with the text of its `format.md`, and the tests over all of them |
+| `build` | Signatures without a secret key, and the search for a digest |
+| `explain` | Verification step by step, which finds the checks that a case fails. `cases.json` has what it finds |
+| `pop` | The proofs of possession |
+| `trace` | The traces |
+| `sweep` | Signatures at consecutive leaves of one key, which aren't committed |
+| `check` | leanVM's `verify` on committed files |
+| `case`, `fixtures` | The files of a case and `cases.json`, and what the generator can't sign, from `fixtures/` |
+| `cli`, `json`, `bytes`, `threads` | The arguments, JSON with no dependency, hex and seeds, and work on every core |
+
+The rest is three scripts:
 
 ```sh
-cargo run --release -- --check $(find ../contracts/test/vectors -type d -name verify) \
-  ../contracts/test/vectors/leanxmss_pop.json
+./sync-vectors.sh <leanvm-tag>   # copies leanVM's two test files at that release, writes their 12 cases and records the tag and its commit
+./sync-vectors.sh --check        # checks the copy, and that Cargo.toml and Cargo.lock are at that release (CI runs it)
+./sums.sh                        # writes ../vectors/SHA256SUMS
+./sums.sh --check                # checks the sums (CI runs it)
+./leanvm-verify.sh               # runs the verify of leanVM's statement on every case and on leanxmss_pop.json (CI runs it)
 ```
 
-The cases that aren't leanVM's are checked against the spec too. `./leanvm-verify.sh` builds
-leanVM's statement of the scheme at the commit in `COMMIT`, with the Lean toolchain and the
-packages that leanVM names there. It fails unless the `verifyWithKeccak` of the statement gives
-the output of every case, in every directory named `verify`, and accepts every signature of
-`leanxmss_pop.json`. It says which commit it ran. The statement is another implementation than
-the Rust one that signs.
+`./leanvm-verify.sh` builds leanVM's statement of the scheme at the commit in `COMMIT`, with the
+Lean toolchain and the packages that leanVM names there. It fails unless the `verifyWithKeccak`
+of the statement gives the output of every case of `cases.json`, and the answer that each
+signature of `leanxmss_pop.json` says. It prints the commit that it ran. The statement is
+another implementation than the Rust one that signs.
 
 It needs `lake`, which [elan](https://lean-lang.org/install) installs. The statement imports
 Mathlib and VCVio, so the first run takes about 3 minutes on 16 cores and 8 GB in
 `leanvm-verify/build`, most of them Mathlib's build, which is downloaded. The next runs take
-half a minute.
+about a minute.
 
-The generator (`src/main.rs`) signs with leanVM's Rust implementation of leanXMSS, at the commit
-pinned in [`Cargo.toml`](Cargo.toml), which is the one in `COMMIT`. leanVM tests it on the same
-cases that `sync-vectors.sh` copies. It builds with the Rust that
-[`rust-toolchain.toml`](rust-toolchain.toml) names, which rustup installs on the first run. The
-outputs are committed; CI does not regenerate them.
+### Other chains and other leaves
 
-It also signs at every reserved leaf of one key, for a test of `contracts/` that runs the
-verifier of sys-asm on all of them. That takes 12 minutes on 16 cores and 80 MB, which aren't
-committed. `--key <name>` signs under another key, and `--part <i>/<n>` signs only one of `n`
-parts of the leaves. `contracts/scripts/every-reserved-leaf.sh` signs and runs the test, and
-[`contracts/README.md`](../contracts/README.md) has more on it.
-
-### The number of reserved leaves
-
-The consensus specs haven't settled `XMSS_RESERVED_LEAVES`. Here the number is `RESERVED_LEAVES`
-in `src/main.rs`, and nowhere else: the generator writes it in `leanxmss_pop.json`, as
-`reservedLeaves`, and the tests of `contracts/` read it there. To change it, change that
-constant and write the vectors that depend on it again:
+A proof signs the chain ID, so tests that run on another chain need a file of their own:
 
 ```sh
-cargo run --release
-cargo run --release -- --reserved ../contracts/test/vectors/reserved/verify
-(cd ../contracts && LEANXMSS_WRITE_VECTORS=true FOUNDRY_GAS_LIMIT=200000000000 \
-  forge test --match-test CasesAreCommitted)
+cargo run --release -- pop --chain-id 1 --proofs 17 --out <file>
 ```
 
-Then check the cases with `--check`, as above, and run the tests of `contracts/`. The wrapper of
-sys-asm in `contracts/test/vectors/sys-asm` has to be one that verifies at that many leaves.
+`--chain-id` takes a number in decimal or in hex, of up to 32 bytes, and `--proofs` sets the
+number of proofs that register. Leaf 0 of a key signs for one chain only, so the keys of a file
+have the chain ID in their seed.
 
-A proof signs the chain ID, so tests that run on another chain need vectors of their own:
+`sweep` signs at each leaf of a window of consecutive leaves, under one key:
 
 ```sh
-cargo run --release -- --chain-id 1 --proofs 17 --out <path>
+cargo run --release -- sweep --from 0 --count 4096 [--key <name>] --out <directory>
 ```
 
-`--proofs` sets the number of valid proofs, up to 25. Leaf 0 of a key signs for one chain only, so
-the keys of any chain but 31337 have the chain ID in their seed.
+`contracts/scripts/sweep.sh` runs it on 23 windows over the whole tree and then the test that
+reads the signatures, and
+[`contracts/README.md`](../contracts/README.md#windows-of-consecutive-leaves) has more on it.
 
-To follow a newer spec:
+## To follow a newer spec
 
-1. Run `./sync-vectors.sh` with the new leanVM commit, and set the `rev` of both crates in
-   `Cargo.toml` to it. One commit moves the cases, the statement and the signer, and
-   `./sync-vectors.sh --check` fails while they differ. `./leanvm-verify.sh` then says which of
-   the other cases the new spec gives another output for.
-2. Fix the Solidity verifiers until they pass leanVM's cases: first
-   `contracts/test/helpers/LeanXmssReference.sol`, which is written with loops, and then the
-   template and the script that generate `contracts/src/LeanXmss.sol`.
-3. If the scheme changed, run the generator again, since it signed the vectors with the old
-   one. `src/main.rs` may need changes for leanVM's new API.
-4. A change to the hashing changes every digest, so the randomizers of the signatures that the
-   tests build are no longer the right ones. `test_PrintCounters`, in
-   `contracts/test/LeanXmssReference.t.sol`, finds them again, and its comment has the command.
-   Then write the fixed cases and the ones of the index check again and check them, as above.
-5. Change the verifier that the registration contracts include, which is
-   `src/common/leanxmss.eas` in sys-asm. sys-asm copies the vectors from here again with its
-   `scripts/pq_vectors.sh`. Then copy its test wrapper here and run the long profile on it, as
-   [`contracts/README.md`](../contracts/README.md) says.
+A change of the scheme breaks every signature, so the tests of `contracts/` fail from the first
+step to the sixth. The move to one tree took these steps, in this order:
+
+1. Run `./sync-vectors.sh` with the tag of the new release, set the `tag` of both crates in
+   `Cargo.toml` to it, and build, so that `Cargo.lock` has its commit. One commit of leanVM
+   moves the cases, the statement and the signer, and `./sync-vectors.sh --check` fails while
+   they differ. The script stops if leanVM's test files aren't the ones that it knows how to
+   convert, and then the script is the first thing to change.
+2. Run `./leanvm-verify.sh`, which says which of the committed cases the new spec gives another
+   output for. `leanvm-verify/VerifyCases.lean` reads a signature into the types of the
+   statement, so a change of the sizes is a change there.
+3. Fix the verifier with loops, `contracts/test/helpers/LeanXmssReference.sol`, until it gives
+   the output of leanVM's cases. Read it against the note and the statement line by line. Its
+   header names the release that it was read against.
+4. Fix the generator. `src/leanvm.rs` has what it takes from leanVM. If the scheme changed, run
+   `cargo run --release -- vectors` and `./sums.sh`, since every signature was for the old one.
+   The generator searches for its digests on every run, so no table of randomizers has to be
+   found again. `cargo test --release` says whether each family still has the cases that its
+   name says, and the `check` and `./leanvm-verify.sh` whether leanVM gives their outputs.
+5. Fix the script and the template that write `contracts/src/LeanXmss.sol`. Then
+   `contracts/scripts/gas-model.py` gives the new numbers of the gas model, and
+   `test_GasOfTheReadme` fails until it has the new gas of the three signatures of the README.
+6. Run the tests of `contracts/`, with the `deep` profile too. They take the cases from
+   `cases.json`, and `test/Vectors.t.sol` has the number of cases of each suite.
+7. Run `contracts/scripts/reference-mutants.py`. It stops on a row whose text the verifier with
+   loops no longer has, and on a mutant that the new cases don't catch.
+8. Change what is downstream. The verifier that the registration contracts include is
+   `src/common/leanxmss.eas` in sys-asm, which copies the vectors from here again. The
+   bytecode of its test wrappers and of the two contracts is then copied here, with
+   `contracts/scripts/copy-wrapper.sh`. `contracts/scripts/gas-model.py` gives the gas of each
+   wrapper, and `contracts/scripts/bytecode-mutants.py --update` the mutants of the new
+   bytecode that no case catches. Each one needs a reason, or a new case. The genesis
+   generator of the devnets gets the new contracts after that, and `devnet/registrations.sh`
+   names the commit or the image of it that has them.
+
+sys-asm and the genesis generator follow later than this repository. In between, the tests of
+`contracts/test/SysAsmWrapper.t.sol` and the registrations on a devnet fail on the old
+bytecode, so they are skipped until the two have the new verifier.
+
+One case is signed under leanVM's test key, with the one-time key that the generator computes
+from the public seed of that key. The generator has two functions of leanVM that aren't public
+for that, and it stops unless they give leanVM's own test signature again, so a change of
+leanVM there shows at once. `fixtures/two_layer.json` is a proof of the two-layer scheme, which
+leanVM can no longer sign. It gives the requests of the old size that a contract has to reject.

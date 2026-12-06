@@ -1,3 +1,4 @@
+import Lean.Data.Json
 import Statement.LeanXmss
 
 /-!
@@ -8,14 +9,15 @@ An argument is a directory with a directory per case, which has a `data.yaml` in
 of leanVM's cases: the public key, the message and the signature in single quotes, in this order,
 and then the output.
 
-An argument that ends in `.json` is a file of signatures, as `leanxmss_pop.json` is: each of its
-objects has an `xmssPubkey`, a `message` and a `signature`, in this order, and the signature
-has to verify.
+An argument that ends in `.json` is a file of signatures, as `leanxmss_pop.json` is. It is read
+as JSON. Every object that has a `signature`, at any depth, has an `xmssPubkey`, a `message` and
+`verifies`, which says whether the signature verifies.
 
 The answer is `null` for a field of the wrong length, and otherwise what
 `LeanXmss.verifyWithKeccak` returns. The statement takes a key, a message and a signature as
 values, which have no wrong length, so the lengths are checked here. It prints the cases whose
-output is another one and the signatures that don't verify, and fails if there is any.
+output is another one and the signatures whose answer isn't the one that `verifies` says, and
+fails if there is any.
 -/
 
 open HashSig (Digest PublicKey)
@@ -60,33 +62,33 @@ def digestAt (bytes : ByteArray) (offset : Nat) : Digest :=
 /-- A public key from its 32 bytes: the root, and then the public parameter. -/
 def publicKeyOf (bytes : ByteArray) : PublicKey := ⟨digestAt bytes 0, digestAt bytes 16⟩
 
-/-- A signature from its 2404 bytes: the leaf index in 4 bytes, and then the bottom and the top
-layer, each one a randomizer, 58 chain values and the 16 siblings of the path. -/
+/-- A signature from its 1556 bytes: the leaf index in 4 bytes, the randomizer, the 64 chain
+values, and the 32 siblings of the path from the leaf up. -/
 def signatureOf (bytes : ByteArray) : LeanXmss.Signature :=
-  let start (layer : LeanXmss.Layer) : Nat := 4 + 1200 * layer.val
   ⟨(BitVec.ofNat 32 (numberAt bytes 0 4)).toFin,
-    fun layer ↦ ⟨digestAt bytes (start layer),
-      fun chain ↦ digestAt bytes (start layer + 16 + 16 * chain.val),
-      fun level ↦ digestAt bytes (start layer + 16 + 16 * 58 + 16 * level.val)⟩⟩
+    digestAt bytes 4,
+    fun chain ↦ digestAt bytes (20 + 16 * chain.val),
+    fun level ↦ digestAt bytes (20 + 16 * 64 + 16 * level.val)⟩
 
 def answer (key message signature : ByteArray) : String :=
-  if key.size ≠ 32 ∨ message.size ≠ 32 ∨ signature.size ≠ 2404 then "null"
+  if key.size ≠ 32 ∨ message.size ≠ 32 ∨ signature.size ≠ 1556 then "null"
   else if LeanXmss.verifyWithKeccak (publicKeyOf key) (BitVec.ofNat 256 (numberAt message 0 32))
       (signatureOf signature) then "true"
   else "false"
 
-/-- The string field `name` of `text`, which is JSON as the generator of `xmss/` writes it. If
-there are several, it is the first one. -/
-def field (text name : String) : Option String :=
-  match text.splitOn s!"\"{name}\": \"" with
-  | _ :: rest :: _ => (rest.splitOn "\"").head?
-  | _ => none
+/-- Every object of a JSON value that has a `signature`, at any depth. Lean keeps the fields of
+an object by name, so they aren't in the order of the file. -/
+partial def signed (value : Lean.Json) : Array Lean.Json :=
+  match value with
+  | .arr items => items.flatMap signed
+  | .obj fields =>
+    let inside := fields.foldl (fun found _ field ↦ found ++ signed field) #[]
+    if (value.getObjVal? "signature").isOk then #[value] ++ inside else inside
+  | _ => #[]
 
-/-- The key, the message and the signature of every object of a file of signatures. -/
-def signatures (text : String) : Option (List (ByteArray × ByteArray × ByteArray)) :=
-  ((text.splitOn "\"xmssPubkey\": \"").drop 1).mapM fun object => do
-    let key ← (object.splitOn "\"").head?
-    return (← unhex key, ← unhex (← field object "message"), ← unhex (← field object "signature"))
+/-- The bytes of the hex string in the field `name` of an object. -/
+def bytesOf (object : Lean.Json) (name : String) : Option ByteArray :=
+  (object.getObjValAs? String name).toOption >>= unhex
 
 /-- Runs the cases of a directory, and returns how many have another output than leanVM's. -/
 def checkCases (dir : String) : IO Nat := do
@@ -107,23 +109,29 @@ def checkCases (dir : String) : IO Nat := do
   IO.println s!"{dir}: {cases} cases"
   return wrong
 
-/-- Runs the signatures of a file, and returns how many leanVM doesn't accept. -/
+/-- Runs the signatures of a file, and returns how many have another answer than the file says. -/
 def checkSignatures (file : String) : IO Nat := do
-  let text ← IO.FS.readFile file
-  let some signed := signatures text | throw (IO.userError s!"{file} isn't a file of signatures")
-  -- An object without one of the three fields would take the field of the next object.
-  if signed.isEmpty ∨ signed.length + 1 ≠ (text.splitOn "\"signature\": \"").length
-      ∨ signed.length + 1 ≠ (text.splitOn "\"message\": \"").length then
-    throw (IO.userError s!"{file} isn't a file of signatures")
+  let json ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile file))
+  let objects := signed json
+  if objects.isEmpty then throw (IO.userError s!"{file} has no signatures")
   let mut wrong := 0
-  let mut index := 0
-  for (key, message, signature) in signed do
+  for object in objects do
+    -- Each object has a key of its own, which says where it is in the file.
+    let .ok name := object.getObjValAs? String "xmssPubkey"
+      | throw (IO.userError s!"{file}: a signature with no xmssPubkey")
+    let entry := s!"{file}, the signature under {name}"
+    let some key := unhex name | throw (IO.userError s!"{entry}: its key isn't hex")
+    let some message := bytesOf object "message"
+      | throw (IO.userError s!"{entry}: no message in hex")
+    let some signature := bytesOf object "signature"
+      | throw (IO.userError s!"{entry}: no signature in hex")
+    let .ok verifies := object.getObjValAs? Bool "verifies"
+      | throw (IO.userError s!"{entry}: it doesn't say whether it verifies")
     let got := answer key message signature
-    if got ≠ "true" then
+    if (got == "true") ≠ verifies then
       wrong := wrong + 1
-      IO.println s!"{file}, signature {index}: leanVM says {got}, and it has to verify"
-    index := index + 1
-  IO.println s!"{file}: {signed.length} signatures"
+      IO.println s!"{entry}: leanVM says {got}, and the file says that verifies is {verifies}"
+  IO.println s!"{file}: {objects.size} signatures"
   return wrong
 
 def main (paths : List String) : IO UInt32 := do
