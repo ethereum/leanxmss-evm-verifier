@@ -109,7 +109,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: xmss/leanvm-verify/build
-          key: leanvm-verify-${{ hashFiles('xmss/Cargo.toml', 'xmss/Cargo.lock', 'xmss/leanvm-verify/**') }}
+          key: leanvm-verify-${{ hashFiles('vectors/leanvm/COMMIT', 'xmss/leanvm-verify/**') }}
           restore-keys: leanvm-verify-
 
       - name: leanVM's statement on every case

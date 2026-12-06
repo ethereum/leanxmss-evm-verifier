@@ -4,15 +4,15 @@ name: nightly
 #   - the forge tests with the `deep` profile, which change every bit of every case that verifies
 #     and run the fuzz tests many more times, with a new seed each night. They are one job for
 #     the verifiers in Solidity and one for each build of the verifier of sys-asm,
-#   - every mutant of the verifier with loops on every case,
 #   - the sweep: each verifier on signatures that leanVM signs at 24,576 leaves, in windows of
-#     consecutive leaves over the whole tree.
+#     consecutive leaves over the whole tree, under new keys each night.
 #
-# A run prints the seed of its fuzz tests. A night that fails opens an issue with it, or adds a
-# comment to the issue that is open. The tests run again with that seed from the Actions tab,
-# or with
+# Both draw from the seed of the run, which is new each night: it is the seed of the fuzz tests
+# and the name of the keys of the sweep. So a night runs what no night before did. A run prints
+# its seed, and a night that fails opens an issue with it, or adds a comment to the issue that
+# is open. The run starts again with that seed from the Actions tab, or with
 #   gh workflow run nightly.yml -f seed=<seed>
-# and the sweep runs under other keys with `-f key=<name>`.
+# and the sweep runs under the keys of another name with `-f key=<name>`.
 #
 # A pull request that changes this file runs it too, so a change is tried before it is merged.
 on:
@@ -25,7 +25,7 @@ on:
         required: false
         default: ""
       key:
-        description: Name of the keys that sign the sweep. Leave it empty for the default keys.
+        description: Name of the keys that sign the sweep. Leave it empty for the keys of the seed.
         required: false
         default: ""
   pull_request:
@@ -43,7 +43,7 @@ concurrency:
 
 jobs:
   # The seed that the run was started with, or 32 new bytes. The jobs of the `deep` profile
-  # all take it from here.
+  # and the sweep all take it from here.
   seed:
     name: fuzz seed
     runs-on: ubuntu-latest
@@ -109,30 +109,11 @@ jobs:
           read -r flag contracts <<<"$TESTS"
           forge test "$flag" "$contracts" --fuzz-seed "$SEED"
 
-  mutants:
-    name: mutants on every case
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: contracts
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: recursive
-
-      - uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.9.0
-
-      # A pull request runs each mutant on the cases that its row names. This runs each one on
-      # every case, and prints the cases that catch it.
-      - name: Every mutant on every case
-        timeout-minutes: 45
-        run: python3 scripts/reference-mutants.py --every-case
-
+  # The keys of the sweep come from a public seed and a name, and the name is the seed of the
+  # run, so each night signs under keys that no night had.
   sweep:
     name: sweep
+    needs: seed
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -154,10 +135,11 @@ jobs:
         timeout-minutes: 45
         shell: bash
         env:
-          KEY: ${{ inputs.key }}
+          KEY: ${{ inputs.key || needs.seed.outputs.seed }}
         run: |
-          contracts/scripts/sweep.sh ${KEY:+--key "$KEY"} | tee "$RUNNER_TEMP/run.log"
+          contracts/scripts/sweep.sh --key "$KEY" | tee "$RUNNER_TEMP/run.log"
           {
+            echo "keys of the sweep: \`$KEY\`"
             echo '```'
             grep -E '^(Ran 1 test for | +(windows|signatures): )' "$RUNNER_TEMP/run.log"
             echo '```'
@@ -166,8 +148,8 @@ jobs:
   # No other job of the repository can write issues, and this one runs no code of it.
   issue:
     name: issue for a night that fails
-    needs: [seed, deep, mutants, sweep]
-    if: ${{ !cancelled() && github.event_name == 'schedule' && (needs.seed.result != 'success' || needs.deep.result != 'success' || needs.mutants.result != 'success' || needs.sweep.result != 'success') }}
+    needs: [seed, deep, sweep]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && (needs.seed.result != 'success' || needs.deep.result != 'success' || needs.sweep.result != 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -181,7 +163,6 @@ jobs:
           TITLE: The nightly run fails
           SEED: ${{ needs.seed.outputs.seed }}
           DEEP: ${{ needs.deep.result }}
-          MUTANTS: ${{ needs.mutants.result }}
           SWEEP: ${{ needs.sweep.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COMMIT: ${{ github.sha }}
@@ -190,15 +171,15 @@ jobs:
             echo "The nightly run failed at $COMMIT: $RUN"
             echo
             echo "- deep profile: $DEEP"
-            echo "- mutants on every case: $MUTANTS"
             echo "- sweep: $SWEEP"
             echo
             if [[ -n $SEED ]]; then
-              echo "The seed of the fuzz tests was \`$SEED\`. To run them again with it:"
+              echo "The seed was \`$SEED\`. To run the fuzz tests and the sweep again with it:"
               echo
               echo '```sh'
               echo "cd contracts"
               echo "FOUNDRY_PROFILE=deep forge test --fuzz-seed $SEED"
+              echo "scripts/sweep.sh --key $SEED"
               echo '```'
               echo
               echo "or \`gh workflow run nightly.yml -f seed=$SEED\`."

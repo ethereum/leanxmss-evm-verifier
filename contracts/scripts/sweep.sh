@@ -25,7 +25,7 @@
 # The signatures of the sample take 40 MB, in sweep/, which git ignores, and about 25 minutes of
 # CPU time to sign, 2 on 16 cores. The test takes a minute more, most of it on the verifier with
 # loops. So the run isn't part of `forge test`. The workflow .github/workflows/nightly.yml runs
-# it each night.
+# it each night, under the keys of the name that it draws for that night.
 set -euo pipefail
 
 usage() {

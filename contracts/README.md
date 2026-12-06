@@ -177,9 +177,10 @@ say why: four ignore one of the high bits of the digit sum, and one compares the
 two low bytes. `test/LeanXmssParts.t.sol` has the digests that show the first four in a
 codeword check, and the test of every size has the signature that shows the last one.
 
-CI runs the first command, which takes half a minute on 16 cores. The workflow `nightly` runs
-the second one, which takes 15 minutes of CPU time and prints every case that catches each
-mutant.
+CI runs the first command, which takes half a minute on 16 cores. The second one takes 15
+minutes of CPU time and prints every case that catches each mutant. It fails for nothing that
+the first one passes, so no workflow runs it: it is for writing a row, to see which cases
+catch its mutant.
 
 ### The mutants of the bytecode
 
@@ -273,8 +274,8 @@ below the size of a window: the first 2,048 leaves, which go across `2^k` for k 
 1,024 leaves across `2^k` for each k from 11 to 31, half of them on each side, and the last
 1,024, up to `0xffffffff`. That is 24,576 signatures, in 39 MB. They take 25 minutes of CPU
 time to sign, 2 on 16 cores, and the test a minute more, most of it on the verifier with
-loops. The workflow `nightly` runs the sweep each night, and
-`gh workflow run nightly.yml -f key=<name>` runs it under other keys.
+loops. The workflow `nightly` runs the sweep each night under new keys, whose name is the seed
+of the night, and `gh workflow run nightly.yml -f key=<name>` runs it under the keys of a name.
 
 ### The verifier of sys-asm
 
