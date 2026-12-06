@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the mutants of the verifier with loops on the committed cases.
 
-    contracts/scripts/mutants.py [--every-case] [--only <regex>]
+    contracts/scripts/reference-mutants.py [--every-case] [--only <regex>]
 
 A mutant is test/helpers/LeanXmssReference.sol with one mistake, and
 test/helpers/LeanXmssReference.mutants.toml has the table of them, with the cases of vectors/
@@ -60,7 +60,7 @@ PLACEHOLDER = re.compile(r"\{\{(\w+)(?::(\w+))?\}\}")
 
 
 def fail(message):
-    sys.exit(f"mutants.py: {message}")
+    sys.exit(f"reference-mutants.py: {message}")
 
 
 def filled(item, values, where):
@@ -198,7 +198,7 @@ def write_tests(mutants, source, every_case):
     """The file with the mutants, their harnesses and their tests."""
     parts = [
         "// SPDX-License-Identifier: MIT\n"
-        "// Written by scripts/mutants.py, which runs it. Not for `forge test`.\n"
+        "// Written by scripts/reference-mutants.py, which runs it. Not for `forge test`.\n"
         "pragma solidity 0.8.38;\n\n"
         'import {LeanXmssMutantReplay} from "../../test/helpers/LeanXmssMutants.sol";\n'
         f'import {{{LIBRARY}}} from "../../{VERIFIER}";\n',
@@ -318,7 +318,7 @@ def judge(mutant, accepted, rejected, ran, every_case):
 
 
 def main():
-    parser = argparse.ArgumentParser(usage="mutants.py [--every-case] [--only <regex>]")
+    parser = argparse.ArgumentParser(usage="reference-mutants.py [--every-case] [--only <regex>]")
     parser.add_argument("--every-case", action="store_true")
     parser.add_argument("--only")
     args = parser.parse_args()

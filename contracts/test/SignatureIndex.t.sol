@@ -9,7 +9,7 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
 /// Tests of `LeanXmss.signatureIndex`, which reads the leaf index of a signature without
 /// verifying it. `UnrolledVerifierTest` has the tests of `LeanXmss.verify`.
-contract LeanXmssTest is Test {
+contract SignatureIndexTest is Test {
     uint256 internal constant SIGNATURE_LENGTH = LeanXmssBuilder.SIGNATURE_LENGTH;
 
     LeanXmssHarness internal harness;

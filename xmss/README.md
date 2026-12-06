@@ -162,7 +162,7 @@ step to the sixth. The move to one tree took these steps, in this order:
    writes the gas snapshot again.
 6. Name the new cases in `contracts/test/helpers/LeanXmssSuites.sol`, and run the tests of
    `contracts/`, with the `deep` profile too.
-7. Run `contracts/scripts/mutants.py`. It stops on a row whose text the verifier with loops no
+7. Run `contracts/scripts/reference-mutants.py`. It stops on a row whose text the verifier with loops no
    longer has, and on a mutant that the new cases don't catch.
 8. Change what is downstream. The verifier that the registration contracts include is
    `src/common/leanxmss.eas` in sys-asm, which copies the vectors from here again. The

@@ -129,7 +129,7 @@ jobs:
       # every case, and prints the cases that catch it.
       - name: Every mutant on every case
         timeout-minutes: 45
-        run: python3 scripts/mutants.py --every-case
+        run: python3 scripts/reference-mutants.py --every-case
 
   sweep:
     name: sweep

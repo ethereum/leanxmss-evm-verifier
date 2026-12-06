@@ -4,7 +4,7 @@ pragma solidity 0.8.38;
 import {LeanXmssBuilder} from "./helpers/LeanXmssBuilder.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 import {SysAsmBytecode} from "./helpers/SysAsm.sol";
-import {CodewordCheckConformance} from "./LeanXmssParts.t.sol";
+import {CodewordCheckConformance} from "./CodewordCheckConformance.sol";
 import {VerifierConformance} from "./VerifierConformance.sol";
 
 /// Runs the tests of `VerifierConformance` on the leanXMSS verifier of ethereum/sys-asm, which is

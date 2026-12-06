@@ -17,9 +17,9 @@ interface LeanXmssMutant {
 /// answers otherwise than the case says. A mutant is `LeanXmssReference` with one mistake, and
 /// the cases have to show it.
 ///
-/// `scripts/mutants.py` writes the mutants of `LeanXmssReference.mutants.toml`, with a test
-/// contract that calls `replay` on each, and reads the logs. So nothing of `forge test` runs
-/// this contract.
+/// `scripts/reference-mutants.py` writes the mutants of `LeanXmssReference.mutants.toml`, with
+/// a test contract that calls `replay` on each, and reads the logs. So nothing of `forge test`
+/// runs this contract.
 abstract contract LeanXmssMutantReplay is Test {
     /// The gas that a mutant gets for a case. The verifier takes 1.3M at most, so a mutant that
     /// uses this much doesn't end.

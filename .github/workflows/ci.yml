@@ -44,7 +44,7 @@ jobs:
       # test/helpers/LeanXmssReference.mutants.toml names have to show it. A mutant that they
       # don't catch is a missing case.
       - name: Mutants of the verifier with loops
-        run: python3 scripts/mutants.py
+        run: python3 scripts/reference-mutants.py
 
       # A mutant here is a build of the verifier of sys-asm with one change in its bytecode.
       # The ones that no case catches have to be the ones of test/sys-asm/mutants.toml, each

@@ -1,7 +1,8 @@
 # The mutants of the verifier with loops, `LeanXmssReference.sol`: the verifier with one mistake
-# each, and the cases of `vectors/` that have to show that mistake. `scripts/mutants.py` runs
-# each mutant on those cases and fails unless they catch it. So this table is the check that
-# the cases are enough: a mistake that no case shows is a mutant that the script stops at.
+# each, and the cases of `vectors/` that have to show that mistake.
+# `scripts/reference-mutants.py` runs each mutant on those cases and fails unless they catch
+# it. So this table is the check that the cases are enough: a mistake that no case shows is a
+# mutant that the script stops at.
 #
 # A row has:
 #

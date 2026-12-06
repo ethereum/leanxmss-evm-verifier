@@ -132,7 +132,7 @@ The other test files:
 | --- | --- |
 | `test/Vectors.t.sol` | `test/helpers/LeanXmssSuites.sol` names every case, by suite and family, with its leaf and the checks that it fails. The list, `cases.json` and the directories have to be the same cases, so a test can't pass on a list that the generator cut short |
 | `test/LeanXmssParts.t.sol` | The codeword check and the address of a node of the path, on any input. Neither has a hash in it, and signatures only reach a few of the digests that the check takes. The script that writes the verifier writes the two alone too, in `test/helpers/LeanXmssParts.sol`, from the same text. `SysAsmCodewordCheckTest`, in `test/SysAsmWrapper.t.sol`, runs the tests of the codeword check on the one of sys-asm, which sys-asm assembles alone behind a wrapper |
-| `test/LeanXmss.t.sol` | `signatureIndex`, which reads the leaf index of a signature without verifying it |
+| `test/SignatureIndex.t.sol` | `signatureIndex`, which reads the leaf index of a signature without verifying it |
 | `test/ProofOfPossession.t.sol` | [The requests](#the-proof-of-possession) of `leanxmss_pop.json` |
 | `test/VerifyGas.t.sol` | The [gas snapshot](#gas-of-a-verification) |
 
@@ -164,9 +164,9 @@ loops, which are the verifier with one mistake each, like `>=` in the codeword c
 of 31 levels. Each row names the cases that have to show its mistake.
 
 ```sh
-python3 scripts/mutants.py                  # each mutant on the cases that its row names
-python3 scripts/mutants.py --every-case     # each mutant on every case
-python3 scripts/mutants.py --only <regex>   # the mutants whose name matches
+python3 scripts/reference-mutants.py                 # each mutant on the cases of its row
+python3 scripts/reference-mutants.py --every-case    # each mutant on every case
+python3 scripts/reference-mutants.py --only <regex>  # the mutants whose name matches
 ```
 
 The script writes the mutants to `mutants/`, which git ignores, and replays the cases on each.
@@ -380,7 +380,7 @@ python3 scripts/generate-verifier.py   # after a change to the verifier's templa
 python3 scripts/gas-model.py           # the numbers of the gas model, after a change of the verifier
 forge build
 forge test
-python3 scripts/mutants.py
+python3 scripts/reference-mutants.py
 python3 scripts/bytecode-mutants.py
 forge fmt
 ```
