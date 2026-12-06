@@ -20,16 +20,17 @@ request pays a fixed fee and waits in the queue.
 ./registrations.sh --enclave <name>   # uses the enclave with that name, if it runs
 ```
 
-It needs `kurtosis`, `docker`, `cast`, `jq` and `cargo`, and takes about 2 minutes once Docker
-has the images. The workflow `devnet registrations` runs it on every pull request, and the
-summary of its job has what was registered.
+It needs `kurtosis`, `docker`, `git`, `cast`, `jq` and `cargo`, and takes 2 to 3 minutes once
+Docker has the images. The workflow `devnet registrations` runs it on every pull request, and
+the summary of its job has what was registered.
 
-The released image of the genesis generator still has the contracts of the two-layer leanXMSS,
-which take signatures of 2404 bytes and reject every proof that is signed here. So the script
-stops with that image, before it sends anything: the code at the two addresses isn't the one
-of sys-asm that this repository tests. While [`PENDING`](PENDING) exists, the workflow does
-nothing on a pull request. A run that someone starts still runs, and [Versions](#versions)
-says how to start one with the contracts of a pull request of the genesis generator.
+No release of the genesis generator has the contracts of sys-asm that are tested here yet. The
+last one, 6.2.11, has the contracts of the two-layer leanXMSS, which take signatures of 2404
+bytes and reject every proof that is signed here. So the script builds the image of the
+generator itself, from the commit of
+[ethereum-genesis-generator#351](https://github.com/ethpandaops/ethereum-genesis-generator/pull/351)
+that it names. The first run takes a few minutes more for that, and Docker keeps the image for
+the next ones.
 
 ## What it checks
 
@@ -78,13 +79,19 @@ their withdrawal addresses. The contracts check neither, and the consensus layer
 
 ## Versions
 
-The script names the commit of ethereum-package that it runs and the image of the genesis
-generator, in `ETHEREUM_PACKAGE` and `GENESIS_GENERATOR`. The contracts are at the addresses
-that the image has, which the script reads from it. They are provisional, and change with the
-bytecode.
+The script names the commit of ethereum-package that it runs, in `ETHEREUM_PACKAGE`, and the
+commit of the genesis generator that it builds the image from, in `GENESIS_GENERATOR_COMMIT`.
+ethereum-package has no release with the switch for the contracts yet, and the generator has
+none with the contracts that are tested here. Once the generator has one, the script can name
+its image and build nothing.
 
-The environment can set both, and `EL_CLIENTS`. To try the contracts of a pull request of the
-genesis generator, build its image and name it:
+The contracts are at the addresses that the image has, which the script reads from it. They
+are provisional, and change with the bytecode.
+
+The environment can set `ETHEREUM_PACKAGE` and `EL_CLIENTS`. It can also set
+`GENESIS_GENERATOR`, to an image that the devnet uses in the place of the one that the script
+builds. To try the contracts of another commit of the genesis generator, build its image and
+name it:
 
 ```sh
 docker build -t genesis-generator:devnet <path to ethereum-genesis-generator>

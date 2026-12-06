@@ -170,13 +170,13 @@ step to the sixth. The move to one tree took these steps, in this order:
    `contracts/scripts/copy-wrapper.sh`. `contracts/scripts/gas-model.py` gives the gas of each
    wrapper, and `contracts/scripts/bytecode-mutants.py --update` the mutants of the new
    bytecode that no case catches. Each one needs a reason, or a new case. The genesis
-   generator of the devnets gets the new contracts after that.
+   generator of the devnets gets the new contracts after that, and `devnet/registrations.sh`
+   names the commit or the image of it that has them.
 
 sys-asm and the genesis generator follow later than this repository. In between, the tests of
 `contracts/test/SysAsmWrapper.t.sol` fail on the old bytecode, so the move to one tree parked
-them behind a file until sys-asm had the new verifier. `devnet/PENDING` does the same for the
-registrations on a devnet, until the released image of the genesis generator has the new
-contracts.
+them behind a file until sys-asm had the new verifier. The registrations on a devnet waited
+behind another one, until a commit of the genesis generator had the new contracts.
 
 One case is signed under leanVM's test key, with the one-time key that the generator computes
 from the public seed of that key. The generator has two functions of leanVM that aren't public

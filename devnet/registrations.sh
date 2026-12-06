@@ -9,7 +9,9 @@
 # contracts. This script starts one and registers on it:
 #
 #  1. It starts a devnet with Kurtosis and ethereum-package, with a node of each execution
-#     client in EL_CLIENTS. The genesis generator puts the two contracts in genesis.
+#     client in EL_CLIENTS. The genesis generator puts the two contracts in genesis. No
+#     release of it has the contracts that are tested here yet, so the script builds its
+#     image from the commit in GENESIS_GENERATOR_COMMIT, once.
 #  2. It stops unless the code at the two addresses is the runtime of the two contracts of
 #     sys-asm, as contracts/test/sys-asm has it.
 #  3. It writes the file of proofs of possession for the chain ID of the devnet, with the
@@ -23,15 +25,16 @@
 #
 # No client reads the queue yet, so the run says nothing about what the fork does with it.
 #
-# It needs kurtosis, docker, cast, jq and cargo.
+# It needs kurtosis, docker, git, cast, jq and cargo.
 #
 # --enclave names the Kurtosis enclave. If one with that name runs, the script uses it and
 # leaves it running. Otherwise it starts one and removes it at the end, unless --keep is given.
 #
 # The environment can set:
 #   ETHEREUM_PACKAGE   the package that Kurtosis runs, at a tag, a branch or a full commit
-#   GENESIS_GENERATOR  the image of ethereum-genesis-generator that builds the genesis. The
-#                      contracts are at the addresses that this image has.
+#   GENESIS_GENERATOR  an image of ethereum-genesis-generator to build the genesis with, in
+#                      the place of the one that the script builds. The contracts are at the
+#                      addresses that the image has.
 #   EL_CLIENTS         the execution clients, one node each
 set -euo pipefail
 # A command that fails inside $(...) stops the script too. Without it, a field that a file of
@@ -41,7 +44,13 @@ shopt -s inherit_errexit
 
 # ethereum-package has no release with the switch for the contracts yet, so this is a commit.
 ETHEREUM_PACKAGE=${ETHEREUM_PACKAGE:-github.com/ethpandaops/ethereum-package@8cd8b0fbb7a55cfef098b12b48439bb9eb2b333d}
-GENESIS_GENERATOR=${GENESIS_GENERATOR:-ethpandaops/ethereum-genesis-generator:6.2.11}
+# Nor has ethereum-genesis-generator one with the contracts of sys-asm that are tested here:
+# 6.2.11 has the ones of the two-layer leanXMSS. So this is a commit too, the one of
+# ethpandaops/ethereum-genesis-generator#351. There is no image of it to pull, so the script
+# builds it, unless GENESIS_GENERATOR names an image.
+GENESIS_GENERATOR_REPO=https://github.com/ethpandaops/ethereum-genesis-generator
+GENESIS_GENERATOR_COMMIT=539592e605580540227a86e4ef62848be2b8a0cd
+GENESIS_GENERATOR=${GENESIS_GENERATOR:-}
 EL_CLIENTS=${EL_CLIENTS:-geth nethermind besu reth erigon}
 CL_CLIENT=lighthouse
 
@@ -104,7 +113,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-for tool in kurtosis docker cast jq cargo; do
+for tool in kurtosis docker git cast jq cargo; do
   command -v "$tool" >/dev/null || die "no $tool"
 done
 
@@ -121,6 +130,19 @@ cleanup() {
 trap cleanup EXIT
 
 # --- The devnet ---------------------------------------------------------------------------
+
+# The image of the genesis generator at GENESIS_GENERATOR_COMMIT. Docker keeps it under the
+# name of the commit, so only the first run builds it.
+if [[ -z $GENESIS_GENERATOR ]]; then
+  GENESIS_GENERATOR=genesis-generator:$GENESIS_GENERATOR_COMMIT
+  if ! docker image inspect "$GENESIS_GENERATOR" >/dev/null 2>&1; then
+    echo "building $GENESIS_GENERATOR"
+    git init -q "$work/generator"
+    git -C "$work/generator" fetch -q --depth 1 "$GENESIS_GENERATOR_REPO" "$GENESIS_GENERATOR_COMMIT"
+    git -C "$work/generator" checkout -q FETCH_HEAD
+    docker build -t "$GENESIS_GENERATOR" "$work/generator"
+  fi
+fi
 
 # The address of the contract of a role, from the file that the generator reads it from.
 address() {
