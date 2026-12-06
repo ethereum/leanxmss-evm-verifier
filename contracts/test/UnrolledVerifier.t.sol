@@ -31,6 +31,10 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
     /// the same or it stops before. Every verification of these tests is checked against it.
     uint256 internal constant GAS_BOUND = 13_889;
 
+    /// The gasUsed of a transaction that calls `verify` with a signature that verifies: the
+    /// floor of its calldata, which is more than its intrinsic gas and its execution.
+    uint256 internal constant GAS_OF_A_TRANSACTION = 123_800;
+
     /// The most that `verify` adds to its gas when its caller has used memory, up to 4 kB: it
     /// copies what it writes over and puts it back. With more memory it adds more, 818 gas after
     /// 64 kB, since the copy goes past what the caller has.
@@ -90,6 +94,39 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
         assertEq(most, 35);
         assertEq(GAS_AT_ANOTHER_LEAF + 32 * GAS_OF_A_RIGHT_CHILD + uint256(most), GAS_BOUND);
         assertGt(GAS_AT_ANOTHER_LEAF, GAS_AT_LEAF_ZERO);
+    }
+
+    /// The numbers of the README, for three signatures that verify: the cases of the `valid`
+    /// suite at leaf 0, where a proof of possession is, and at the last leaf, and leanVM's test
+    /// signature. Every node of the path is a left child at leaf 0 and a right child at the last
+    /// leaf, and leanVM's leaf has both.
+    ///
+    /// Each one has the gas of the execution of `verify`, which the model gives too, and the
+    /// gasUsed of a transaction that calls it, which has its intrinsic gas or the floor of its
+    /// calldata. The floor is the larger of the two here, so the three transactions take the
+    /// same. Forge only runs a call from a test as its own transaction under isolation, which
+    /// is on by default since Foundry 1.9.0, and only for a CALL. `verify` is pure, so the test
+    /// calls it with a low-level call.
+    function test_GasOfTheReadme() public {
+        vm.skip(!vm.isIsolateMode(), "measures transactions, so needs --isolate");
+        string[3] memory paths = [
+            "verify/valid/leaf_00000000",
+            "verify/valid/leaf_ffffffff",
+            "leanvm/xmss/verify/verify_valid"
+        ];
+        uint256[3] memory execution = [uint256(11_350), 13_696, 13_592];
+        for (uint256 i; i < paths.length; i++) {
+            (uint256 gas,,) = this.gasOfCase(paths[i]);
+            assertEq(gas, execution[i], paths[i]);
+
+            LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(paths[i]);
+            bytes memory data = abi.encodeCall(
+                LeanXmssHarness.verify, (bytes32(c.publicKey), bytes32(c.message), c.signature)
+            );
+            (bool ok, bytes memory ret) = verifier.call(data);
+            assertTrue(ok && abi.decode(ret, (bool)), paths[i]);
+            assertEq(vm.lastFrameGas().gasTotalUsed, GAS_OF_A_TRANSACTION, paths[i]);
+        }
     }
 
     // --- Memory -------------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 # Compiler settings are pinned, since the gas of the verifier depends on them. Changing any of
-# them changes the snapshot of test/VerifyGas.t.sol and the gas numbers of the README.
+# them changes the gas numbers of test/UnrolledVerifier.t.sol and of the README.
 [profile.default]
 src = "src"
 out = "out"

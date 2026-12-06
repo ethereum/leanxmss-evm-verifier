@@ -35,10 +35,8 @@ jobs:
       - name: Build
         run: forge build --sizes
 
-      # With the check, a test that measures gas fails unless snapshots/ has its numbers. Without
-      # it the test writes the file again and passes.
       - name: Test
-        run: forge test -vvv --gas-snapshot-check true
+        run: forge test -vvv
 
       # A mutant is the verifier with loops with one mistake, and the cases that its row of
       # test/helpers/LeanXmssReference.mutants.toml names have to show it. A mutant that they

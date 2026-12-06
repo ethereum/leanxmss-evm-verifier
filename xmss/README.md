@@ -158,8 +158,8 @@ step to the sixth. The move to one tree took these steps, in this order:
    found again. `cargo test --release` says whether each family still has the cases that its
    name says, and the `check` and `./leanvm-verify.sh` whether leanVM gives their outputs.
 5. Fix the script and the template that write `contracts/src/LeanXmss.sol`. Then
-   `contracts/scripts/gas-model.py` gives the new numbers of the gas model, and `forge test`
-   writes the gas snapshot again.
+   `contracts/scripts/gas-model.py` gives the new numbers of the gas model, and
+   `test_GasOfTheReadme` fails until it has the new gas of the three signatures of the README.
 6. Name the new cases in `contracts/test/helpers/LeanXmssSuites.sol`, and run the tests of
    `contracts/`, with the `deep` profile too.
 7. Run `contracts/scripts/reference-mutants.py`. It stops on a row whose text the verifier with loops no

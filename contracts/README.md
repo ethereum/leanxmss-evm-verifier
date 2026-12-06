@@ -134,7 +134,6 @@ The other test files:
 | `test/LeanXmssParts.t.sol` | The codeword check and the address of a node of the path, on any input. Neither has a hash in it, and signatures only reach a few of the digests that the check takes. The script that writes the verifier writes the two alone too, in `test/helpers/LeanXmssParts.sol`, from the same text. `SysAsmCodewordCheckTest`, in `test/SysAsmWrapper.t.sol`, runs the tests of the codeword check on the one of sys-asm, which sys-asm assembles alone behind a wrapper |
 | `test/SignatureIndex.t.sol` | `signatureIndex`, which reads the leaf index of a signature without verifying it |
 | `test/ProofOfPossession.t.sol` | [The requests](#the-proof-of-possession) of `leanxmss_pop.json` |
-| `test/VerifyGas.t.sol` | The [gas snapshot](#gas-of-a-verification) |
 
 ### The long run
 
@@ -316,17 +315,17 @@ runs the script with `--check`.
 
 ## Gas of a verification
 
-`test/VerifyGas.t.sol` snapshots `verify` in `snapshots/verify.json`, for three signatures:
-at leaf 0, at the last leaf and leanVM's test signature. CI runs the tests with
-`--gas-snapshot-check true`, so a number that changes fails there. Without the flag,
-`forge test` writes the file again.
+`test_GasOfTheReadme`, in `test/UnrolledVerifier.t.sol`, has the gas of `verify` for three
+signatures: at leaf 0, at the last leaf and leanVM's test signature. A number that changes
+fails it. A transaction that calls `verify` with any of the three takes 123,800 gas, which is
+the floor of its calldata.
 
 | | Two layers | One tree |
 | --- | --- | --- |
 | Signature | 2404 bytes | 1556 bytes |
 | Keccak calls | 172, for 7.6k gas | 93, for 4.1k gas |
 | `verify` at leaf 0 | 20,447 gas | 11,350 gas |
-| `verify` at the other leaves of the snapshot | 22,682 to 22,865 gas | 13,592 and 13,696 gas |
+| `verify` at the other two | 22,682 to 22,865 gas | 13,592 and 13,696 gas |
 
 The gas of a signature that verifies depends on its leaf and on the digits of its digest, and
 on nothing else. `test/GasModelConformance.sol` has a model of it, and a test that the model

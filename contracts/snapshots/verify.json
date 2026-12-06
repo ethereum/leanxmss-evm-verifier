@@ -1,8 +1,0 @@
-{
-  "execution leanvm/xmss/verify/verify_valid": "13592",
-  "execution verify/valid/leaf_00000000": "11350",
-  "execution verify/valid/leaf_ffffffff": "13696",
-  "transaction leanvm/xmss/verify/verify_valid": "123800",
-  "transaction verify/valid/leaf_00000000": "123800",
-  "transaction verify/valid/leaf_ffffffff": "123800"
-}
