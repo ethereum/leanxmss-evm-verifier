@@ -160,10 +160,10 @@ step to the sixth. The move to one tree took these steps, in this order:
 5. Fix the script and the template that write `contracts/src/LeanXmss.sol`. Then
    `contracts/scripts/gas-model.py` gives the new numbers of the gas model, and
    `test_GasOfTheReadme` fails until it has the new gas of the three signatures of the README.
-6. Name the new cases in `contracts/test/helpers/LeanXmssSuites.sol`, and run the tests of
-   `contracts/`, with the `deep` profile too.
-7. Run `contracts/scripts/reference-mutants.py`. It stops on a row whose text the verifier with loops no
-   longer has, and on a mutant that the new cases don't catch.
+6. Run the tests of `contracts/`, with the `deep` profile too. They take the cases from
+   `cases.json`, and `test/Vectors.t.sol` has the number of cases of each suite.
+7. Run `contracts/scripts/reference-mutants.py`. It stops on a row whose text the verifier with
+   loops no longer has, and on a mutant that the new cases don't catch.
 8. Change what is downstream. The verifier that the registration contracts include is
    `src/common/leanxmss.eas` in sys-asm, which copies the vectors from here again. The
    bytecode of its test wrappers and of the two contracts is then copied here, with

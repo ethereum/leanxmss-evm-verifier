@@ -93,11 +93,9 @@ verifier under test behind one function. A contract for each verifier runs it:
 
 The five run the same tests:
 
-- The 755 cases of [`vectors/`](../vectors/), one test per suite. A verifier has to give the
-  output of each one.
-- The cases that verify take each of the 64 chains at each of its four digits, over the cases
-  at leaf 0 and again over the ones at the other leaves. So every branch of an unrolled
-  verifier runs on a signature that it accepts.
+- The 755 cases of [`vectors/`](../vectors/), one test per suite, as
+  [`cases.json`](../vectors/README.md#casesjson) lists them. A verifier has to give the output
+  of each one. The tests of the generator say which cases the list has to have.
 - A signature of any size from 0 to 1700 bytes but 1556 is rejected, and so is one with 256
   bytes more and with 65,536 more, which a comparison of the low bytes of the size takes for
   the right one.
@@ -130,7 +128,7 @@ The other test files:
 
 | File | What it tests |
 | --- | --- |
-| `test/Vectors.t.sol` | `test/helpers/LeanXmssSuites.sol` names every case, by suite and family, with its leaf and the checks that it fails. The list, `cases.json` and the directories have to be the same cases, so a test can't pass on a list that the generator cut short |
+| `test/Vectors.t.sol` | `cases.json`, the list that the tests of the verifiers take the cases from, has the number of cases of each suite, and the directories of `vectors/` are those cases and no other. So no test passes on a list that was cut short. The outputs of the list follow from the checks that it says a case fails. And the cases that verify take each of the 64 chains at each of its four digits, over the cases at leaf 0 and again over the ones at the other leaves, so every branch of an unrolled verifier runs on a signature that it accepts |
 | `test/LeanXmssParts.t.sol` | The codeword check and the address of a node of the path, on any input. Neither has a hash in it, and signatures only reach a few of the digests that the check takes. The script that writes the verifier writes the two alone too, in `test/helpers/LeanXmssParts.sol`, from the same text. `SysAsmCodewordCheckTest`, in `test/SysAsmWrapper.t.sol`, runs the tests of the codeword check on the one of sys-asm, which sys-asm assembles alone behind a wrapper |
 | `test/SignatureIndex.t.sol` | `signatureIndex`, which reads the leaf index of a signature without verifying it |
 | `test/ProofOfPossession.t.sol` | [The requests](#the-proof-of-possession) of `leanxmss_pop.json` |

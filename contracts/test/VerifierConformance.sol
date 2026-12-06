@@ -5,7 +5,6 @@ import {Test} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {LeanXmssBuilder} from "./helpers/LeanXmssBuilder.sol";
 import {LeanXmssReferenceHarness} from "./helpers/LeanXmssHarnesses.sol";
-import {LeanXmssSuites} from "./helpers/LeanXmssSuites.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
 /// What every verifier of leanXMSS has to pass. The verifier under test is the one behind
@@ -41,29 +40,29 @@ abstract contract VerifierConformance is Test {
     /// `FOUNDRY_PROFILE=deep`. Forge runs such a test once for each, with the gas of a test each
     /// time.
     uint256[] public fixtureValidCase;
-    /// The cases of the `valid` suite at the three leaves of `LeanXmssSuites.bases`.
+    /// The cases of the `valid` suite at the three leaves of `basePath`.
     uint256[] public fixtureBase;
 
     function setUp() public virtual {
         loops = new LeanXmssReferenceHarness();
-        LeanXmssSuites.Case[] memory cases = LeanXmssSuites.all();
-        for (uint256 i; i < cases.length; i++) {
-            if (cases[i].fails != 0) continue;
-            string memory path = LeanXmssSuites.path(cases[i]);
+        validPaths = LeanXmssVectors.validPaths();
+        for (uint256 i; i < validPaths.length; i++) {
             for (uint256 b; b < 3; b++) {
-                if (LeanXmssVectors.eq(path, basePath(b))) fixtureBase.push(validPaths.length);
+                if (LeanXmssVectors.eq(validPaths[i], basePath(b))) fixtureBase.push(i);
             }
-            if (deep()) fixtureValidCase.push(validPaths.length);
-            validPaths.push(path);
+            if (deep()) fixtureValidCase.push(i);
         }
-        assertEq(validPaths.length, LeanXmssSuites.VALID);
         assertEq(fixtureBase.length, 3);
         if (!deep()) fixtureValidCase = fixtureBase;
     }
 
-    /// The path of the case of the `valid` suite at leaf `b` of `LeanXmssSuites.bases`.
+    /// The case of the `valid` suite at one of the three leaves that most families have a case
+    /// at. Every node of the path is a left child at the first and a right child at the second,
+    /// and the third has both in each byte of its index.
     function basePath(uint256 b) internal pure returns (string memory) {
-        return string.concat("verify/valid/", LeanXmssSuites.leafName(LeanXmssSuites.bases()[b]));
+        return [
+            "verify/valid/leaf_00000000", "verify/valid/leaf_ffffffff", "verify/valid/leaf_a5c37e19"
+        ][b];
     }
 
     /// Whether the tests run with `FOUNDRY_PROFILE=deep`, which is for a long run.
@@ -90,80 +89,84 @@ abstract contract VerifierConformance is Test {
 
     /// Checks that the verifier under test gives the output of a committed case, whose key and
     /// message are 32 bytes.
-    function checkCase(LeanXmssSuites.Case memory listed, LeanXmssVectors.VerifyCase memory c)
+    function checkCase(LeanXmssVectors.Case memory listed, LeanXmssVectors.VerifyCase memory c)
         internal
         view
         virtual
     {
         bool accepted = verifies(bytes32(c.publicKey), bytes32(c.message), c.signature);
-        assertEq(accepted, listed.fails == 0, listed.name);
+        assertEq(accepted, listed.fails == 0, listed.path);
     }
 
     // --- The committed cases -----------------------------------------------------------------
 
     function test_LeanVmCases() public view {
-        assertEq(replay(LeanXmssSuites.leanVm()), 0);
+        assertEq(replay("leanvm"), 0);
     }
 
     function test_ValidCases() public view {
-        assertEq(replay(LeanXmssSuites.valid()), 0);
+        assertEq(replay("valid"), 0);
     }
 
     function test_LeafIndexCases() public view {
-        assertEq(replay(LeanXmssSuites.leafIndex()), 0);
+        assertEq(replay("leaf_index"), 0);
     }
 
     function test_CodewordCases() public view {
-        assertEq(replay(LeanXmssSuites.codeword()), 0);
+        assertEq(replay("codeword"), 0);
     }
 
     function test_TamperedCases() public view {
-        assertEq(replay(LeanXmssSuites.tampered()), 0);
+        assertEq(replay("tampered"), 0);
     }
 
     function test_TransplantCases() public view {
-        assertEq(replay(LeanXmssSuites.transplant()), 0);
+        assertEq(replay("transplant"), 0);
     }
 
     function test_RootCases() public view {
-        assertEq(replay(LeanXmssSuites.root()), 0);
+        assertEq(replay("root"), 0);
     }
 
     /// The four cases with a key or a message of 31 or 33 bytes are the only ones of another
     /// size.
     function test_LengthCases() public view {
-        assertEq(replay(LeanXmssSuites.length()), 4);
+        assertEq(replay("length"), 4);
     }
 
     function test_DegenerateCases() public view {
-        assertEq(replay(LeanXmssSuites.degenerate()), 0);
+        assertEq(replay("degenerate"), 0);
     }
 
     function test_FullKeyCases() public view {
-        assertEq(replay(LeanXmssSuites.fullKey()), 0);
+        assertEq(replay("full_key"), 0);
     }
 
-    /// Runs the verifier under test on the cases of a suite, which `LeanXmssSuites` names, and
+    /// Runs the verifier under test on the cases of a suite, as `cases.json` lists them, and
     /// checks that it gives the output of each one. Returns how many of them have a key or a
-    /// message that isn't 32 bytes.
-    function replay(LeanXmssSuites.Case[] memory cases) internal view returns (uint256 otherSizes) {
+    /// message that isn't 32 bytes. `VectorsTest` has the number of cases of each suite.
+    function replay(string memory suite) internal view returns (uint256 otherSizes) {
+        LeanXmssVectors.Case[] memory cases = LeanXmssVectors.casesOf(suite);
+        assertGt(cases.length, 0, suite);
         for (uint256 i; i < cases.length; i++) {
             if (!this.replayCase(cases[i])) otherSizes++;
         }
     }
 
     /// Runs the verifier under test on a case. The file of the case has to say the output that
-    /// follows from the checks that `listed` says it fails, and its signature has to be at the
-    /// leaf that `listed` has, which is the one in the name of the case. Returns whether the key
+    /// follows from the checks that the list says it fails, and its signature has to be at the
+    /// leaf that the list has. `VectorsTest` has that the outputs of the list follow from those
+    /// checks too, and which cases have no leaf. Returns whether the key
     /// and the message are 32 bytes. It is a call of its own, so that a test doesn't keep the
     /// memory of every case.
-    function replayCase(LeanXmssSuites.Case calldata listed) external view returns (bool) {
-        LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(LeanXmssSuites.path(listed));
-        assertEq(uint8(c.output), uint8(LeanXmssSuites.output(listed)), listed.name);
-        if (listed.noLeaf) assertLt(c.signature.length, 4, listed.name);
-        else assertEq(LeanXmssBuilder.leafOf(c.signature), listed.leaf, listed.name);
+    function replayCase(LeanXmssVectors.Case calldata listed) external view returns (bool) {
+        LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(listed.path);
+        assertEq(uint8(c.output), uint8(LeanXmssVectors.outputOf(listed.fails)), listed.path);
+        // A signature of fewer than four bytes has no index, and the list has null for it.
+        if (c.signature.length < 4) assertEq(listed.leaf, 0, listed.path);
+        else assertEq(LeanXmssBuilder.leafOf(c.signature), listed.leaf, listed.path);
         if (c.publicKey.length != 32 || c.message.length != 32) {
-            assertEq(listed.fails, LeanXmssSuites.SIZE, listed.name);
+            assertEq(listed.fails, LeanXmssVectors.SIZE, listed.path);
             checkOtherSizes(c.publicKey, c.message, c.signature);
             return false;
         }

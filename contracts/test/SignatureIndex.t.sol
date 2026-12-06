@@ -4,7 +4,6 @@ pragma solidity 0.8.38;
 import {Test} from "forge-std/Test.sol";
 import {LeanXmssBuilder} from "./helpers/LeanXmssBuilder.sol";
 import {LeanXmssHarness} from "./helpers/LeanXmssHarnesses.sol";
-import {LeanXmssSuites} from "./helpers/LeanXmssSuites.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
 /// Tests of `LeanXmss.signatureIndex`, which reads the leaf index of a signature without
@@ -19,9 +18,9 @@ contract SignatureIndexTest is Test {
     }
 
     /// The index of every committed case whose signature has the right size is the leaf that
-    /// `LeanXmssSuites` names for it, whether the signature verifies or not.
+    /// `cases.json` has for it, whether the signature verifies or not.
     function test_SignatureIndexOfEveryCase() public view {
-        LeanXmssSuites.Case[] memory cases = LeanXmssSuites.all();
+        LeanXmssVectors.Case[] memory cases = LeanXmssVectors.cases();
         uint256 read;
         for (uint256 i; i < cases.length; i++) {
             if (this.signatureIndexOfCase(cases[i])) read++;
@@ -33,17 +32,17 @@ contract SignatureIndexTest is Test {
     /// Reads the index of a case. Returns false for a signature of another size, which has to
     /// revert with no data. It is a call of its own, so that the test doesn't keep the memory of
     /// every case.
-    function signatureIndexOfCase(LeanXmssSuites.Case calldata listed)
+    function signatureIndexOfCase(LeanXmssVectors.Case calldata listed)
         external
         view
         returns (bool)
     {
-        LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(LeanXmssSuites.path(listed));
+        LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(listed.path);
         (bool ok, bytes memory data) =
             address(harness).staticcall(abi.encodeCall(harness.signatureIndex, (c.signature)));
-        assertEq(ok, c.signature.length == SIGNATURE_LENGTH, listed.name);
-        if (ok) assertEq(abi.decode(data, (uint32)), listed.leaf, listed.name);
-        else assertEq(data.length, 0, listed.name);
+        assertEq(ok, c.signature.length == SIGNATURE_LENGTH, listed.path);
+        if (ok) assertEq(abi.decode(data, (uint32)), listed.leaf, listed.path);
+        else assertEq(data.length, 0, listed.path);
         return ok;
     }
 

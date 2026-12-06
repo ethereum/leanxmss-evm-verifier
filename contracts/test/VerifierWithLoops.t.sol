@@ -2,7 +2,6 @@
 pragma solidity 0.8.38;
 
 import {LeanXmssBuilder} from "./helpers/LeanXmssBuilder.sol";
-import {LeanXmssSuites} from "./helpers/LeanXmssSuites.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 import {SolidityVerifierConformance} from "./VerifierConformance.sol";
 
@@ -24,19 +23,21 @@ contract VerifierWithLoopsTest is SolidityVerifierConformance {
     /// is a codeword, and whether its path reaches the root of its key. So the verifier fails a
     /// case for the checks that the case is built for, and not for another one. `leafIndex`
     /// reads the leaf of every case.
-    function checkCase(LeanXmssSuites.Case memory listed, LeanXmssVectors.VerifyCase memory c)
+    function checkCase(LeanXmssVectors.Case memory listed, LeanXmssVectors.VerifyCase memory c)
         internal
         view
         override
     {
         super.checkCase(listed, c);
-        if (!listed.noLeaf) assertEq(loops.leafIndex(c.signature), listed.leaf, listed.name);
+        if (c.signature.length >= 4) {
+            assertEq(loops.leafIndex(c.signature), listed.leaf, listed.path);
+        }
         // `root` doesn't check the size, and a case of another size fails nothing else.
         if (c.signature.length != SIGNATURE_LENGTH) return;
         bytes32 key = bytes32(c.publicKey);
         (bool codeword, bytes16 reached) = loops.root(key, bytes32(c.message), c.signature);
-        assertEq(codeword, listed.fails & LeanXmssSuites.CODEWORD == 0, listed.name);
-        assertEq(reached == bytes16(key), listed.fails & LeanXmssSuites.ROOT == 0, listed.name);
+        assertEq(codeword, listed.fails & LeanXmssVectors.CODEWORD == 0, listed.path);
+        assertEq(reached == bytes16(key), listed.fails & LeanXmssVectors.ROOT == 0, listed.path);
     }
 
     /// `verify` rejects a signature of another size, and `root` doesn't check the size: with a

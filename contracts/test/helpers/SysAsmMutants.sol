@@ -3,7 +3,6 @@ pragma solidity 0.8.38;
 
 import {console} from "forge-std/Test.sol";
 import {LeanXmssBuilder} from "./LeanXmssBuilder.sol";
-import {LeanXmssSuites} from "./LeanXmssSuites.sol";
 import {LeanXmssVectors} from "./LeanXmssVectors.sol";
 import {SysAsmBytecode} from "./SysAsm.sol";
 
@@ -145,12 +144,11 @@ abstract contract SysAsmMutantReplay is SysAsmBytecode {
     /// many those are. A case with a key or a message of another size is calldata of another
     /// size, which a build rejects.
     function casesOf(string memory build) private view returns (Inputs memory inputs) {
-        LeanXmssSuites.Case[] memory cases = LeanXmssSuites.all();
+        LeanXmssVectors.Case[] memory cases = LeanXmssVectors.cases();
         inputs.data = new bytes[](cases.length);
         uint256 rejected = cases.length;
         for (uint256 i; i < cases.length; i++) {
-            LeanXmssVectors.VerifyCase memory c =
-                LeanXmssVectors.load(LeanXmssSuites.path(cases[i]));
+            LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(cases[i].path);
             bytes memory input = buildInput(build, c.publicKey, c.message, c.signature);
             if (cases[i].fails == 0) inputs.data[inputs.accepted++] = input;
             else inputs.data[--rejected] = input;
