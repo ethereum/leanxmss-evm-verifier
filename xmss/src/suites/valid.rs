@@ -458,6 +458,30 @@ pub fn add(vectors: &mut Vectors) -> Valid {
         );
     }
 
+    // A digest with a byte of `0x40`: the last of its four digits is 1 and the other three are
+    // 0. A verifier that reads the digits of a byte with masks can go wrong on one value of the
+    // byte and on no other, and this is the value that no signed case has. Such a codeword is
+    // one digest in 69 million.
+    let name = "digest_byte_40";
+    let mut draft = Draft::drawn(name, first);
+    draft.randomizer = build::search_randomizer(
+        &draft.param,
+        draft.leaf,
+        &draft.message,
+        &draft.randomizer,
+        Pattern::CODEWORD.with_byte(0x40),
+    );
+    let signed = draft.signed();
+    assert!(signed.trace().digest.contains(&0x40));
+    add(
+        vectors,
+        &mut valid,
+        "digest_byte",
+        name,
+        Kind::Built,
+        signed,
+    );
+
     // From chain starts, as a signer builds a one-time key. The cases that put a chain value
     // back by a step need the values below the ones of the signature.
     for leaf in BASE_LEAVES {

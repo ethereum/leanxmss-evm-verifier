@@ -78,7 +78,7 @@ contract UnrolledVerifierTest is SolidityVerifierConformance {
         return uint256(gas);
     }
 
-    /// The model gives the gas of each of the 232 cases that verify, to the unit. They take
+    /// The model gives the gas of each of the 233 cases that verify, to the unit. They take
     /// every chain at every digit and paths of every shape, so the model has what a verification
     /// does. With `LEANXMSS_PRINT_GAS` the test prints what `scripts/gas-model.py` reads.
     function test_GasOfAValidCaseIsWhatTheModelGives() public {

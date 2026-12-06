@@ -10,7 +10,7 @@ of the key. The registration contracts of validators and builders, which impleme
 `src/common/leanxmss.eas`, a verifier written in geas, and accept a proof at leaf 0 of the key
 and at no other. This repository has what that verifier and those contracts are tested with:
 
-- The test vectors that sys-asm copies: leanVM's 12 cases, 742 more that are written here, and
+- The test vectors that sys-asm copies: leanVM's 12 cases, 743 more that are written here, and
   proofs of possession.
 - `LeanXmss`, a Solidity verifier, and the verifier with loops that it is checked against. Both
   give the output of every case.

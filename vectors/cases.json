@@ -2136,6 +2136,15 @@
       "fails": []
     },
     {
+      "path": "verify/valid/digest_byte_40",
+      "suite": "valid",
+      "family": "digest_byte",
+      "leaf": 0,
+      "key": "built",
+      "output": true,
+      "fails": []
+    },
+    {
       "path": "verify/valid/from_starts_leaf_00000000",
       "suite": "valid",
       "family": "from_starts",

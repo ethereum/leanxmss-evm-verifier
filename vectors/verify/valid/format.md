@@ -60,7 +60,7 @@ A one-time key signs one digest, so each case has a message of its own and no tw
 
 ## Cases
 
-There are 230 cases.
+There are 231 cases.
 
 | Family | Cases | Leaves | Key |
 | --- | --- | --- | --- |
@@ -75,6 +75,7 @@ There are 230 cases.
 | `top_split` | 2 | `0x7fffffff` and `0x80000000`, under one key | `range` |
 | `unusual_bytes` | 11 | 0, `0xffffffff` and `0xa5c37e19` | `built` |
 | `zero_in_root` | 2 | 0 | `built` |
+| `digest_byte` | 1 | 0 | `built` |
 | `from_starts` | 3 | 0, `0xffffffff` and `0xa5c37e19` | `built` |
 | `refilled` | 3 | 0, `0xffffffff` and `0xa5c37e19` | `built` |
 
@@ -137,6 +138,11 @@ That input is in [`degenerate`](../degenerate/format.md).
 
 `zero_in_root` has a root whose first byte is zero and one whose last byte is zero, for a verifier that drops zeros at one end of the root.
 The root is a hash, so the generator draws the last sibling again until the root has the byte, about 256 times.
+
+`digest_byte` has a digest with a byte of `0x40`, in `digest_byte_40`: the last of the four digits of that byte is 1 and the other three are 0.
+A verifier that reads the digits of a byte with masks can go wrong on one value of the byte and on no other.
+A test that takes "the bits of the last digit are `01`" for "the byte is above `0x40`" is wrong for this byte alone, and no signed case has it.
+Such a codeword is one digest in 69 million, so the generator searches for it.
 
 `from_starts` has signatures built as a signer builds them, from the starts of the chains.
 The chain values below the ones of the signature are then known, and `transplant` needs them.

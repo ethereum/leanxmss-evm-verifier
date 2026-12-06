@@ -186,6 +186,7 @@ const FAMILIES: [(&str, &[&str]); 10] = [
             "top_split",
             "unusual_bytes",
             "zero_in_root",
+            "digest_byte",
             "from_starts",
             "refilled",
         ],
@@ -290,6 +291,7 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
     }
     add("valid", "zero_in_root", "root_first_byte_zero".to_string());
     add("valid", "zero_in_root", "root_last_byte_zero".to_string());
+    add("valid", "digest_byte", "digest_byte_40".to_string());
     for base in bases {
         add("valid", "from_starts", format!("from_starts_{base}"));
         add("valid", "refilled", format!("siblings_filled_again_{base}"));

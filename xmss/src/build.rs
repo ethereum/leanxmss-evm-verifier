@@ -120,14 +120,15 @@ impl OneTimeKey {
     }
 }
 
-/// What a search looks for in a digest: the sum of its 64 digits, and the bits that it has under
-/// a mask. The digest is the little-endian number of its 16 bytes, and digit `i` is its bits
-/// `2i` and `2i + 1`.
+/// What a search looks for in a digest: the sum of its 64 digits, the bits that it has under a
+/// mask, and a byte that it has somewhere. The digest is the little-endian number of its 16
+/// bytes, and digit `i` is its bits `2i` and `2i + 1`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pattern {
     sum: usize,
     mask: u128,
     bits: u128,
+    byte: Option<u8>,
 }
 
 impl Pattern {
@@ -141,6 +142,7 @@ impl Pattern {
             sum,
             mask: 0,
             bits: 0,
+            byte: None,
         }
     }
 
@@ -150,8 +152,20 @@ impl Pattern {
         Self { mask, bits, ..self }
     }
 
+    /// The same, for a digest that also has `byte` as one of its 16 bytes.
+    pub const fn with_byte(self, byte: u8) -> Self {
+        Self {
+            byte: Some(byte),
+            ..self
+        }
+    }
+
     pub fn fits(&self, digest: u128) -> bool {
-        digest & self.mask == self.bits && digit_sum(digest) == self.sum
+        digest & self.mask == self.bits
+            && digit_sum(digest) == self.sum
+            && self
+                .byte
+                .is_none_or(|byte| digest.to_le_bytes().contains(&byte))
     }
 }
 
@@ -201,7 +215,7 @@ const BATCH: usize = 64;
 /// Counters that a thread takes at once.
 const CHUNK: u64 = 16 * BATCH as u64;
 /// Where a search gives up. A codeword takes about 2^17 trials, and the rarest digest that the
-/// vectors ask for about 2^24.
+/// vectors ask for about 2^26.
 const LIMIT: u64 = 1 << 36;
 
 /// The least counter `c` for which the digest of the trial `first + c` fits `pattern`.

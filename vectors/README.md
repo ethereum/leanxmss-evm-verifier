@@ -47,12 +47,12 @@ The output is what the spec answers, and every verifier has to give it:
 | `false` | It doesn't | Returns false, or reverts |
 | `null` | A field has another size than 32, 32 and 1556 bytes, so the spec has no answer | Returns false, or reverts |
 
-There are 754 cases: 232 verify, and 522 are rejected.
+There are 755 cases: 233 verify, and 522 are rejected.
 
 | Suite | Cases | What it has |
 | --- | --- | --- |
 | [`leanvm`](leanvm/xmss/verify/format.md) | 12 | leanVM's test signature, under a full key, and leanVM's 11 changes of it |
-| [`valid`](verify/valid/format.md) | 230 | Signatures that verify, at leaves chosen for the path, with every chain at every digit, and with unusual bytes |
+| [`valid`](verify/valid/format.md) | 231 | Signatures that verify, at leaves chosen for the path, with every chain at every digit, and with unusual bytes |
 | [`leaf_index`](verify/leaf_index/format.md) | 97 | A signature that verifies, with another leaf index |
 | [`codeword`](verify/codeword/format.md) | 26 | Digests that aren't codewords, in signatures that pass every other check |
 | [`tampered`](verify/tampered/format.md) | 141 | A signature that verifies, with a change to one part of the input |

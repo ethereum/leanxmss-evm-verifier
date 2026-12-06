@@ -110,7 +110,7 @@ contract VectorsTest is Test {
         assertTrue(vm.isFile(string.concat(dir, "/format.md")), dir);
     }
 
-    /// 232 cases verify. The cases of our suites other than `valid` are rejected, but for the
+    /// 233 cases verify. The cases of our suites other than `valid` are rejected, but for the
     /// one signature of `full_key`, and so are leanVM's other than its test signature.
     function test_OnlyTheValidCasesVerify() public pure {
         LeanXmssSuites.Case[] memory cases = LeanXmssSuites.all();

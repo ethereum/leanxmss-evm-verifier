@@ -33,9 +33,9 @@ library LeanXmssSuites {
     uint32 internal constant LAST = 0xffffffff;
     uint32 internal constant MIXED = 0xa5c37e19;
 
-    uint256 internal constant CASES = 754;
+    uint256 internal constant CASES = 755;
     /// How many of the cases verify.
-    uint256 internal constant VALID = 232;
+    uint256 internal constant VALID = 233;
 
     struct Case {
         string suite;
@@ -185,6 +185,9 @@ library LeanXmssSuites {
         list.family = "zero_in_root";
         add(list, "root_first_byte_zero", FIRST, 0);
         add(list, "root_last_byte_zero", FIRST, 0);
+        // A digest with a byte of `0x40`.
+        list.family = "digest_byte";
+        add(list, "digest_byte_40", FIRST, 0);
         list.family = "from_starts";
         atBases(list, "from_starts", 0);
         list.family = "refilled";

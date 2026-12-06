@@ -27,7 +27,7 @@ fs_permissions = [
 # A long run of the tests, which the workflow `nightly` runs each night, with a new seed:
 #   FOUNDRY_PROFILE=deep forge test --fuzz-seed <seed>
 # The tests that change every bit of a case and swap every two of its parts then run on each of
-# the 232 cases that verify, where they run on three by default, and the fuzz tests run for the
+# the 233 cases that verify, where they run on three by default, and the fuzz tests run for the
 # number of runs of their `deep.fuzz.runs` lines. The verifier with loops takes about 740k gas
 # for a signature, so its test of every changed bit takes 10G gas, more than the 2^30 of a test.
 [profile.deep]
