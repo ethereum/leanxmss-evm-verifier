@@ -1,0 +1,503 @@
+# The mutants of the two registration contracts of sys-asm that no test of sys-asm fails,
+# which scripts/contract-mutants.py checks. Its header says which instructions get mutants
+# and what the judge is.
+#
+# An entry is an instruction of one or two runtimes, at the offset `at`, in hex. `around` has
+# it in brackets, between the instructions around it. `changes` has the changes of it that
+# survive: a bit of what it pushes, counted from the low end, with `bits 3-7` for each bit
+# from 3 to 7, another opcode in its place, or a jumpi that never or always jumps.
+
+# The SHA-256 of the main.hex of each runtime that the list is for.
+[sha256]
+pq_validator_registrations = "6c05ae6b96cef07526df8728fce5b6e6372c533d50148d64971bd5b1bca00586"
+pq_builder_registrations = "3ce9cc8118462afe8fcf4cb708826f7316d2ae01d8a8c798572279ca3b98c09a"
+
+# Why the survivors have the end that they have.
+[reasons]
+no_memory_yet = """
+No memory was used when this instruction runs, so MSIZE is zero there, as the PUSH0 is. A call
+first uses memory for the message of the proof, or to return the fee, and the system call in
+its loop. The label that a rejection jumps to is only reached before any of them.
+"""
+no_calldata_and_no_value = """
+The fee is returned to a call with no calldata and no value, so CALLDATASIZE and CALLVALUE are
+zero in that code, as the PUSH0 is.
+"""
+system_call = """
+This is code of the system call, which has no value, so CALLVALUE is zero there, as the PUSH0
+is. Where CALLDATASIZE survives, the code is after the jump that a system call with calldata
+takes, so it is zero there too.
+"""
+offset_of_no_bytes = """
+It is the offset of a revert of no bytes, which isn't read.
+"""
+compare_with_zero = """
+The loop of the fake exponential goes on while a word is above zero, which is while it isn't
+zero. The ADD, the SUB, the OR and the XOR of that word and zero are the word.
+"""
+equal_adds_zero = """
+DIV in place of GT also jumps when the two words are equal. The code that it jumps to then adds
+their difference, which is zero, or stores it, where the other branch adds nothing or stores
+zero.
+"""
+factor_is_one = """
+The fake exponential starts with its factor times its denominator. The factor is MIN_FEE, which
+is 1, and the denominator is FEE_UPDATE_FRACTION, which is 17: 17 times 1, 17 divided by 1 and
+17 ORed with 1 are 17.
+"""
+longer_copy = """
+The instruction copies the start of the calldata to memory, and the change makes it copy more
+bytes. What reads them takes a fixed number: the hash of the message of the proof takes 144
+bytes, and the log takes the record. The bytes after those are written again before anything
+reads them, or not read at all.
+"""
+slot_multiple_of_4 = """
+An item of the queue of the builder contract takes 4 slots, from slot 4 on, so the first slot
+of an item is a multiple of 4. Adding 1, 2 or 3 to it, ORing and XORing give the same slot. So
+does adding 1 to the slot after two of them.
+"""
+one_above_the_maximum = """
+The system call reads the whole queue when its length is below a bound, and MAX_PER_BLOCK items
+when it isn't. With one more than the maximum as the bound, a queue of exactly the maximum is
+read whole, which is the maximum.
+"""
+
+[[survivor]]
+at = "001b"
+builds = ["pq_validator_registrations"]
+around = "eq push2 0x0436 jumpi [push0] sload dup1 push32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "0071"
+builds = ["pq_validator_registrations"]
+around = "sload push2 0x0200 dup2 [gt] push1 0x79 jumpi pop"
+changes = ["gt as div"]
+end = "same"
+reason = "equal_adds_zero"
+
+[[survivor]]
+at = "0087"
+builds = ["pq_validator_registrations"]
+around = "swap1 push1 0x01 dup3 [mul] push1 0x01 swap1 push0"
+changes = ["mul as div", "mul as or"]
+end = "same"
+reason = "factor_is_one"
+
+[[survivor]]
+at = "008b"
+builds = ["pq_validator_registrations"]
+around = "mul push1 0x01 swap1 [push0] jumpdest push0 dup3"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "008d"
+builds = ["pq_validator_registrations"]
+around = "swap1 push0 jumpdest [push0] dup3 gt iszero"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "008f"
+builds = ["pq_validator_registrations"]
+around = "jumpdest push0 dup3 [gt] iszero push1 0xa7 jumpi"
+changes = ["gt as add", "gt as sub", "gt as or", "gt as xor"]
+end = "same"
+reason = "compare_with_zero"
+
+[[survivor]]
+at = "00d0"
+builds = ["pq_validator_registrations"]
+around = "callvalue push2 0x0536 jumpi [push0] mstore push1 0x20 push0"
+changes = ["push0 as calldatasize", "push0 as callvalue"]
+end = "same"
+reason = "no_calldata_and_no_value"
+
+[[survivor]]
+at = "00d0"
+builds = ["pq_validator_registrations"]
+around = "callvalue push2 0x0536 jumpi [push0] mstore push1 0x20 push0"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "00d4"
+builds = ["pq_validator_registrations"]
+around = "push0 mstore push1 0x20 [push0] return jumpdest callvalue"
+changes = ["push0 as calldatasize", "push0 as callvalue"]
+end = "same"
+reason = "no_calldata_and_no_value"
+
+[[survivor]]
+at = "0108"
+builds = ["pq_validator_registrations"]
+around = "push2 0x0536 jumpi push32 0x2fe199f0484c92004a7143682fc0a7d76126031eb8591245f6db46fed8589497 [push0] mstore chainid push1 0x20"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "010e"
+builds = ["pq_validator_registrations"]
+around = "chainid push1 0x20 mstore [push1 0x50] push0 push1 0x40 calldatacopy"
+changes = ["push1 bits 0-3", "push1 bit 5", "push1 bit 7"]
+end = "same"
+reason = "longer_copy"
+
+[[survivor]]
+at = "0425"
+builds = ["pq_validator_registrations"]
+around = "shl push0 mstore [push1 0x70] push0 push1 0x14 calldatacopy"
+changes = ["push1 bits 0-3", "push1 bit 7"]
+end = "same"
+reason = "longer_copy"
+
+[[survivor]]
+at = "0441"
+builds = ["pq_validator_registrations"]
+around = "dup3 sub dup1 [push2 0x0400] gt push2 0x044d jumpi"
+changes = ["push2 bit 0"]
+end = "same"
+reason = "one_above_the_maximum"
+
+[[survivor]]
+at = "044e"
+builds = ["pq_validator_registrations"]
+around = "pop push2 0x0400 jumpdest [push0] jumpdest dup2 dup2"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "044e"
+builds = ["pq_validator_registrations"]
+around = "pop push2 0x0400 jumpdest [push0] jumpdest dup2 dup2"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "04af"
+builds = ["pq_validator_registrations"]
+around = "jumpdest swap1 pop [push0] push1 0x02 sstore push0"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "04b3"
+builds = ["pq_validator_registrations"]
+around = "push0 push1 0x02 sstore [push0] push1 0x03 sstore jumpdest"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "04bd"
+builds = ["pq_validator_registrations"]
+around = "calldatasize push2 0x0508 jumpi [push0] sload push1 0x01 sload"
+changes = ["push0 as calldatasize", "push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "04f0"
+builds = ["pq_validator_registrations"]
+around = "dup3 dup3 add [gt] push2 0x04fd jumpi jumpdest"
+changes = ["gt as div"]
+end = "same"
+reason = "equal_adds_zero"
+
+[[survivor]]
+at = "04f8"
+builds = ["pq_validator_registrations"]
+around = "jumpdest pop pop [push0] push2 0x052a jump jumpdest"
+changes = ["push0 as calldatasize", "push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "052b"
+builds = ["pq_validator_registrations"]
+around = "jumpdest push32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff jumpdest [push0] sstore push0 push1 0x01"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "052d"
+builds = ["pq_validator_registrations"]
+around = "jumpdest push0 sstore [push0] push1 0x01 sstore push1 0x84"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "0534"
+builds = ["pq_validator_registrations"]
+around = "sstore push1 0x84 mul [push0] return jumpdest push0"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "0537"
+builds = ["pq_validator_registrations"]
+around = "push0 return jumpdest [push0] push0 revert"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "0538"
+builds = ["pq_validator_registrations"]
+around = "return jumpdest push0 [push0] revert"
+changes = ["push0 as calldatasize", "push0 as msize", "push0 as callvalue", "push0 as caller", "push0 as chainid"]
+end = "same"
+reason = "offset_of_no_bytes"
+
+[[survivor]]
+at = "001b"
+builds = ["pq_builder_registrations"]
+around = "eq push2 0x042c jumpi [push0] sload dup1 push32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "0070"
+builds = ["pq_builder_registrations"]
+around = "sload push1 0x02 dup2 [gt] push1 0x78 jumpi pop"
+changes = ["gt as div"]
+end = "same"
+reason = "equal_adds_zero"
+
+[[survivor]]
+at = "0085"
+builds = ["pq_builder_registrations"]
+around = "swap1 push1 0x01 dup3 [mul] push1 0x01 swap1 push0"
+changes = ["mul as div", "mul as or"]
+end = "same"
+reason = "factor_is_one"
+
+[[survivor]]
+at = "0089"
+builds = ["pq_builder_registrations"]
+around = "mul push1 0x01 swap1 [push0] jumpdest push0 dup3"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "008b"
+builds = ["pq_builder_registrations"]
+around = "swap1 push0 jumpdest [push0] dup3 gt iszero"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "008d"
+builds = ["pq_builder_registrations"]
+around = "jumpdest push0 dup3 [gt] iszero push1 0xa5 jumpi"
+changes = ["gt as add", "gt as sub", "gt as or", "gt as xor"]
+end = "same"
+reason = "compare_with_zero"
+
+[[survivor]]
+at = "00ce"
+builds = ["pq_builder_registrations"]
+around = "callvalue push2 0x0520 jumpi [push0] mstore push1 0x20 push0"
+changes = ["push0 as calldatasize", "push0 as callvalue"]
+end = "same"
+reason = "no_calldata_and_no_value"
+
+[[survivor]]
+at = "00ce"
+builds = ["pq_builder_registrations"]
+around = "callvalue push2 0x0520 jumpi [push0] mstore push1 0x20 push0"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "00d2"
+builds = ["pq_builder_registrations"]
+around = "push0 mstore push1 0x20 [push0] return jumpdest callvalue"
+changes = ["push0 as calldatasize", "push0 as callvalue"]
+end = "same"
+reason = "no_calldata_and_no_value"
+
+[[survivor]]
+at = "0106"
+builds = ["pq_builder_registrations"]
+around = "push2 0x0520 jumpi push32 0x2fe199f0484c92004a7143682fc0a7d76126031eb8591245f6db46fed8589497 [push0] mstore chainid push1 0x20"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "010c"
+builds = ["pq_builder_registrations"]
+around = "chainid push1 0x20 mstore [push1 0x50] push0 push1 0x40 calldatacopy"
+changes = ["push1 bits 0-3", "push1 bit 5", "push1 bit 7"]
+end = "same"
+reason = "longer_copy"
+
+[[survivor]]
+at = "03fa"
+builds = ["pq_builder_registrations"]
+around = "dup2 sstore push1 0x01 [add] push0 calldataload dup2"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "slot_multiple_of_4"
+
+[[survivor]]
+at = "0409"
+builds = ["pq_builder_registrations"]
+around = "dup2 sstore push1 0x01 [add] push1 0x40 calldataload push1 0x80"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "slot_multiple_of_4"
+
+[[survivor]]
+at = "041b"
+builds = ["pq_builder_registrations"]
+around = "shl push0 mstore [push1 0x50] push0 push1 0x14 calldatacopy"
+changes = ["push1 bits 0-3", "push1 bit 5", "push1 bit 7"]
+end = "same"
+reason = "longer_copy"
+
+[[survivor]]
+at = "0437"
+builds = ["pq_builder_registrations"]
+around = "dup3 sub dup1 [push2 0x0400] gt push2 0x0443 jumpi"
+changes = ["push2 bit 0"]
+end = "same"
+reason = "one_above_the_maximum"
+
+[[survivor]]
+at = "0444"
+builds = ["pq_builder_registrations"]
+around = "pop push2 0x0400 jumpdest [push0] jumpdest dup2 dup2"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "0444"
+builds = ["pq_builder_registrations"]
+around = "pop push2 0x0400 jumpdest [push0] jumpdest dup2 dup2"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "0467"
+builds = ["pq_builder_registrations"]
+around = "add dup2 push1 0x01 [add] sload dup2 mstore"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "slot_multiple_of_4"
+
+[[survivor]]
+at = "0471"
+builds = ["pq_builder_registrations"]
+around = "add dup2 push1 0x02 [add] sload dup2 mstore"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "slot_multiple_of_4"
+
+[[survivor]]
+at = "047b"
+builds = ["pq_builder_registrations"]
+around = "add swap1 push1 0x03 [add] sload swap1 mstore"
+changes = ["add as or", "add as xor"]
+end = "same"
+reason = "slot_multiple_of_4"
+
+[[survivor]]
+at = "049b"
+builds = ["pq_builder_registrations"]
+around = "jumpdest swap1 pop [push0] push1 0x02 sstore push0"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "049f"
+builds = ["pq_builder_registrations"]
+around = "push0 push1 0x02 sstore [push0] push1 0x03 sstore jumpdest"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "04a9"
+builds = ["pq_builder_registrations"]
+around = "calldatasize push2 0x04f2 jumpi [push0] sload push1 0x01 sload"
+changes = ["push0 as calldatasize", "push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "04db"
+builds = ["pq_builder_registrations"]
+around = "dup3 dup3 add [gt] push2 0x04e8 jumpi jumpdest"
+changes = ["gt as div"]
+end = "same"
+reason = "equal_adds_zero"
+
+[[survivor]]
+at = "04e3"
+builds = ["pq_builder_registrations"]
+around = "jumpdest pop pop [push0] push2 0x0514 jump jumpdest"
+changes = ["push0 as calldatasize", "push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "0515"
+builds = ["pq_builder_registrations"]
+around = "jumpdest push32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff jumpdest [push0] sstore push0 push1 0x01"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "0517"
+builds = ["pq_builder_registrations"]
+around = "jumpdest push0 sstore [push0] push1 0x01 sstore push1 0x64"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "051e"
+builds = ["pq_builder_registrations"]
+around = "sstore push1 0x64 mul [push0] return jumpdest push0"
+changes = ["push0 as callvalue"]
+end = "same"
+reason = "system_call"
+
+[[survivor]]
+at = "0521"
+builds = ["pq_builder_registrations"]
+around = "push0 return jumpdest [push0] push0 revert"
+changes = ["push0 as msize"]
+end = "same"
+reason = "no_memory_yet"
+
+[[survivor]]
+at = "0522"
+builds = ["pq_builder_registrations"]
+around = "return jumpdest push0 [push0] revert"
+changes = ["push0 as calldatasize", "push0 as msize", "push0 as callvalue", "push0 as caller", "push0 as chainid"]
+end = "same"
+reason = "offset_of_no_bytes"
