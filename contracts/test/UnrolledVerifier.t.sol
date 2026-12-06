@@ -91,6 +91,8 @@ contract UnrolledVerifierTest is SolidityVerifierConformance {
     }
 
     /// The gas that the verifier takes on a case that verifies, with its leaf and its digits.
+    /// It doesn't compare the gas with `GAS_BOUND`, as `verifies` does: after a change of the
+    /// verifier that takes more, `scripts/gas-model.py` reads the new numbers from here.
     function gasOfCase(string calldata path)
         external
         view
@@ -98,7 +100,7 @@ contract UnrolledVerifierTest is SolidityVerifierConformance {
     {
         LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(path);
         bytes32 key = bytes32(c.publicKey);
-        assertTrue(verifies(key, bytes32(c.message), c.signature), path);
+        assertTrue(super.verifies(key, bytes32(c.message), c.signature), path);
         gas = vm.lastFrameGas().gasTotalUsed;
         leaf = LeanXmssBuilder.leafOf(c.signature);
         digits = loops.digits(

@@ -574,6 +574,10 @@ pub fn proofs(file: &Json) -> Result<(), String> {
     if two_layer.is_some() == left_out.contains(&"twoLayer") {
         return Err("twoLayer is there and left out, or neither".to_string());
     }
+    // Its message is the one of a chain, so only a file for another chain leaves it out.
+    if two_layer.is_none() == (chain_id == fixtures::two_layer().chain_id) {
+        return Err("twoLayer is left out, or isn't, against the chain ID".to_string());
+    }
     if let Some(proof) = two_layer {
         proof.common(&chain_id)?;
         let old_size = proof.signature.len() == fixtures::TWO_LAYER_SIZE;
@@ -982,6 +986,15 @@ mod tests {
         assert_eq!(error, "twoLayer is there and left out, or neither");
         let error = refused(|file| *at(file, &["leftOut"]) = names(&["twoLayer"]));
         assert_eq!(error, "twoLayer is there and left out, or neither");
+        // The file is for the chain of the two-layer proof, so it can't leave it out and say so.
+        let error = refused(|file| {
+            drop(remove(file, "twoLayer"));
+            *at(file, &["leftOut"]) = names(&["twoLayer"]);
+        });
+        assert_eq!(
+            error,
+            "twoLayer is left out, or isn't, against the chain ID"
+        );
 
         fn pop(list: &'static str) -> impl FnOnce(&mut Json) {
             move |file: &mut Json| {

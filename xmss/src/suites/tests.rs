@@ -762,6 +762,9 @@ fn the_built_cases_of_valid() {
     let zero = at("root_last_byte_zero", first).key;
     assert!(zero[15] == 0 && zero[0] != 0);
 
+    // A byte of the digest whose last digit is 1 and whose other three are 0.
+    assert!(at("digest_byte_40", first).trace().digest.contains(&0x40));
+
     for (base_name, _) in BASES {
         // New siblings, under the root that they reach.
         let case = valid(&format!("siblings_filled_again_{base_name}"));

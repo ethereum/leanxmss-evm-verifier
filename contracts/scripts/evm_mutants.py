@@ -69,8 +69,10 @@ def shown(instruction):
 
 def jump_targets(listed):
     """The places, in a list of instructions, of the pushes that give the target of a jump: the
-    ones right before a JUMP or a JUMPI. Each target has to be a JUMPDEST, and no other push of
-    two bytes may have the offset of one, since it could be a target that is kept for later."""
+    ones right before a JUMP or a JUMPI. Every jump has to follow such a push, of the offset of
+    a JUMPDEST, so no target is computed or kept on the stack for later. Another push can have
+    the offset of a JUMPDEST as its value, like a loop bound, and it gets mutants as any
+    constant does."""
     places = set()
     labels = {offset for offset, opcode, _ in listed if opcode == JUMPDEST}
     for place, (offset, opcode, _) in enumerate(listed):
@@ -94,7 +96,10 @@ def always(listed, targets, place):
         if i == place - 1:
             out.append(POP)
         if i in targets:
-            pushed = moved[int.from_bytes(pushed)].to_bytes(len(pushed))
+            target = moved[int.from_bytes(pushed)]
+            if target >= 1 << (8 * len(pushed)):
+                fail(f"the target {target:#06x} of a jump no longer fits its push{len(pushed)}")
+            pushed = target.to_bytes(len(pushed))
         out.append(JUMP if i == place else opcode)
         out += pushed
     return bytes(out)
