@@ -49,7 +49,7 @@ ETHEREUM_PACKAGE=${ETHEREUM_PACKAGE:-github.com/ethpandaops/ethereum-package@8cd
 # ethpandaops/ethereum-genesis-generator#351. There is no image of it to pull, so the script
 # builds it, unless GENESIS_GENERATOR names an image.
 GENESIS_GENERATOR_REPO=https://github.com/ethpandaops/ethereum-genesis-generator
-GENESIS_GENERATOR_COMMIT=539592e605580540227a86e4ef62848be2b8a0cd
+GENESIS_GENERATOR_COMMIT=c9c9143a1575409c8aa8756e36a23bd18e6a8c40
 GENESIS_GENERATOR=${GENESIS_GENERATOR:-}
 EL_CLIENTS=${EL_CLIENTS:-geth nethermind besu reth erigon}
 CL_CLIENT=lighthouse
