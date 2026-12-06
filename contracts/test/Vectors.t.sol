@@ -3,6 +3,8 @@ pragma solidity 0.8.38;
 
 import {Test} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {LeanXmssBuilder} from "./helpers/LeanXmssBuilder.sol";
+import {LeanXmssReferenceHarness} from "./helpers/LeanXmssHarnesses.sol";
 import {LeanXmssSuites} from "./helpers/LeanXmssSuites.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
@@ -124,6 +126,53 @@ contract VectorsTest is Test {
             assertEq(c.fails == 0, expected, c.name);
         }
         assertEq(verified, LeanXmssSuites.VALID);
+    }
+
+    /// The cases that verify take each of the 64 chains at each of its four digits, twice: over
+    /// the cases at leaf 0, where a proof of possession is, and over the cases at the other
+    /// leaves. A chain is walked from its digit, and the unrolled verifier has code of its own
+    /// for each chain, which branches on the digit. Its path has other code at leaf 0 too. Each
+    /// verifier accepts these cases in the replay of the suites, so every branch of a verifier
+    /// runs on a signature that it accepts.
+    function test_ValidCasesTakeEveryArm() public {
+        LeanXmssReferenceHarness loops = new LeanXmssReferenceHarness();
+        LeanXmssSuites.Case[] memory all = LeanXmssSuites.all();
+        bool[4][64][2] memory taken;
+        uint256[2] memory cases;
+        for (uint256 i; i < all.length; i++) {
+            if (all[i].fails != 0) continue;
+            (uint256 place, uint256[64] memory digits) =
+                this.digitsOfCase(loops, LeanXmssSuites.path(all[i]));
+            cases[place]++;
+            for (uint256 chain; chain < 64; chain++) {
+                taken[place][chain][digits[chain]] = true;
+            }
+        }
+        for (uint256 place; place < 2; place++) {
+            for (uint256 arm; arm < 256; arm++) {
+                assertTrue(taken[place][arm / 4][arm % 4], vm.toString(256 * place + arm));
+            }
+        }
+        assertEq(cases[0] + cases[1], LeanXmssSuites.VALID);
+        assertGt(cases[0], 0);
+    }
+
+    /// The digits of the digest of a case, as the verifier with loops reads them. Returns 0
+    /// with them for a case at leaf 0, and 1 for one at another leaf.
+    function digitsOfCase(LeanXmssReferenceHarness loops, string calldata path)
+        external
+        view
+        returns (uint256 place, uint256[64] memory digits)
+    {
+        LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(path);
+        uint32 leaf = LeanXmssBuilder.leafOf(c.signature);
+        bytes16 digest = loops.messageDigest(
+            LeanXmssBuilder.parameterOf(bytes32(c.publicKey)),
+            leaf,
+            bytes32(c.message),
+            LeanXmssBuilder.randomizerOf(c.signature)
+        );
+        return (leaf == 0 ? 0 : 1, loops.digits(digest));
     }
 
     /// The families of `valid` with a key per case have no leaf twice: the single bits, the runs

@@ -14,11 +14,10 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 /// sys-asm `SysAsmWrapperTest`, `SysAsmBuilderOffsetsTest` and `SysAsmValidatorOffsetsTest`.
 ///
 /// The tests of this contract run on every verifier as they are: the committed cases, one test
-/// per suite, the digits that those cases take, and the sizes of a signature. The functions
-/// whose name starts with `check` are tests that each contract declares for its verifier. They
-/// differ in how much a verifier can run: the one with loops takes about 740k gas for a
-/// signature, and the unrolled one about 14k. And forge only reads a `forge-config` line where
-/// a test is declared.
+/// per suite, and the sizes of a signature. The functions whose name starts with `check` are
+/// tests that each contract declares for its verifier. They differ in how much a verifier can
+/// run: the one with loops takes about 740k gas for a signature, and the unrolled one about
+/// 14k. And forge only reads a `forge-config` line where a test is declared.
 ///
 /// A signature that a test builds has no secret key behind it. Its key gets the root that the
 /// verifier with loops reaches, so for that verifier those tests only say something about what
@@ -170,50 +169,6 @@ abstract contract VerifierConformance is Test {
         }
         checkCase(listed, c);
         return true;
-    }
-
-    /// The cases that verify take each of the 64 chains at each of its four digits, twice: over
-    /// the cases at leaf 0, where a proof of possession is, and over the cases at the other
-    /// leaves. A chain is walked from its digit, and the unrolled verifier has code of its own
-    /// for each chain, which branches on the digit. Its path has other code at leaf 0 too. So
-    /// every branch of a verifier runs on a signature that it accepts.
-    function test_ValidCasesTakeEveryArm() public view {
-        bool[4][64][2] memory taken;
-        uint256[2] memory cases;
-        for (uint256 i; i < validPaths.length; i++) {
-            (uint256 place, uint256[64] memory digits) = this.digitsOfValidCase(validPaths[i]);
-            cases[place]++;
-            for (uint256 chain; chain < 64; chain++) {
-                taken[place][chain][digits[chain]] = true;
-            }
-        }
-        for (uint256 place; place < 2; place++) {
-            for (uint256 arm; arm < 256; arm++) {
-                assertTrue(taken[place][arm / 4][arm % 4], vm.toString(256 * place + arm));
-            }
-        }
-        assertEq(cases[0] + cases[1], LeanXmssSuites.VALID);
-        assertGt(cases[0], 0);
-    }
-
-    /// The digits of the digest of a case, which the verifier under test has to accept. Returns
-    /// 0 with them for a case at leaf 0, and 1 for one at another leaf.
-    function digitsOfValidCase(string calldata path)
-        external
-        view
-        returns (uint256 place, uint256[64] memory digits)
-    {
-        LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(path);
-        bytes32 key = bytes32(c.publicKey);
-        assertTrue(verifies(key, bytes32(c.message), c.signature), path);
-        uint32 leaf = LeanXmssBuilder.leafOf(c.signature);
-        bytes16 digest = loops.messageDigest(
-            LeanXmssBuilder.parameterOf(key),
-            leaf,
-            bytes32(c.message),
-            LeanXmssBuilder.randomizerOf(c.signature)
-        );
-        return (leaf == 0 ? 0 : 1, loops.digits(digest));
     }
 
     // --- The size of a signature -------------------------------------------------------------
