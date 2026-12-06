@@ -2,13 +2,17 @@ name: nightly
 
 # The runs that take too long for every pull request:
 #   - the forge tests with the `deep` profile, which change every bit of every case that verifies
-#     and run the fuzz tests many more times, with a new seed each night,
-#   - every mutant of the verifier with loops on every case.
+#     and run the fuzz tests many more times, with a new seed each night. They are one job for
+#     the verifiers in Solidity and one for each build of the verifier of sys-asm,
+#   - every mutant of the verifier with loops on every case,
+#   - the sweep: each verifier on signatures that leanVM signs at 24,576 leaves, in windows of
+#     consecutive leaves over the whole tree.
 #
 # A run prints the seed of its fuzz tests. A night that fails opens an issue with it, or adds a
 # comment to the issue that is open. The tests run again with that seed from the Actions tab,
 # or with
 #   gh workflow run nightly.yml -f seed=<seed>
+# and the sweep runs under other keys with `-f key=<name>`.
 #
 # A pull request that changes this file runs it too, so a change is tried before it is merged.
 on:
@@ -18,6 +22,10 @@ on:
     inputs:
       seed:
         description: Seed of the fuzz tests, in decimal or in hex after 0x. Leave it empty for a new one.
+        required: false
+        default: ""
+      key:
+        description: Name of the keys that sign the sweep. Leave it empty for the default keys.
         required: false
         default: ""
   pull_request:
@@ -34,25 +42,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  deep:
-    name: deep profile
+  # The seed that the run was started with, or 32 new bytes. The jobs of the `deep` profile
+  # all take it from here.
+  seed:
+    name: fuzz seed
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: contracts
+    timeout-minutes: 5
     outputs:
       seed: ${{ steps.seed.outputs.seed }}
     steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: recursive
-
-      - uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.9.0
-
-      # The seed that the run was started with, or 32 new bytes.
       - name: Seed
         id: seed
         shell: bash
@@ -67,13 +65,49 @@ jobs:
           echo "seed=$seed" >>"$GITHUB_OUTPUT"
           echo "fuzz seed: $seed" | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # The tests of one verifier change 3 million bits over the cases that verify, and the five
+  # verifiers together take longer than a job should. `tests` is what `forge test` gets to pick
+  # the test contracts of a job.
+  deep:
+    name: deep profile, ${{ matrix.verifier }}
+    needs: seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - verifier: the verifiers in Solidity
+            tests: --no-match-contract ^SysAsm
+          - verifier: the wrapper of sys-asm
+            tests: --match-contract ^SysAsm(Wrapper|CodewordCheck)Test$
+          - verifier: the wrapper with the offsets of the builder contract
+            tests: --match-contract ^SysAsmBuilderOffsetsTest$
+          - verifier: the wrapper with the offsets of the validator contract
+            tests: --match-contract ^SysAsmValidatorOffsetsTest$
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.9.0
+
       # A step that takes too long fails, where a job that does is cancelled.
       - name: Tests of the deep profile
         timeout-minutes: 45
+        shell: bash
         env:
           FOUNDRY_PROFILE: deep
-          SEED: ${{ steps.seed.outputs.seed }}
-        run: forge test --fuzz-seed "$SEED"
+          SEED: ${{ needs.seed.outputs.seed }}
+          TESTS: ${{ matrix.tests }}
+        run: |
+          read -r flag contracts <<<"$TESTS"
+          forge test "$flag" "$contracts" --fuzz-seed "$SEED"
 
   mutants:
     name: mutants on every case
@@ -97,11 +131,43 @@ jobs:
         timeout-minutes: 45
         run: python3 scripts/mutants.py --every-case
 
+  sweep:
+    name: sweep
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.9.0
+
+      # The Rust that xmss/rust-toolchain.toml names, which builds the generator.
+      - name: Rust
+        working-directory: xmss
+        run: rustup toolchain install
+
+      # With `shell: bash` the step fails when the script does, although `tee` reads its output.
+      - name: Each verifier on the signatures of every window
+        timeout-minutes: 45
+        shell: bash
+        env:
+          KEY: ${{ inputs.key }}
+        run: |
+          contracts/scripts/sweep.sh ${KEY:+--key "$KEY"} | tee "$RUNNER_TEMP/run.log"
+          {
+            echo '```'
+            grep -E '^(Ran 1 test for | +(windows|signatures): )' "$RUNNER_TEMP/run.log"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
   # No other job of the repository can write issues, and this one runs no code of it.
   issue:
     name: issue for a night that fails
-    needs: [deep, mutants]
-    if: ${{ !cancelled() && github.event_name == 'schedule' && (needs.deep.result != 'success' || needs.mutants.result != 'success') }}
+    needs: [seed, deep, mutants, sweep]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && (needs.seed.result != 'success' || needs.deep.result != 'success' || needs.mutants.result != 'success' || needs.sweep.result != 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -113,9 +179,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TITLE: The nightly run fails
-          SEED: ${{ needs.deep.outputs.seed }}
+          SEED: ${{ needs.seed.outputs.seed }}
           DEEP: ${{ needs.deep.result }}
           MUTANTS: ${{ needs.mutants.result }}
+          SWEEP: ${{ needs.sweep.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COMMIT: ${{ github.sha }}
         run: |
@@ -124,6 +191,7 @@ jobs:
             echo
             echo "- deep profile: $DEEP"
             echo "- mutants on every case: $MUTANTS"
+            echo "- sweep: $SWEEP"
             echo
             if [[ -n $SEED ]]; then
               echo "The seed of the fuzz tests was \`$SEED\`. To run them again with it:"

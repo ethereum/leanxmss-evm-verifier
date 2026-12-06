@@ -1,0 +1,53 @@
+name: contract mutants
+
+# The mutants of the two registration contracts of sys-asm, on the tests of sys-asm at the commit
+# of contracts/test/sys-asm/COMMIT. contracts/scripts/contract-mutants.py runs forge for each
+# of about 6,000 mutants, which takes too long for every pull request. What it gives depends on
+# that commit, on the script and on the list of survivors, so it runs when one of them changes,
+# and when someone starts it:
+#   gh workflow run contract-mutants.yml
+on:
+  pull_request:
+    paths:
+      - contracts/test/sys-asm/**
+      - contracts/scripts/contract-mutants.py
+      - contracts/scripts/evm_mutants.py
+      - .github/workflows/contract-mutants.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new commit of a pull request stops the run of the one before.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract-mutants:
+    name: mutants of the two contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.9.0
+
+      # The commit is fetched by its hash, so it can be the head of a pull request of sys-asm.
+      # Its tests need forge-std, which is a submodule there.
+      - name: sys-asm at the commit of the copy
+        run: |
+          commit=$(cat contracts/test/sys-asm/COMMIT)
+          git init -q "$RUNNER_TEMP/sys-asm"
+          git -C "$RUNNER_TEMP/sys-asm" fetch -q --depth 1 https://github.com/ethereum/sys-asm "$commit"
+          git -C "$RUNNER_TEMP/sys-asm" checkout -q FETCH_HEAD
+          git -C "$RUNNER_TEMP/sys-asm" submodule update --init --depth 1
+
+      # A mutant is a contract with one change outside its verifier, and the tests of sys-asm
+      # have to fail on it. The ones that pass have to be the ones of
+      # test/sys-asm/contract-mutants.toml, each with the reason why.
+      - name: Mutants of the two contracts
+        timeout-minutes: 150
+        run: python3 contracts/scripts/contract-mutants.py "$RUNNER_TEMP/sys-asm"
