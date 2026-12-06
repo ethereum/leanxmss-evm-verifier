@@ -430,12 +430,13 @@ pub fn owned_files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     files
 }
 
-/// How the files that the generator owns in `committed` differ from the ones in `written`, one
-/// line for each file. It also names what is at the top of `committed` and has no writer.
-pub fn differences(written: &Path, committed: &Path) -> Vec<String> {
-    let (written, committed_files) = (owned_files(written), owned_files(committed));
+/// How the files that the generator owns in `committed` differ from `written`, the files of a
+/// run by their path, one line for each file. It also names what is at the top of `committed`
+/// and has no writer.
+pub fn differences(written: &BTreeMap<String, Vec<u8>>, committed: &Path) -> Vec<String> {
+    let committed_files = owned_files(committed);
     let mut lines = Vec::new();
-    for (path, bytes) in &written {
+    for (path, bytes) in written {
         match committed_files.get(path) {
             None => lines.push(format!("{path} is missing")),
             Some(other) if other != bytes => {
@@ -686,21 +687,21 @@ pub mod tests {
         sample().write(&a.0);
         sample().write(&b.0);
         assert_eq!(owned_files(&a.0), first);
-        assert_eq!(differences(&a.0, &b.0), Vec::<String>::new());
+        assert_eq!(differences(&first, &b.0), Vec::<String>::new());
     }
 
     /// A check names each file that differs: one that changed, one that is missing, one that
     /// the generator doesn't write, and what has no writer at the top.
     #[test]
     fn differences_name_each_file() {
-        let (written, committed) = (TempDir::new("diff-written"), TempDir::new("diff-committed"));
+        let committed = TempDir::new("diff-committed");
         let vectors = sample();
-        vectors.write(&written.0);
+        let written = vectors.files();
         vectors.write(&committed.0);
         fs::create_dir_all(committed.0.join("leanvm/xmss")).unwrap();
         fs::write(committed.0.join("SHA256SUMS"), "sums").unwrap();
         fs::write(committed.0.join("README.md"), "text").unwrap();
-        assert_eq!(differences(&written.0, &committed.0), Vec::<String>::new());
+        assert_eq!(differences(&written, &committed.0), Vec::<String>::new());
 
         // A change that keeps the size of the file.
         let changed = committed.0.join("verify/valid/leaf_00000000/data.yaml");
@@ -713,7 +714,7 @@ pub mod tests {
         fs::write(committed.0.join("leanxmss_pop.json"), "{}").unwrap();
         fs::write(committed.0.join("notes.txt"), "").unwrap();
         assert_eq!(
-            differences(&written.0, &committed.0),
+            differences(&written, &committed.0),
             [
                 "verify/codeword/sum_132/data.yaml is missing",
                 "verify/valid/leaf_00000000/data.yaml isn't what the generator writes",
@@ -726,7 +727,7 @@ pub mod tests {
         // Writing again puts back what the generator owns, and leaves the rest.
         vectors.write(&committed.0);
         assert_eq!(
-            differences(&written.0, &committed.0),
+            differences(&written, &committed.0),
             ["notes.txt has no writer"]
         );
         assert_eq!(

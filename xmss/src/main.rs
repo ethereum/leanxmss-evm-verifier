@@ -34,7 +34,6 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod build;
 mod bytes;
@@ -103,8 +102,8 @@ pub fn vectors_dir() -> PathBuf {
     dir.canonicalize().unwrap_or(dir)
 }
 
-/// Writes the vectors to `dir`. With `check`, it writes them to a temporary directory, and
-/// fails unless `dir` has the same files.
+/// Writes the vectors to `dir`. With `check`, it writes nothing, and fails unless `dir` has the
+/// files that it would write.
 fn vectors(dir: &Path, check: bool) -> Result<(), String> {
     // The fixtures are checked on every run, before a suite uses one.
     fixtures::two_layer();
@@ -128,13 +127,7 @@ fn write_or_check(vectors: &Vectors, dir: &Path, check: bool) -> Result<(), Stri
         return Ok(());
     }
 
-    // A directory that no other check has, in this process or in another.
-    static CHECKS: AtomicUsize = AtomicUsize::new(0);
-    let check = CHECKS.fetch_add(1, Ordering::Relaxed);
-    let written = env::temp_dir().join(format!("leanxmss-vectors-{}-{check}", process::id()));
-    vectors.write(&written);
-    let differences = case::differences(&written, dir);
-    fs::remove_dir_all(&written).map_err(|e| format!("{}: {e}", written.display()))?;
+    let differences = case::differences(&vectors.files(), dir);
     for line in &differences {
         println!("{line}");
     }

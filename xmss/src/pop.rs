@@ -558,7 +558,7 @@ pub fn file(chain_id: &ChainId, proofs: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytes::{hex, unhex};
+    use crate::bytes::hex;
     use crate::explain::{Check, agrees};
 
     #[test]
