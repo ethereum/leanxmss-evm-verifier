@@ -174,9 +174,8 @@ step to the sixth. The move to one tree took these steps, in this order:
    names the commit or the image of it that has them.
 
 sys-asm and the genesis generator follow later than this repository. In between, the tests of
-`contracts/test/SysAsmWrapper.t.sol` fail on the old bytecode, so the move to one tree parked
-them behind a file until sys-asm had the new verifier. The registrations on a devnet waited
-behind another one, until a commit of the genesis generator had the new contracts.
+`contracts/test/SysAsmWrapper.t.sol` and the registrations on a devnet fail on the old
+bytecode, so they are skipped until the two have the new verifier.
 
 One case is signed under leanVM's test key, with the one-time key that the generator computes
 from the public seed of that key. The generator has two functions of leanVM that aren't public

@@ -10,7 +10,8 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
 /// What every verifier of leanXMSS has to pass. The verifier under test is the one behind
 /// `verifies`, and each verifier has a contract that runs these tests on it:
-/// `VerifierWithLoopsTest`, `UnrolledVerifierTest` and `SysAsmWrapperTest`.
+/// `VerifierWithLoopsTest`, `UnrolledVerifierTest`, and for the three builds of the verifier of
+/// sys-asm `SysAsmWrapperTest`, `SysAsmBuilderOffsetsTest` and `SysAsmValidatorOffsetsTest`.
 ///
 /// The tests of this contract run on every verifier as they are: the committed cases, one test
 /// per suite, the digits that those cases take, and the sizes of a signature. The functions

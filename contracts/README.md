@@ -329,7 +329,7 @@ at leaf 0, at the last leaf and leanVM's test signature. CI runs the tests with
 
 The gas of a signature that verifies depends on its leaf and on the digits of its digest, and
 on nothing else. `test/UnrolledVerifier.t.sol` has a model of it, and a test that the model
-gives the gas of each of the 232 cases that verify, to the unit:
+gives the gas of each of the 233 cases that verify, to the unit:
 
 - 11,419 gas at leaf 0, where a proof of possession is, and 13,534 at another leaf, whose path
   takes the code for any index.

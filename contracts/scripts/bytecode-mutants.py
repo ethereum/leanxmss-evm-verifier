@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the mutants of the bytecode of sys-asm's leanXMSS verifier on the committed cases.
 
-    contracts/scripts/bytecode-mutants.py [--update] [--only <build>]
+    contracts/scripts/bytecode-mutants.py [--update] [--only <build>] [--show <regex>]
 
 A mutant is a build of test/sys-asm with one change, made on its bytes: a bit of the constant of
 a push, an opcode replaced by another one of the same shape, or a JUMPI that never or always
@@ -30,7 +30,8 @@ too, so the list is also what the cases cover of the bytecode.
 The script fails unless the survivors are the listed ones, each with an end that holds. The
 list has the hash of each build, and --update writes it again for the bytecode that is there:
 it keeps the ends of the entries that are still survivors, and a new one gets no end, which
-fails until someone gives it one.
+fails until someone gives it one. --only runs the mutants of one build, and --show prints what
+each mutant did whose name the expression matches, with the instructions around its change.
 
 It writes the tests to mutants/bytecode/, which git ignores, and forge builds and runs them with
 that as its test directory, so no other build or test sees them.
@@ -168,7 +169,7 @@ def run_tests(order):
 
 
 def main():
-    parser = argparse.ArgumentParser(usage="bytecode-mutants.py [--update] [--only <build>]")
+    parser = argparse.ArgumentParser(usage="bytecode-mutants.py [--update] [--only <build>] [--show <regex>]")
     parser.add_argument("--update", action="store_true")
     parser.add_argument("--only", choices=BUILDS + [CODEWORD])
     parser.add_argument("--show")

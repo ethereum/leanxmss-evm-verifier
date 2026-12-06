@@ -15,7 +15,7 @@ input:
   public_key: Bytes32 -- the public key, whose first 16 bytes are the root
   message: Bytes32 -- the message
   signature: Bytes1556 -- the signature
-output: bool -- whether the signature verifies, which is false in every case
+output: bool -- whether the signature verifies, which is false in every case but the four below
 ```
 
 The four cases with a signature of another size have the output `null`.
@@ -49,7 +49,7 @@ A verifier that takes zeros for a root that isn't set accepts it.
 
 In `zero_key` the whole key is 32 zero bytes.
 Its base is `parameter_zeros` of `valid`, which is built under a parameter of zeros, so its digest is a codeword under this key and only the root rejects it.
-The two cases of [`degenerate`](../degenerate/format.md) have a key of zeros too, and they stop at the codeword check.
+The case `zeros` of [`degenerate`](../degenerate/format.md) has a key of zeros too, and it stops at the codeword check.
 
 ### A changed bit
 

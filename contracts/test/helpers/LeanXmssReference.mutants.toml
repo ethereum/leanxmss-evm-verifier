@@ -47,7 +47,7 @@
 # One mistake has no row: a digit that the sum of the codeword check leaves out. Such a mutant
 # accepts a sum of 134 when that digit is 1, and the cases with that sum catch it for most of
 # the 64 digits and not for all. `CodewordCheckConformance` tests the check of the unrolled
-# verifier on digests of every sum, with each digit at each value.
+# verifier and the one of sys-asm on digests of every sum, with each digit at each value.
 
 # --- The size ---------------------------------------------------------------------------------
 
@@ -264,7 +264,7 @@ each.sum = [135, 129, 141]
 name = "sum_bit_{{k}}_ignored"
 mistake = "Bit {{k}} of the digit sum is ignored"
 accepts = "more"
-survives = "It accepts a sum of {{sum}}. {{why}}. `CodewordCheckConformance` has digests of every sum for the unrolled verifier"
+survives = "It accepts a sum of {{sum}}. {{why}}. `CodewordCheckConformance` has digests of every sum for the unrolled verifier and for the check of sys-asm"
 replace = 'codeword = sum == TARGET_SUM;'
 with = 'codeword = ((sum ^ TARGET_SUM) & ~uint256(1 << {{k}})) == 0;'
 each.k = [4, 5, 6, 7]

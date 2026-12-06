@@ -2,6 +2,7 @@
 """Runs the mutants of the two registration contracts of sys-asm on the tests of sys-asm.
 
     contracts/scripts/contract-mutants.py <path to sys-asm> [--update] [--only <role>] [--jobs <n>]
+        [--show <regex>]
 
 The contracts are what gets deployed, and the wrappers that test/SysAsmWrapper.t.sol runs are
 other programs around the same verifier. A contract only gives the verifier leaf 0, so no
@@ -32,7 +33,8 @@ lacks, and it stays without an end until sys-asm has the test.
 
 The script fails unless the survivors are the listed ones. --update writes the list again: it
 keeps the ends of the entries that are still survivors, and a new one gets no end, which fails
-until someone gives it one.
+until someone gives it one. --only runs the mutants of one contract, on --jobs forges at a time,
+and --show prints the tests that fail on each mutant whose name the expression matches.
 
 The checkout needs the submodules of sys-asm and forge. Nothing is written to it but the build
 of its tests.
