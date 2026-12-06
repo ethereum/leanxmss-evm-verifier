@@ -38,22 +38,11 @@ doesn't sign.
 contract has to accept, and requests that it has to reject, each one for a mistake that a
 contract can make. `test/ProofOfPossession.t.sol` checks that they are what the file says, on
 both Solidity verifiers. Whether a signature verifies doesn't say that an entry is the request
-that its field names, since junk doesn't verify either, so the test computes each entry again
-from its bytes:
-
-- `proofs` and `zeroLastSibling` sign `M` at leaf 0.
-- `leafPowersOfTwo` and `leafSeveralBits` verify at their leaf for the `M` of their own keys, so
-  only a contract's check of the leaf rejects them. The first has a request for each bit of the
-  index.
-- Each entry of `wrongMessage` signs what a wrong computation of `M` gives, such as `M` without
-  the domain, which the test computes again.
-- `notCodeword` fails the codeword check and reaches the root of its key, and `wrongRoot` has a
-  codeword and misses the root.
-- `twoLayer` is a proof of the two-layer scheme, of 2404 bytes, and each entry of `otherChain`
-  is a proof for the chain that it names.
-
-The [README of the vectors](../vectors/README.md#proofs-of-possession) has every field. sys-asm
-tests its registration contracts with the same requests.
+that its field names, since junk doesn't verify either. So the test computes each entry again
+from its bytes: the leaf and the message that it signs, the check that it fails, and for a
+wrong message the computation that its name says. The
+[README of the vectors](../vectors/README.md#proofs-of-possession) has every field and what it
+is for. sys-asm tests its registration contracts with the same requests.
 
 ## The verifier
 
