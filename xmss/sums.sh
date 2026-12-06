@@ -67,26 +67,10 @@ trap 'rm -rf "$work"' EXIT
 sums >"$work/sums"
 [[ -s $work/sums ]] || die "no files in $vectors"
 
-# A line is a sum of 64 hex digits, two spaces and a path.
-if grep -vqE '^[0-9a-f]{64}  .+$' "$list"; then
-  die "$list has a line that isn't a sum and a path"
-fi
-differences=$(awk -v list="$list" '
-  FNR == NR { sum[substr($0, 67)] = substr($0, 1, 64); next }
-  {
-    path = substr($0, 67)
-    listed[path] = 1
-    if (!(path in sum)) print path ": in " list ", and there is no such file"
-    else if (sum[path] != substr($0, 1, 64)) print path ": another sum than in " list
-  }
-  END { for (path in sum) if (!(path in listed)) print path ": not in " list }
-' "$work/sums" "$list" | LC_ALL=C sort)
-if [[ -n $differences ]]; then
-  echo "$differences"
+# The list has to be those sums byte for byte: each file once, with its sum, in the order of
+# the paths. In the lines that differ, `-` is what the list has and `+` what the files give.
+cmp -s "$work/sums" "$list" || {
+  diff -u "$list" "$work/sums" || true
   die "$vectors/$list isn't the sums of the files: run xmss/sums.sh"
-fi
-# With the same paths and the same sums, the list can still have them in another order, or a
-# path twice.
-cmp -s "$work/sums" "$list" ||
-  die "$vectors/$list isn't in the order of the paths, each one once: run xmss/sums.sh"
+}
 echo "$vectors/$list has the sums of the $(wc -l <"$list") other files"

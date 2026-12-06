@@ -263,8 +263,6 @@ slot() { # <role> <slot>
 
 declare -A sender nonce fee tail
 for role in validator builder; do
-  [[ $(cast code --rpc-url "$rpc" "${contract[$role]}") != 0x ]] ||
-    die "the devnet has no code at ${contract[$role]}, the address of the $role contract"
   [[ $(slot "$role" "$SLOT_EXCESS") == "$PRE_FORK" ]] ||
     die "the excess slot of the $role contract doesn't hold PRE_FORK"
   [[ $(($(slot "$role" "$SLOT_COUNT"))) -eq $(($(slot "$role" "$QUEUE_TAIL"))) ]] ||

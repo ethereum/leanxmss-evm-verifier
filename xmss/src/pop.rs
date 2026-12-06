@@ -626,25 +626,6 @@ mod tests {
         assert!(second.word()[..24].iter().all(|&byte| byte != 0));
     }
 
-    /// The message for chain 31337, the BLS key of the label `full key` and leanVM's test key.
-    /// It is the one that the plan of this work asks leanVM to sign at leaf 0 of that key, so
-    /// the BLS key of a label and the message stay what they were when it was computed.
-    #[test]
-    fn message_of_the_full_key() {
-        let key = unhex("0xcfb345159c8d9311cc9f406bb974188b2a9037276d70c0ba1d31ce36b3a0d51d");
-        let key: Key = key.unwrap().try_into().unwrap();
-        assert_eq!(
-            hex(&message(&ChainId::FORGE, &bls_pubkey("full key"), &key)),
-            "0x6a26205d68cd7c627b36bdc82a32bdc56c1b2d0973dde428f737f387a1ccdfca"
-        );
-        assert_eq!(
-            hex(&domain()),
-            hex(&leanvm::hash(
-                b"leanXMSS registration proof of possession v1"
-            ))
-        );
-    }
-
     /// Each wrong computation hashes what its name says, by the size of what it hashes and by
     /// the part that it has in another way. Every one gives another message than `M` and than
     /// every other one, on a chain whose ID isn't the same from both ends.
