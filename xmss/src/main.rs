@@ -17,12 +17,11 @@
 //! as the execution-specs tests on chain 1, need a file of their own. `--proofs` sets how many
 //! proofs that register it has.
 //!
-//!     cargo run --release -- sweep --from <leaf> --count <n> [--key <name>] [--part <i>/<n>] --out <directory>
+//!     cargo run --release -- sweep --from <leaf> --count <n> [--key <name>] --out <directory>
 //!
 //! writes a signature at each of `n` consecutive leaves of one key, for the tests that run a
 //! verifier on all of them. They aren't committed. `--key` names another key than the default
-//! one. `--part` signs only the `i`-th of `n` parts of the window, so that the parts can be
-//! signed on different machines. `contracts/scripts/sweep.sh` runs it and then the test.
+//! one. `contracts/scripts/sweep.sh` runs it on the windows of its sample and then the test.
 //!
 //!     cargo run --release -- check ../vectors/cases.json ../vectors/leanxmss_pop.json
 //!
@@ -88,12 +87,7 @@ fn run(command: Command) -> Result<(), String> {
             );
             Ok(())
         }
-        Command::Sweep {
-            window,
-            key,
-            part,
-            out,
-        } => sweep::run(window, key.as_deref(), part, &out),
+        Command::Sweep { window, key, out } => sweep::run(window, key.as_deref(), &out),
         Command::Check { paths } => match check::check(&paths)? {
             0 => Ok(()),
             wrong => Err(format!(

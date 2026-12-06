@@ -2,6 +2,7 @@
 pragma solidity 0.8.38;
 
 import {Test} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {LeanXmssBuilder} from "./helpers/LeanXmssBuilder.sol";
 import {LeanXmssReferenceHarness} from "./helpers/LeanXmssHarnesses.sol";
 import {LeanXmssSuites} from "./helpers/LeanXmssSuites.sol";
@@ -483,39 +484,74 @@ abstract contract VerifierConformance is Test {
         return bytes16(keccak256(abi.encode(seed, "parameter")));
     }
 
-    // --- A window of consecutive leaves ------------------------------------------------------
+    // --- Windows of consecutive leaves --------------------------------------------------------
 
     /// The bytes of an input of a sweep: `key (32) ‖ message (32) ‖ signature (1556)`.
     uint256 internal constant SWEEP_INPUT = 64 + SIGNATURE_LENGTH;
 
-    /// The verifier accepts a signature at each leaf of a window of consecutive leaves, which
-    /// leanVM signed under one key. The generator in `xmss/` writes the signatures, which aren't
-    /// committed, and a window takes more gas than a test has. So the test only runs when
-    /// `LEANXMSS_SWEEP` has the directory of the signatures, from `contracts/`. A script signs
-    /// a window and runs the test:
-    ///   ./scripts/sweep.sh [--from <leaf>] [--count <n>] [--key <name>] [--part <i>/<n>]
+    /// The verifier accepts a signature at each leaf of windows of consecutive leaves, which
+    /// leanVM signed, each window under one key. The generator in `xmss/` writes the signatures,
+    /// which aren't committed, and a window takes more gas than a test has. So the test only
+    /// runs when `LEANXMSS_SWEEP` has the directory of the windows, from `contracts/`. A script
+    /// signs the windows and runs the test:
+    ///   ./scripts/sweep.sh [--from <leaf> --count <n>] [--key <name>]
     ///
-    /// The directory has the files `0.bin`, `1.bin` and so on, with the inputs one after
-    /// another. The first leaf of the window is the one of the first signature, and every
-    /// signature after it has to be at the next leaf, under the same key.
+    /// A window is a directory with the files `0.bin`, `1.bin` and so on, with the inputs one
+    /// after another. Its first leaf is the one of its first signature, and every signature
+    /// after it has to be at the next leaf, under the same key.
     function test_Sweep() public {
         string memory dir = vm.envOr("LEANXMSS_SWEEP", string(""));
         vm.skip(bytes(dir).length == 0);
+        Vm.DirEntry[] memory windows = vm.readDir(dir);
+        assertGt(windows.length, 0, "no windows");
+        Swept memory all;
+        all.leastGas = type(uint256).max;
+        for (uint256 w; w < windows.length; w++) {
+            assertTrue(windows[w].isDir, windows[w].path);
+            Swept memory window = sweepWindow(windows[w].path);
+            all.signatures += window.signatures;
+            if (window.leastGas < all.leastGas) all.leastGas = window.leastGas;
+            if (window.mostGas > all.mostGas) all.mostGas = window.mostGas;
+        }
+        emit log_named_uint("windows", windows.length);
+        emit log_named_uint("signatures", all.signatures);
+        emit log_named_uint("least gas of a verification", all.leastGas);
+        emit log_named_uint("most gas of a verification", all.mostGas);
+    }
+
+    /// What a sweep ran: how many signatures, the leaf of the first one and their key, and the
+    /// least and the most gas that the frame of the verifier took for one.
+    struct Swept {
         uint256 signatures;
         uint256 first;
         bytes32 key;
+        uint256 leastGas;
+        uint256 mostGas;
+    }
+
+    /// Runs the signatures of a window.
+    function sweepWindow(string memory dir) internal returns (Swept memory window) {
+        window.leastGas = type(uint256).max;
         for (uint256 file; vm.exists(sweepFile(dir, file)); file++) {
-            (uint256 count, uint256 firstOfFile, bytes32 keyOfFile) =
-                this.runSweepFile(sweepFile(dir, file));
-            if (file == 0) (first, key) = (firstOfFile, keyOfFile);
-            assertEq(firstOfFile, first + signatures, "the leaves are one after another");
-            assertEq(keyOfFile, key, "one key signs the window");
-            signatures += count;
+            Swept memory part = this.runSweepFile(sweepFile(dir, file));
+            if (file == 0) (window.first, window.key) = (part.first, part.key);
+            assertEq(
+                part.first, window.first + window.signatures, "the leaves are one after another"
+            );
+            assertEq(part.key, window.key, "one key signs the window");
+            window.signatures += part.signatures;
+            if (part.leastGas < window.leastGas) window.leastGas = part.leastGas;
+            if (part.mostGas > window.mostGas) window.mostGas = part.mostGas;
         }
-        assertGt(signatures, 0, "no signatures");
-        emit log_named_uint("first leaf", first);
-        emit log_named_uint("last leaf", first + signatures - 1);
-        emit log_named_uint("signatures", signatures);
+        assertGt(window.signatures, 0, "no signatures");
+        emit log_named_string(
+            "leaves",
+            string.concat(
+                vm.toString(abi.encodePacked(uint32(window.first))),
+                " to ",
+                vm.toString(abi.encodePacked(uint32(window.first + window.signatures - 1)))
+            )
+        );
     }
 
     function sweepFile(string memory dir, uint256 file) internal pure returns (string memory) {
@@ -524,31 +560,27 @@ abstract contract VerifierConformance is Test {
 
     /// Runs the inputs of a file of a sweep. It reads the file in a call of its own, so that
     /// the test doesn't keep the memory of every file.
-    function runSweepFile(string memory path)
-        external
-        view
-        returns (uint256 count, uint256 first, bytes32 key)
-    {
+    function runSweepFile(string memory path) external view returns (Swept memory) {
         return this.runSweepInputs(vm.readFileBinary(path));
     }
 
-    /// Runs inputs that are one after another. Returns how many they are, the leaf of the first
-    /// one and their key.
-    function runSweepInputs(bytes calldata inputs)
-        external
-        view
-        returns (uint256 count, uint256 first, bytes32 key)
-    {
+    /// Runs inputs that are one after another.
+    function runSweepInputs(bytes calldata inputs) external view returns (Swept memory part) {
         assertGt(inputs.length, 0);
         assertEq(inputs.length % SWEEP_INPUT, 0);
-        count = inputs.length / SWEEP_INPUT;
-        key = bytes32(inputs[:32]);
-        first = LeanXmssBuilder.leafOf(inputs[64:68]);
-        for (uint256 i; i < count; i++) {
+        part.signatures = inputs.length / SWEEP_INPUT;
+        part.key = bytes32(inputs[:32]);
+        part.first = LeanXmssBuilder.leafOf(inputs[64:68]);
+        part.leastGas = type(uint256).max;
+        for (uint256 i; i < part.signatures; i++) {
             bytes calldata input = inputs[i * SWEEP_INPUT:(i + 1) * SWEEP_INPUT];
-            assertEq(bytes32(input[:32]), key);
-            assertEq(LeanXmssBuilder.leafOf(input[64:68]), first + i);
-            assertTrue(verifies(key, bytes32(input[32:64]), input[64:]));
+            assertEq(bytes32(input[:32]), part.key);
+            assertEq(LeanXmssBuilder.leafOf(input[64:68]), part.first + i);
+            assertTrue(verifies(part.key, bytes32(input[32:64]), input[64:]));
+            // The frame of the verifier is the last call that `verifies` made.
+            uint256 gas = vm.lastFrameGas().gasTotalUsed;
+            if (gas < part.leastGas) part.leastGas = gas;
+            if (gas > part.mostGas) part.mostGas = gas;
         }
     }
 }

@@ -3,12 +3,12 @@
 use std::path::PathBuf;
 
 use crate::pop::ChainId;
-use crate::sweep::{Part, Window};
+use crate::sweep::Window;
 
 pub const USAGE: &str = "\
 usage: cargo run --release -- vectors [--check]
        cargo run --release -- pop [--chain-id <id>] [--proofs <n>] --out <file>
-       cargo run --release -- sweep --from <leaf> --count <n> [--key <name>] [--part <i>/<n>] --out <directory>
+       cargo run --release -- sweep --from <leaf> --count <n> [--key <name>] --out <directory>
        cargo run --release -- check <cases.json, directory of cases or .json of signatures>...";
 
 /// The number of proofs that register in a file of `pop`, unless `--proofs` gives another.
@@ -29,7 +29,6 @@ pub enum Command {
     Sweep {
         window: Window,
         key: Option<String>,
-        part: Part,
         out: PathBuf,
     },
     /// Runs leanVM's `verify` on committed files.
@@ -101,22 +100,17 @@ pub fn parse(words: &[String]) -> Result<Command, String> {
             })
         }
         "sweep" => {
-            let flags = flags(rest, &["--from", "--count", "--key", "--part", "--out"])?;
+            let flags = flags(rest, &["--from", "--count", "--key", "--out"])?;
             let from = value(&flags, "--from").ok_or("sweep needs --from")?;
             let from = number(&from)
                 .and_then(|from| u32::try_from(from).ok())
                 .ok_or("bad --from")?;
             let count = value(&flags, "--count").ok_or("sweep needs --count")?;
             let count = number(&count).ok_or("bad --count")?;
-            let part = match value(&flags, "--part") {
-                Some(text) => Part::parse(&text).ok_or("bad --part")?,
-                None => Part::WHOLE,
-            };
             let out = value(&flags, "--out").ok_or("sweep needs --out")?;
             Ok(Command::Sweep {
                 window: Window::new(from, count)?,
                 key: value(&flags, "--key"),
-                part,
                 out: PathBuf::from(out),
             })
         }
@@ -171,16 +165,14 @@ mod tests {
             Ok(Command::Sweep {
                 window: Window::new(0, 4096).unwrap(),
                 key: None,
-                part: Part::WHOLE,
                 out: PathBuf::from("dir"),
             })
         );
         assert_eq!(
-            parsed("sweep --from 0xfffff000 --count 0x1000 --key b --part 3/8 --out dir"),
+            parsed("sweep --from 0xfffff000 --count 0x1000 --key b --out dir"),
             Ok(Command::Sweep {
                 window: Window::new(0xffff_f000, 4096).unwrap(),
                 key: Some("b".to_string()),
-                part: Part::parse("3/8").unwrap(),
                 out: PathBuf::from("dir"),
             })
         );
@@ -213,7 +205,7 @@ mod tests {
             "sweep --from 0 --count 0 --out dir",
             "sweep --from 0x100000000 --count 1 --out dir",
             "sweep --from 0xffffffff --count 2 --out dir",
-            "sweep --from 0 --count 1 --part 9/8 --out dir",
+            "sweep --from 0 --count 1 --part 1/8 --out dir",
             "sweep --from -1 --count 1 --out dir",
             "check",
         ] {

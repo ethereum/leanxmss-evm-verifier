@@ -17,11 +17,12 @@ optimizer_runs = 1_000_000
 # compiler settings, not on comments, file paths, or source formatting.
 bytecode_hash = "none"
 cbor_metadata = false
-# Tests read the leanXMSS vectors, which are at the root of the repository, and the wrappers of
-# sys-asm.
+# Tests read the leanXMSS vectors, which are at the root of the repository, the bytecode of
+# sys-asm, and the signatures that `scripts/sweep.sh` writes.
 fs_permissions = [
     { access = "read", path = "../vectors" },
     { access = "read", path = "./test/sys-asm" },
+    { access = "read", path = "./sweep" },
 ]
 
 # A long run of the tests, which the workflow `nightly` runs each night, with a new seed:
