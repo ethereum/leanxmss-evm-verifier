@@ -4,7 +4,7 @@
 The gas of a signature that verifies only depends on its leaf and on the digits of its digest. The model has
 eight numbers: the gas at leaf 0 and at another leaf, what a right child of the path adds, and what a chain adds
 at digits 0 and 1, with three more for the first chain, which the compiler lays out in another way. The digits of
-a codeword sum to 133, so every such signature has the same 59 chain steps. So what a chain adds is counted
+a codeword sum to 147, so every such signature has the same 69 chain steps. So what a chain adds is counted
 against a chain that takes the same steps at digits 2 and 3, which add nothing.
 
 The model and its test are in test/GasModelConformance.sol, and each test contract gives its numbers. The builds
@@ -87,15 +87,15 @@ def main():
     for name, value in zip(NAMES, model):
         print(f"{name}: {value}")
 
-    # The most that the chains add, over the digits with 59 steps: the first chain at each digit, and each
-    # number of the other 63 chains at digits 0 and 1, with the rest of the steps at digit 2.
+    # The most that the chains add, over the digits with 69 steps: the first chain at each digit, and each
+    # number of the other 71 chains at digits 0 and 1, with the rest of the steps at digit 2.
     zero, one = model[3], model[4]
     most = max(
         [*model[5:], 0][first] + zeros * zero + ones * one
         for first in range(4)
-        for zeros in range(20)
-        for ones in range(30)
-        if 0 <= 59 - (3 - first) - 3 * zeros - 2 * ones <= 63 - zeros - ones
+        for zeros in range(24)
+        for ones in range(35)
+        if 0 <= 69 - (3 - first) - 3 * zeros - 2 * ones <= 71 - zeros - ones
     )
     # Every node of the path a right child, or one of them if a right child costs less than a left one.
     path = (32 if model[2] > 0 else 1) * model[2]
