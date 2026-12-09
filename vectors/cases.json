@@ -5762,7 +5762,7 @@
       "fails": ["root"]
     },
     {
-      "path": "verify/root/same_bit_in_three_thirds_leaf_00000000",
+      "path": "verify/root/same_bit_in_six_sixths_leaf_00000000",
       "suite": "root",
       "family": "folded_halves",
       "leaf": 0,
@@ -5771,7 +5771,7 @@
       "fails": ["root"]
     },
     {
-      "path": "verify/root/same_bytes_in_three_thirds_leaf_00000000",
+      "path": "verify/root/same_bytes_in_six_sixths_leaf_00000000",
       "suite": "root",
       "family": "folded_halves",
       "leaf": 0,

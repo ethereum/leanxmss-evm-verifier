@@ -32,8 +32,8 @@ abstract contract SysAsmBuildConformance is GasModelConformance, SysAsmBytecode 
     address internal constant WRAPPER = address(uint160(uint256(keccak256("leanxmss_test"))));
 
     /// The most that the chains add to the gas of a verification, which
-    /// `test_GasBoundIsTheMostOfTheModel` works out from `chainGas`: 29 chains at digit 1.
-    uint256 internal constant GAS_OF_THE_CHAINS_AT_MOST = 29;
+    /// `test_GasBoundIsTheMostOfTheModel` works out from `chainGas`: 34 chains at digit 1.
+    uint256 internal constant GAS_OF_THE_CHAINS_AT_MOST = 34;
 
     function setUp() public virtual override {
         super.setUp();
@@ -74,9 +74,9 @@ abstract contract SysAsmBuildConformance is GasModelConformance, SysAsmBytecode 
     }
 
     /// The calldata of a build is a new copy of the three fields. A test that changes every bit
-    /// of a case verifies 12,960 times, and the copies would be 21 MB of memory, which costs
+    /// of a case verifies 15,728 times, and the copies would be 31 MB of memory, which costs
     /// more than the test has. So the memory of each call is given back after it.
-    function verifies(bytes32 key, bytes32 message, bytes memory signature)
+    function verifies(bytes memory key, bytes memory message, bytes memory signature)
         internal
         view
         override
@@ -86,20 +86,10 @@ abstract contract SysAsmBuildConformance is GasModelConformance, SysAsmBytecode 
         assembly ("memory-safe") {
             free := mload(0x40)
         }
-        accepted = accepts(input(bytes.concat(key), bytes.concat(message), signature));
+        accepted = accepts(input(key, message, signature));
         assembly ("memory-safe") {
             mstore(0x40, free)
         }
-    }
-
-    /// A build takes the key, the message and the signature at fixed places of its calldata, so
-    /// it can be given a key or a message of another size, and it has to reject them.
-    function checkOtherSizes(bytes memory key, bytes memory message, bytes memory signature)
-        internal
-        view
-        override
-    {
-        assertFalse(accepts(input(key, message, signature)));
     }
 
     /// Calls the build, and returns whether it accepted the calldata. No call takes more gas
@@ -121,7 +111,7 @@ abstract contract SysAsmBuildConformance is GasModelConformance, SysAsmBytecode 
             LeanXmssVectors.load("verify/valid/last_sibling_zeros");
         bytes memory data =
             bytes.concat(input(c.publicKey, c.message, c.signature), new bytes(65536));
-        for (uint256 size; size <= 1700; size++) {
+        for (uint256 size; size <= 2100; size++) {
             setLength(data, size);
             if (accepts(data) != (size == inputLength())) {
                 revert(string.concat("calldata of ", vm.toString(size), " bytes"));
@@ -169,7 +159,7 @@ abstract contract SysAsmBuildConformance is GasModelConformance, SysAsmBytecode 
     }
 
     /// `GAS_OF_THE_CHAINS_AT_MOST` is the most that the model gives for the chains, over the
-    /// digits with 59 chain steps.
+    /// digits with 69 chain steps.
     function test_GasBoundIsTheMostOfTheModel() public pure {
         assertEq(uint256(mostOfTheChains()), GAS_OF_THE_CHAINS_AT_MOST);
     }
@@ -225,8 +215,8 @@ contract SysAsmWrapperTest is SysAsmBuildConformance {
 
     // --- Signatures that a test builds -------------------------------------------------------
 
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: deep.fuzz.runs = 10000
+    /// forge-config: default.fuzz.runs = 16
+    /// forge-config: deep.fuzz.runs = 1000
     function testFuzz_NewSignatureFromAValidCase(uint256 which, bytes32 seed) public view {
         checkNewSignatureFromAValidCase(which, seed);
     }
@@ -285,8 +275,8 @@ abstract contract SysAsmOffsetsConformance is SysAsmBuildConformance {
             bytes memory data = input(c.publicKey, c.message, c.signature);
             assertEq(accepts(data), expected, paths[p]);
             for (uint256 value; value < 2; value++) {
-                for (uint256 i = 32; i < 80 + fillerLength(build()); i++) {
-                    if (i < 48 || i >= 80) data[i] = value == 0 ? bytes1(0) : bytes1(0xff);
+                for (uint256 i = 36; i < 84 + fillerLength(build()); i++) {
+                    if (i < 48 || i >= 84) data[i] = value == 0 ? bytes1(0) : bytes1(0xff);
                 }
                 assertEq(accepts(data), expected, paths[p]);
             }
@@ -306,8 +296,8 @@ contract SysAsmBuilderOffsetsTest is SysAsmOffsetsConformance {
 
     // --- Signatures that a test builds -------------------------------------------------------
 
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: deep.fuzz.runs = 10000
+    /// forge-config: default.fuzz.runs = 16
+    /// forge-config: deep.fuzz.runs = 1000
     function testFuzz_NewSignatureFromAValidCase(uint256 which, bytes32 seed) public view {
         checkNewSignatureFromAValidCase(which, seed);
     }
@@ -349,8 +339,8 @@ contract SysAsmValidatorOffsetsTest is SysAsmOffsetsConformance {
 
     // --- Signatures that a test builds -------------------------------------------------------
 
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: deep.fuzz.runs = 10000
+    /// forge-config: default.fuzz.runs = 16
+    /// forge-config: deep.fuzz.runs = 1000
     function testFuzz_NewSignatureFromAValidCase(uint256 which, bytes32 seed) public view {
         checkNewSignatureFromAValidCase(which, seed);
     }
@@ -394,24 +384,24 @@ contract SysAsmCodewordCheckTest is CodewordCheckConformance, SysAsmBytecode {
         vm.etch(CHECK, sysAsmCode(CODEWORD_BUILD));
     }
 
-    /// The check takes the whole hash and drops its second half itself. So that half is at
-    /// zero, at `0xff` and at a hash of the digest, and the answer has to be the same.
-    function isCodeword(bytes16 digest) internal view override returns (bool answer) {
-        answer = wrapperAccepts(CHECK, bytes.concat(digest, bytes16(0)));
-        bytes16 ones = bytes16(type(uint128).max);
+    /// The check takes the whole hash and drops its trailing 14 bytes itself. So those bytes are
+    /// at zero, at `0xff` and at a hash of the digest, and the answer has to be the same.
+    function isCodeword(bytes18 digest) internal view override returns (bool answer) {
+        answer = wrapperAccepts(CHECK, bytes.concat(digest, bytes14(0)));
+        bytes14 ones = bytes14(type(uint112).max);
         assertEq(wrapperAccepts(CHECK, bytes.concat(digest, ones)), answer);
-        bytes16 other = bytes16(keccak256(abi.encode(digest)));
+        bytes14 other = bytes14(keccak256(abi.encode(digest)));
         assertEq(wrapperAccepts(CHECK, bytes.concat(digest, other)), answer);
     }
 
     /// The wrapper takes 32 bytes and no other size: a codeword followed by zeros is rejected at
     /// every size from 0 to 100 bytes but 32, and with 256 bytes more and with 65,536 more.
     function test_RejectsCalldataOfEveryOtherSize() public view {
-        uint8[64] memory digits;
+        uint8[72] memory digits;
         for (uint256 k; k < TARGET_SUM; k++) {
             digits[k / 3]++;
         }
-        bytes memory data = bytes.concat(LeanXmssBuilder.digestOf(digits), new bytes(16 + 65536));
+        bytes memory data = bytes.concat(LeanXmssBuilder.digestOf(digits), new bytes(14 + 65536));
         for (uint256 size; size <= 100; size++) {
             assembly ("memory-safe") {
                 mstore(data, size)

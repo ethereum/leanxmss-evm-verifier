@@ -25,8 +25,8 @@ contract SignatureIndexTest is Test {
         for (uint256 i; i < cases.length; i++) {
             if (this.signatureIndexOfCase(cases[i])) read++;
         }
-        // 21 cases have a signature of another size.
-        assertEq(read, cases.length - 21);
+        // 17 cases have a signature of another size.
+        assertEq(read, cases.length - 17);
     }
 
     /// Reads the index of a case. Returns false for a signature of another size, which has to
@@ -70,11 +70,11 @@ contract SignatureIndexTest is Test {
         assertEq(harness.signatureIndexWord(signature), 0x81020304);
     }
 
-    /// `signatureIndex` reverts with no data for a signature of any size from 0 to 1700 bytes
+    /// `signatureIndex` reverts with no data for a signature of any size from 0 to 2100 bytes
     /// but the right one, and for one with 256 or 65,536 bytes more.
     function test_SignatureIndexRevertsForEveryOtherSize() public view {
         bytes memory signature = new bytes(SIGNATURE_LENGTH + 65536);
-        for (uint256 size; size <= 1700; size++) {
+        for (uint256 size; size <= 2100; size++) {
             checkSize(signature, size);
         }
         checkSize(signature, SIGNATURE_LENGTH + 256);

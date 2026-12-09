@@ -475,8 +475,8 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
     for name in [
         "same_bit_in_both_halves",
         "same_bytes_in_both_halves",
-        "same_bit_in_three_thirds",
-        "same_bytes_in_three_thirds",
+        "same_bit_in_six_sixths",
+        "same_bytes_in_six_sixths",
         "same_bit_in_every_byte",
     ] {
         add("root", "folded_halves", format!("{name}_{}", bases[0]));
@@ -1161,7 +1161,7 @@ fn the_cases_of_root() {
                 let difference: Vec<u8> = (0..N).map(|i| root[i] ^ reached[i]).collect();
                 let unit = match change.rsplit_once("_in_").unwrap().1 {
                     "both_halves" => 9,
-                    "three_thirds" => 6,
+                    "six_sixths" => 3,
                     "every_byte" => 1,
                     other => panic!("{other}"),
                 };

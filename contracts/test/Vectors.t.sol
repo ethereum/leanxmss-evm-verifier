@@ -15,7 +15,7 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 /// `xmss/src/suites/tests.rs`, and CI fails unless the committed list is the one that the
 /// generator writes.
 contract VectorsTest is Test {
-    /// The list has the ten suites in order, each with its number of cases: 755 together.
+    /// The list has the ten suites in order, each with its number of cases: 756 together.
     function test_TheSuitesHaveTheirNumbersOfCases() public view {
         string[10] memory suites = [
             "leanvm",
@@ -29,7 +29,7 @@ contract VectorsTest is Test {
             "degenerate",
             "full_key"
         ];
-        uint8[10] memory counts = [12, 231, 97, 26, 141, 58, 157, 22, 2, 9];
+        uint8[10] memory counts = [12, 231, 97, 22, 147, 58, 158, 20, 2, 9];
         LeanXmssVectors.Case[] memory cases = LeanXmssVectors.cases();
         uint256 next;
         for (uint256 s; s < suites.length; s++) {
@@ -40,7 +40,7 @@ contract VectorsTest is Test {
             }
         }
         assertEq(next, cases.length);
-        assertEq(next, 755);
+        assertEq(next, 756);
     }
 
     /// The output that the list has for a case is the one that follows from the checks that it
@@ -72,9 +72,9 @@ contract VectorsTest is Test {
         assertEq(seen[0], accepted.length);
         assertEq(seen[0], LeanXmssVectors.VALID);
         assertEq(seen[1], rejected.length);
-        assertEq(seen[1], 497);
+        assertEq(seen[1], 500);
         // The cases in none of the two lists have an output of null.
-        assertEq(cases.length - seen[0] - seen[1], 25);
+        assertEq(cases.length - seen[0] - seen[1], 23);
         assertEq(seen[2], withLeaf.length);
         assertEq(noLeaf, 2);
     }
@@ -137,7 +137,7 @@ contract VectorsTest is Test {
         assertEq(verified, LeanXmssVectors.VALID);
     }
 
-    /// The cases that verify take each of the 64 chains at each of its four digits, twice: over
+    /// The cases that verify take each of the 72 chains at each of its four digits, twice: over
     /// the cases at leaf 0, where a proof of possession is, and over the cases at the other
     /// leaves. A chain is walked from its digit, and the unrolled verifier has code of its own
     /// for each chain, which branches on the digit. Its path has other code at leaf 0 too. Each
@@ -146,19 +146,19 @@ contract VectorsTest is Test {
     function test_ValidCasesTakeEveryArm() public {
         LeanXmssReferenceHarness loops = new LeanXmssReferenceHarness();
         LeanXmssVectors.Case[] memory all = LeanXmssVectors.cases();
-        bool[4][64][2] memory taken;
+        bool[4][72][2] memory taken;
         uint256[2] memory cases;
         for (uint256 i; i < all.length; i++) {
             if (all[i].fails != 0) continue;
-            (uint256 place, uint256[64] memory digits) = this.digitsOfCase(loops, all[i].path);
+            (uint256 place, uint256[72] memory digits) = this.digitsOfCase(loops, all[i].path);
             cases[place]++;
-            for (uint256 chain; chain < 64; chain++) {
+            for (uint256 chain; chain < 72; chain++) {
                 taken[place][chain][digits[chain]] = true;
             }
         }
         for (uint256 place; place < 2; place++) {
-            for (uint256 arm; arm < 256; arm++) {
-                assertTrue(taken[place][arm / 4][arm % 4], vm.toString(256 * place + arm));
+            for (uint256 arm; arm < 288; arm++) {
+                assertTrue(taken[place][arm / 4][arm % 4], vm.toString(288 * place + arm));
             }
         }
         assertEq(cases[0] + cases[1], LeanXmssVectors.VALID);
@@ -170,15 +170,16 @@ contract VectorsTest is Test {
     function digitsOfCase(LeanXmssReferenceHarness loops, string calldata path)
         external
         view
-        returns (uint256 place, uint256[64] memory digits)
+        returns (uint256 place, uint256[72] memory digits)
     {
         LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(path);
         uint32 leaf = LeanXmssBuilder.leafOf(c.signature);
-        bytes16 digest = loops.messageDigest(
-            LeanXmssBuilder.parameterOf(bytes32(c.publicKey)),
+        bytes18 digest = loops.messageDigest(
+            LeanXmssBuilder.randomizerOf(c.signature),
+            LeanXmssBuilder.parameterOf(c.publicKey),
+            LeanXmssBuilder.rootOf(c.publicKey),
             leaf,
-            bytes32(c.message),
-            LeanXmssBuilder.randomizerOf(c.signature)
+            c.message
         );
         return (leaf == 0 ? 0 : 1, loops.digits(digest));
     }

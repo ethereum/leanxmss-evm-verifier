@@ -39,7 +39,7 @@ The families about the path are at three leaves: 0 (`leaf_00000000`), `0x0000010
 | `zero_root` | 3 | 18 zero bytes, at the three base leaves |
 | `zero_key` | 1 | 18 zero bytes, and 18 zero bytes for the parameter too (36 zero bytes total) |
 | `changed_bit` | 28 | The reached root with one changed bit |
-| `folded_halves` | 5 | The reached root with the same change in both 9-byte halves, in all three 6-byte thirds, or in every byte |
+| `folded_halves` | 5 | The reached root with the same change in both 9-byte halves, in all six 3-byte sixths, or in every byte |
 | `swapped_children` | 12 | The root that the path gives when one node has its two children in the other order |
 | `value_on_the_way` | 99 | A value that the verification computes before the root |
 | `swapped_halves_of_key` | 3 | The parameter of the base, with its root where the parameter goes |
@@ -62,17 +62,17 @@ The other two base leaves also have `root_byte_00` and `root_byte_17`, covering 
 
 A verifier that compares fewer than 18 bytes accepts one of these.
 
-### The same change in halves or thirds
+### The same change in halves or sixths
 
 A comparison can xor the two 18-byte roots and fold the difference before testing it.
-Because 18 factors as `2 * 9` and `3 * 6`:
+Because 18 factors into an even number of equal slices as `2 * 9`, `6 * 3` and `18 * 1`:
 
 | Case | The bits of the root that change |
 | --- | --- |
 | `same_bit_in_both_halves` | The low bit of bytes 0 and 9 |
 | `same_bytes_in_both_halves` | The same 9 non-zero bytes in each half |
-| `same_bit_in_three_thirds` | The low bit of bytes 0, 6 and 12 |
-| `same_bytes_in_three_thirds` | The same 6 non-zero bytes in each third |
+| `same_bit_in_six_sixths` | The low bit of bytes 0, 3, 6, 9, 12 and 15 |
+| `same_bytes_in_six_sixths` | The same 3 non-zero bytes in each sixth |
 | `same_bit_in_every_byte` | The low bit of each of the 18 bytes |
 
 ### The two children of a node in the other order

@@ -164,7 +164,7 @@ def library(source, name):
 def harness(name, libraries):
     accepted = " || ".join(f"{lib}.verify(publicKey, message, signature)" for lib in libraries)
     return f"""contract Harness_{name} {{
-    function verify(bytes32 publicKey, bytes32 message, bytes calldata signature)
+    function verify(bytes calldata publicKey, bytes calldata message, bytes calldata signature)
         external
         pure
         returns (bool)
@@ -251,9 +251,9 @@ def run_tests(cases):
                 fail(f"the test of {name} failed: {result.get('reason')}")
             # The last line says that the replay ran, and on how many cases.
             *logs[name], last = result["decoded_logs"] or [""]
-            if not re.fullmatch(rf"replayed [0-9]+ [0-9]+ {cases}", last):
+            if not re.fullmatch(rf"replayed [0-9]+ {cases}", last):
                 fail(f"the test of {name} didn't replay the cases: {last!r}")
-            replayed[name] = [int(number) for number in last.split()[1:3]]
+            replayed[name] = int(last.split()[1])
     return logs, replayed
 
 
@@ -340,22 +340,20 @@ def main():
     logs, replayed = run_tests(len(known))
     seconds = time.monotonic() - start
 
-    if logs.get(UNCHANGED) != [] or sum(replayed[UNCHANGED]) != len(known):
+    if logs.get(UNCHANGED) != [] or replayed[UNCHANGED] != len(known):
         fail(f"the verifier gives another answer than a case says: {logs.get(UNCHANGED)}")
     failed, accepted_by_some = {}, set()
     for mutant in mutants:
         name = mutant["name"]
         if name not in logs:
             fail(f"no test ran for {name}")
-        # A mutant runs on the cases of its families but the ones with a key or a message of
-        # another size.
         named = families(mutant, args.every_case)
         cases = [case for case in known if not named or case.rsplit("/", 1)[0] in named]
-        if sum(replayed[name]) != len(cases):
+        if replayed[name] != len(cases):
             fail(f"{name} ran on {replayed[name]} cases, of {len(cases)}")
         accepted, rejected = answers(logs[name], name)
         accepted_by_some.update(accepted)
-        wrong = judge(mutant, accepted, rejected, replayed[name][0], args.every_case)
+        wrong = judge(mutant, accepted, rejected, replayed[name], args.every_case)
         for line in wrong:
             print(f"    NOT CAUGHT: {line}")
         if wrong:
@@ -371,8 +369,7 @@ def main():
     copies = sum(len(mutant["variants"]) for mutant in mutants)
     print(
         f"\n{len(mutants)} mutants of {len(table)}, in {copies} copies of the verifier, "
-        f"{seconds:.0f} s. The verifier ran on {replayed[UNCHANGED][0]} of the {len(known)} cases: "
-        f"the others have a key or a message that isn't 32 bytes."
+        f"{seconds:.0f} s. The verifier ran on all {replayed[UNCHANGED]} cases."
     )
     if failed:
         for name, wrong in failed.items():

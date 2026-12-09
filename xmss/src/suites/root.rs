@@ -31,8 +31,9 @@ const PATH_LEAVES: [(&str, LeafIndex); 3] = [
 /// the parent of the leaf.
 const LEVELS_SWAPPED: [usize; 4] = [1, 16, 17, 32];
 
-/// The changes of the `folded_halves` family for an 18-byte root (`18 = 2 * 9 = 3 * 6`):
-/// the same change in both 9-byte halves, in all three 6-byte thirds, or in every byte.
+/// The changes of the `folded_halves` family for an 18-byte root (`18 = 2 * 9 = 6 * 3 = 18 * 1`):
+/// the same change in both 9-byte halves, in all six 3-byte sixths, or in every byte (each has
+/// an even number of equal slices, so XOR-folding them gives zero).
 fn folded() -> [(&'static str, Digest); 5] {
     let every = |step: usize, bytes: &[u8]| -> Digest {
         std::array::from_fn(|i| {
@@ -49,11 +50,8 @@ fn folded() -> [(&'static str, Digest); 5] {
             "same_bytes_in_both_halves",
             every(9, &[0x4b, 0xd2, 0x17, 0xe8, 0x39, 0xa6, 0x5c, 0xf1, 0x83]),
         ),
-        ("same_bit_in_three_thirds", every(6, &[0x01])),
-        (
-            "same_bytes_in_three_thirds",
-            every(6, &[0x9e, 0x27, 0xb5, 0x6c, 0x41, 0xd8]),
-        ),
+        ("same_bit_in_six_sixths", every(3, &[0x01])),
+        ("same_bytes_in_six_sixths", every(3, &[0x9e, 0x27, 0xb5])),
         ("same_bit_in_every_byte", every(1, &[0x01])),
     ]
 }
@@ -251,7 +249,7 @@ pub fn add(vectors: &mut Vectors, valid: &Valid) {
         }
     }
 
-    // The same change in both 9-byte halves, in all three 6-byte thirds, or in every byte of
+    // The same change in both 9-byte halves, in all six 3-byte sixths, or in every byte of
     // the root. A comparison that folds the difference of the two roots accepts these.
     for (prefix, change) in folded() {
         let name = format!("{prefix}_{leaf0_name}");

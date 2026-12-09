@@ -2,19 +2,20 @@
 pragma solidity 0.8.38;
 
 import {Test} from "forge-std/Test.sol";
+import {LeanXmssBuilder} from "./LeanXmssBuilder.sol";
 
 /// What the tests of the bytecode of ethereum/sys-asm share. The bytecode is in `test/sys-asm`,
 /// where `scripts/copy-wrapper.sh` copies it from a checkout of sys-asm at the commit in
 /// `test/sys-asm/COMMIT`. The tests say nothing about a later commit.
 abstract contract SysAsmBytecode is Test {
     /// The three builds of the test wrapper of the verifier. The first takes
-    /// `key (32) ‖ message (32) ‖ signature (1556)`. The other two have the offsets that a
+    /// `key (36) ‖ message (36) ‖ signature (1894)`. The other two have the offsets that a
     /// contract gives the verifier, and take
     ///
-    ///   message (32) ‖ 16 bytes ‖ key (32) ‖ filler ‖ signature (1556)
+    ///   message (36) ‖ 12 bytes ‖ key (36) ‖ filler ‖ signature (1894)
     ///
     /// with a filler of 32 bytes for the validator contract and none for the builder contract.
-    /// They read neither the 16 bytes nor the filler.
+    /// They read neither the 12 bytes nor the filler.
     string internal constant WRAPPER_BUILD = "leanxmss_test";
     string internal constant BUILDER_BUILD = "leanxmss_builder_test";
     string internal constant VALIDATOR_BUILD = "leanxmss_validator_test";
@@ -49,12 +50,15 @@ abstract contract SysAsmBytecode is Test {
         assembly ("memory-safe") {
             mstore(filler, length)
         }
-        return bytes.concat(message, bytes16(unread), key, filler, signature);
+        return bytes.concat(message, bytes12(unread), key, filler, signature);
     }
 
     /// The size of the calldata that a build takes.
     function buildInputLength(string memory build) internal pure returns (uint256) {
-        return (hasOffsets(build) ? 80 + fillerLength(build) : 64) + 1556;
+        return (hasOffsets(build)
+                    ? 48 + LeanXmssBuilder.KEY_LENGTH + fillerLength(build)
+                    : LeanXmssBuilder.KEY_LENGTH + LeanXmssBuilder.MESSAGE_LENGTH)
+            + LeanXmssBuilder.SIGNATURE_LENGTH;
     }
 
     function same(string memory a, string memory b) private pure returns (bool) {
