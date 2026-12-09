@@ -2,13 +2,11 @@
 //!
 //! The output of these is `null`. A verifier of the EVM reads its input from calldata, where
 //! bytes past the end read as zeros, so a verifier with no size check accepts a signature that
-//! lost zeros at its end. A verifier that reads the first 1556 bytes of whatever it is given
-//! accepts a signature with more bytes after it. One case has the right sizes and the output
-//! `false`: the first 1556 bytes of a two-layer signature.
+//! lost zeros at its end. A verifier that reads the first 1894 bytes of whatever it is given
+//! accepts a signature with more bytes after it.
 
-use crate::case::{Case, Input, Kind, Meant, Vectors};
+use crate::case::{Input, Meant, Vectors};
 use crate::explain::Check;
-use crate::fixtures;
 use crate::leanvm::{N, SIGNATURE_SIZE};
 use crate::suites::valid::Valid;
 
@@ -20,23 +18,14 @@ const ZERO_END: &str = "last_sibling_zeros";
 /// The case of `valid` that the other cases change.
 const BASE: &str = "leaf_00000000";
 
-/// How many bytes the `longer` family adds to a signature: one, a hash value, a word, 256, the
-/// 848 that a two-layer signature had more, and a whole signature. With 256 more bytes the size
-/// has the low byte of the right one.
-const ADDED: [usize; 6] = [
-    1,
-    N,
-    32,
-    256,
-    fixtures::TWO_LAYER_SIZE - SIGNATURE_SIZE,
-    SIGNATURE_SIZE,
-];
+/// How many bytes the `longer` family adds to a signature: one, a hash value (18), a word (32),
+/// 256 (same low byte as 1894), and a whole signature (1894).
+const ADDED: [usize; 5] = [1, N, 32, 256, SIGNATURE_SIZE];
 
 pub fn add(vectors: &mut Vectors, valid: &Valid) {
     let size = || Meant::Fails(vec![Check::Size]);
 
-    // Without bytes at its end that are zeros. The last sibling can be any bytes in a built
-    // signature, and here it is zeros.
+    // Without bytes at its end that are zeros. The last sibling is 18 zero bytes.
     let base = valid.get(ZERO_END);
     let signature = base.signed.signature.to_bytes();
     assert_eq!(signature[SIGNATURE_SIZE - N..], [0; N]);
@@ -65,48 +54,27 @@ pub fn add(vectors: &mut Vectors, valid: &Valid) {
     let input = Input::new(&key, &message, &twice);
     vectors.add(base.changed(SUITE, "longer", "signature_twice", size(), input));
 
-    // A two-layer signature, which verified before leanXMSS went back to one tree, and its
-    // first 1556 bytes, which have the size of today.
-    let old = fixtures::two_layer();
-    let input = Input::new(&old.xmss_pubkey, &old.message, &old.signature);
-    vectors.add(Case::new(
-        SUITE,
-        "old_size",
-        "two_layer",
-        Kind::Built,
-        size(),
-        input,
-    ));
-    let input = Input::new(
-        &old.xmss_pubkey,
-        &old.message,
-        &old.signature[..SIGNATURE_SIZE],
-    );
-    vectors.add(Case::new(
-        SUITE,
-        "old_size",
-        "two_layer_first_1556",
-        Kind::Built,
-        Meant::Rejected,
-        input,
-    ));
-
-    // A key or a message with a byte less, or with one more zero byte, and no signature.
+    // A key or a message of 35, 37, or 32 bytes (the old size), and no signature.
     let family = "key_or_message";
     let more = |bytes: &[u8]| [bytes, &[0]].concat();
     for (name, input) in [
-        ("key_31_bytes", Input::new(&key[..31], &message, &signature)),
+        ("key_35_bytes", Input::new(&key[..35], &message, &signature)),
         (
-            "key_33_bytes",
+            "key_37_bytes",
             Input::new(&more(&key), &message, &signature),
         ),
+        ("key_32_bytes", Input::new(&key[..32], &message, &signature)),
         (
-            "message_31_bytes",
-            Input::new(&key, &message[..31], &signature),
+            "message_35_bytes",
+            Input::new(&key, &message[..35], &signature),
         ),
         (
-            "message_33_bytes",
+            "message_37_bytes",
             Input::new(&key, &more(&message), &signature),
+        ),
+        (
+            "message_32_bytes",
+            Input::new(&key, &message[..32], &signature),
         ),
         ("empty_signature", Input::new(&key, &message, &[])),
     ] {

@@ -14,7 +14,7 @@ use crate::suites::valid::Valid;
 pub const SUITE: &str = "transplant";
 
 /// The pairs of chains whose values are swapped.
-const CHAINS_SWAPPED: [(usize, usize); 3] = [(0, 1), (0, 63), (31, 32)];
+const CHAINS_SWAPPED: [(usize, usize); 3] = [(0, 1), (0, 71), (35, 36)];
 
 /// The pairs of levels whose siblings are swapped, from 1 for the sibling of the leaf.
 const LEVELS_SWAPPED: [(usize, usize); 3] = [(1, 2), (16, 17), (31, 32)];

@@ -41,10 +41,15 @@ fn hashed(kind: &str, at: &[(&str, u64)], input: &[u8], output: &Digest) -> Json
 /// The path and the text of the trace of a case that verifies.
 pub fn file(case: &Case) -> (String, String) {
     let signed = Signed::of(&case.input);
-    let (param, leaf, trace) = (signed.param(), signed.leaf(), signed.trace());
+    let (param, root, leaf, trace) = (
+        signed.param(),
+        leanvm::root_of(&signed.key),
+        signed.leaf(),
+        signed.trace(),
+    );
     let signature = &signed.signature;
     assert!(
-        trace.codeword() && trace.reached() == leanvm::root_of(&signed.key),
+        trace.codeword() && trace.reached() == root,
         "a trace is of a case that verifies"
     );
 
@@ -63,7 +68,7 @@ pub fn file(case: &Case) -> (String, String) {
         hashed(
             "digest",
             &[],
-            &inputs::digest(&param, leaf, &signature.randomizer, &signed.message),
+            &inputs::digest(&signature.randomizer, &param, &root, leaf, &signed.message),
             &trace.digest,
         ),
         hashed(
@@ -162,10 +167,10 @@ mod tests {
             assert_eq!(json.get("case"), Some(&Json::string(path)));
             assert_eq!(json.get("leafIndex"), Some(&Json::Number(leaf.into())));
             assert_eq!(signed.leaf(), leaf);
-            assert_eq!(bytes(&json, "root"), signed.key[..16]);
-            assert_eq!(bytes(&json, "parameter"), signed.key[16..]);
+            assert_eq!(bytes(&json, "root"), signed.key[..leanvm::N]);
+            assert_eq!(bytes(&json, "parameter"), signed.key[leanvm::N..]);
             assert_eq!(bytes(&json, "digest"), trace.digest);
-            assert_eq!(json.get("digitSum"), Some(&Json::Number(133)));
+            assert_eq!(json.get("digitSum"), Some(&Json::Number(147)));
             let digits: Vec<Json> = trace
                 .digits
                 .iter()
@@ -173,7 +178,7 @@ mod tests {
                 .collect();
             assert_eq!(list(&json, "digits"), digits);
             let ends = list(&json, "chainEnds");
-            assert_eq!(ends.len(), 64);
+            assert_eq!(ends.len(), 72);
             assert!(
                 ends.iter()
                     .zip(trace.ends)
@@ -188,7 +193,7 @@ mod tests {
                     .zip(trace.nodes)
                     .all(|(node, value)| *node == Json::hex(&value))
             );
-            assert_eq!(nodes[31], Json::hex(&signed.key[..16]));
+            assert_eq!(nodes[31], Json::hex(&signed.key[..leanvm::N]));
 
             // The hashes: the digest, one chain step, the leaf, and the nodes of three levels.
             let hashes = list(&json, "hashes");
@@ -204,11 +209,18 @@ mod tests {
                 .iter()
                 .map(|hash| bytes(hash, "input").len())
                 .collect();
-            assert_eq!(sizes, [80, 64, 1056, 64, 64, 64]);
-            for hash in hashes {
+            assert_eq!(sizes, [122, 58, 1336, 76, 76, 76]);
+            for (i, hash) in hashes.iter().enumerate() {
                 let input = bytes(hash, "input");
-                assert_eq!(bytes(hash, "output"), leanvm::hash(&input)[..16]);
-                assert_eq!(input[..16], signed.key[16..], "the parameter is first");
+                assert_eq!(bytes(hash, "output"), leanvm::hash(&input)[..leanvm::N]);
+                if i == 0 {
+                    assert_eq!(input[..18], signed.signature.randomizer);
+                    assert_eq!(input[18..36], signed.key[leanvm::N..]);
+                    assert_eq!(input[36..54], signed.key[..leanvm::N]);
+                    assert_eq!(input[118..122], leaf.to_be_bytes());
+                } else {
+                    assert_eq!(input[..leanvm::N], signed.key[leanvm::N..], "P is first");
+                }
             }
             assert_eq!(bytes(&hashes[0], "output"), trace.digest);
             assert_eq!(bytes(&hashes[2], "output"), trace.leaf);
@@ -225,7 +237,10 @@ mod tests {
             let end = leanvm::chain(&signed.param(), leaf, chain, from + 1, 3, after);
             assert_eq!(end, trace.ends[chain]);
             let step = bytes(&hashes[1], "input");
-            assert_eq!((step[23], step[48]), (1 + 32 * from as u8, chain as u8));
+            assert_eq!(step[27], 0);
+            assert_eq!(step[28..32], leaf.to_be_bytes());
+            assert_eq!(step[32..36], (chain as u32).to_be_bytes());
+            assert_eq!(step[36..40], (from as u32).to_be_bytes());
 
             for (hash, level) in hashes[3..].iter().zip([1, 17, 32]) {
                 assert_eq!(number(hash, "level"), level);
@@ -245,7 +260,7 @@ mod tests {
                     _ => [sibling, below],
                 };
                 assert_eq!(
-                    hex(&input[32..]),
+                    hex(&input[40..]),
                     hex(children.as_flattened()),
                     "{name} level {level}"
                 );

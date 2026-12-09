@@ -41,7 +41,6 @@ mod case;
 mod check;
 mod cli;
 mod explain;
-mod fixtures;
 mod json;
 mod leanvm;
 mod pop;
@@ -105,8 +104,6 @@ pub fn vectors_dir() -> PathBuf {
 /// Writes the vectors to `dir`. With `check`, it writes nothing, and fails unless `dir` has the
 /// files that it would write.
 fn vectors(dir: &Path, check: bool) -> Result<(), String> {
-    // The fixtures are checked on every run, before a suite uses one.
-    fixtures::two_layer();
     write_or_check(&suites::all(dir), dir, check)
 }
 

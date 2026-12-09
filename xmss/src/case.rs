@@ -470,8 +470,8 @@ pub fn differences(written: &BTreeMap<String, Vec<u8>>, committed: &Path) -> Vec
 pub mod tests {
     use super::*;
     use crate::build::{self, OneTimeKey, Pattern};
-    use crate::bytes::labeled;
-    use crate::leanvm::{SIGNATURE_SIZE, SecretKey, TARGET_SUM};
+    use crate::bytes::{labeled, labeled_message};
+    use crate::leanvm::{KEY_SIZE, MESSAGE_SIZE, SIGNATURE_SIZE, SecretKey, TARGET_SUM};
     use std::path::PathBuf;
 
     /// A directory for a test, which is removed when the test ends.
@@ -505,7 +505,7 @@ pub mod tests {
         for leaf in [0, 0xffff_ffff, 0xa5c3_7e19] {
             let name = format!("leaf_{leaf:08x}");
             let secret = SecretKey::over(&labeled(&format!("sample key {name}")), leaf..=leaf);
-            let message = labeled(&format!("sample message {name}"));
+            let message = labeled_message(&format!("sample message {name}"));
             let signature = secret.sign(&message, leaf).to_bytes();
             let input = Input::new(&secret.public_key(), &message, &signature);
             let case = Case::new(
@@ -567,11 +567,15 @@ pub mod tests {
             let one_time = OneTimeKey::drawn(&label, &param, leaf);
             let path = build::drawn_path(&label);
             let key = one_time.key(&path);
-            let message = leanvm::hash(&key);
+            let root = one_time.root(&path);
+            let mut message = [0; MESSAGE_SIZE];
+            message[..32].copy_from_slice(&leanvm::hash(&key));
             let first = build::drawn(&format!("{label} randomizer"));
             let randomizer =
-                build::search_randomizer(&param, leaf, &message, &first, Pattern::sum(sum));
-            let signature = one_time.sign(&message, &randomizer, &path).to_bytes();
+                build::search_randomizer(&param, &root, leaf, &message, &first, Pattern::sum(sum));
+            let signature = one_time
+                .sign_for(&root, &message, &randomizer, &path)
+                .to_bytes();
             let input = Input::new(&key, &message, &signature);
             let (suite, meant) = match sum == TARGET_SUM {
                 true => ("valid", Meant::Verifies),
@@ -587,7 +591,7 @@ pub mod tests {
             ));
         }
 
-        let input = Input::new(&[0; 31], &[0xff; 33], &[]);
+        let input = Input::new(&[0; 35], &[0xff; 37], &[]);
         let meant = Meant::Fails(vec![Check::Size]);
         vectors.add(Case::new(
             "length",
@@ -708,7 +712,7 @@ pub mod tests {
         let text = fs::read_to_string(&changed).unwrap();
         assert!(text.contains("output: true"));
         fs::write(&changed, text.replace("output: true", "output: null")).unwrap();
-        fs::remove_dir_all(committed.0.join("verify/codeword/sum_132")).unwrap();
+        fs::remove_dir_all(committed.0.join("verify/codeword/sum_146")).unwrap();
         fs::create_dir_all(committed.0.join("verify/valid/extra")).unwrap();
         fs::write(committed.0.join("verify/valid/extra/data.yaml"), "").unwrap();
         fs::write(committed.0.join("leanxmss_pop.json"), "{}").unwrap();
@@ -716,7 +720,7 @@ pub mod tests {
         assert_eq!(
             differences(&written, &committed.0),
             [
-                "verify/codeword/sum_132/data.yaml is missing",
+                "verify/codeword/sum_146/data.yaml is missing",
                 "verify/valid/leaf_00000000/data.yaml isn't what the generator writes",
                 "leanxmss_pop.json isn't a file that the generator writes",
                 "verify/valid/extra/data.yaml isn't a file that the generator writes",
@@ -748,13 +752,14 @@ pub mod tests {
         let one_time = OneTimeKey::drawn("openings", &param, leaf);
         let path = build::drawn_path("openings");
         let key = one_time.key(&path);
-        let message = labeled("openings message");
+        let root = one_time.root(&path);
+        let message = labeled_message("openings message");
         // Signed by hand, since `sign` refuses the second digest.
         let signed = |sum| {
             let first = build::drawn("openings randomizer");
             let randomizer =
-                build::search_randomizer(&param, leaf, &message, &first, Pattern::sum(sum));
-            let digest = leanvm::message_digest(&param, leaf, &randomizer, &message);
+                build::search_randomizer(&param, &root, leaf, &message, &first, Pattern::sum(sum));
+            let digest = leanvm::message_digest(&randomizer, &param, &root, leaf, &message);
             let digits = leanvm::digits(&digest);
             let signature = leanvm::Signature {
                 leaf,
@@ -787,7 +792,7 @@ pub mod tests {
     #[should_panic(expected = "has to verify")]
     fn a_case_that_is_meant_to_verify_has_to() {
         let mut vectors = Vectors::default();
-        let input = Input::new(&[0; 32], &[0; 32], &[0; SIGNATURE_SIZE]);
+        let input = Input::new(&[0; KEY_SIZE], &[0; MESSAGE_SIZE], &[0; SIGNATURE_SIZE]);
         vectors.add(Case::new(
             "valid",
             "zeros",
@@ -802,7 +807,7 @@ pub mod tests {
     #[should_panic(expected = "verify/root/zeros")]
     fn a_case_fails_the_checks_that_it_is_meant_to() {
         let mut vectors = Vectors::default();
-        let input = Input::new(&[0; 32], &[0; 32], &[0; SIGNATURE_SIZE]);
+        let input = Input::new(&[0; KEY_SIZE], &[0; MESSAGE_SIZE], &[0; SIGNATURE_SIZE]);
         let meant = Meant::Fails(vec![Check::Root]);
         vectors.add(Case::new(
             "root",

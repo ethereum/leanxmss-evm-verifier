@@ -22,10 +22,10 @@ const LEAF: u32 = 0xa5c3_7e19;
 /// The changes of leanVM's test signature, in the order of leanVM's file, with their family and
 /// the checks that each one fails.
 ///
-/// The changes of a chain value, of a sibling and of the root keep the digest, so they fail the
-/// root alone. The other four change what the digest hashes, and they fail both checks, as
-/// almost every such change does. The two `digit_sum` cases fail the codeword alone, since
-/// leanVM built them so.
+/// The changes of a chain value or of a sibling keep the digest, so they fail the root alone.
+/// The other five (including `root`, since the message digest binds `root`) change what the
+/// digest hashes, so they fail both checks. The two `digit_sum` cases fail the codeword alone,
+/// since leanVM built them so.
 const REJECTS: [(&str, &str, &[Check]); 11] = [
     ("leaf_index", "changed_byte", &[Codeword, Root]),
     ("randomizer", "changed_byte", &[Codeword, Root]),
@@ -33,11 +33,11 @@ const REJECTS: [(&str, &str, &[Check]); 11] = [
     ("last_chain_value", "changed_byte", &[Root]),
     ("first_path_node", "changed_byte", &[Root]),
     ("last_path_node", "changed_byte", &[Root]),
-    ("root", "changed_byte", &[Root]),
+    ("root", "changed_byte", &[Codeword, Root]),
     ("public_param", "changed_byte", &[Codeword, Root]),
     ("message", "changed_byte", &[Codeword, Root]),
-    ("digit_sum_132", "digit_sum", &[Codeword]),
-    ("digit_sum_134", "digit_sum", &[Codeword]),
+    ("digit_sum_146", "digit_sum", &[Codeword]),
+    ("digit_sum_148", "digit_sum", &[Codeword]),
 ];
 
 /// The case of leanVM with this name, read from its `data.yaml`. Its output there has to be the
@@ -161,17 +161,18 @@ mod tests {
         let vectors = cases();
         let valid = &vectors.cases()[0].input;
         let whole = |input: &Input| [&input.key[..], &input.message, &input.signature].concat();
-        // Where each part is in key ‖ message ‖ signature.
+        // Where each part is in key ‖ message ‖ signature (36 + 36 + 1894).
+        let sig = leanvm::KEY_SIZE + leanvm::MESSAGE_SIZE;
         let at = |part: &str| match part {
-            "root" => 0..16,
-            "public_param" => 16..32,
-            "message" => 32..64,
-            "leaf_index" => 64..68,
-            "randomizer" => 64 + RANDOMIZER_AT..64 + VALUES_AT,
-            "first_chain_value" => 64 + VALUES_AT..64 + VALUES_AT + leanvm::N,
-            "last_chain_value" => 64 + PATH_AT - leanvm::N..64 + PATH_AT,
-            "first_path_node" => 64 + PATH_AT..64 + PATH_AT + leanvm::N,
-            "last_path_node" => 64 + SIGNATURE_SIZE - leanvm::N..64 + SIGNATURE_SIZE,
+            "root" => 0..leanvm::N,
+            "public_param" => leanvm::N..leanvm::KEY_SIZE,
+            "message" => leanvm::KEY_SIZE..sig,
+            "leaf_index" => sig..sig + RANDOMIZER_AT,
+            "randomizer" => sig + RANDOMIZER_AT..sig + VALUES_AT,
+            "first_chain_value" => sig + VALUES_AT..sig + VALUES_AT + leanvm::N,
+            "last_chain_value" => sig + PATH_AT - leanvm::N..sig + PATH_AT,
+            "first_path_node" => sig + PATH_AT..sig + PATH_AT + leanvm::N,
+            "last_path_node" => sig + SIGNATURE_SIZE - leanvm::N..sig + SIGNATURE_SIZE,
             _ => panic!("{part}"),
         };
         for (case, (name, family, _)) in vectors.cases()[1..].iter().zip(REJECTS) {
@@ -187,7 +188,7 @@ mod tests {
                     differ[0]
                 );
             } else {
-                let values = 64 + RANDOMIZER_AT..64 + PATH_AT;
+                let values = sig + RANDOMIZER_AT..sig + PATH_AT;
                 assert!(differ.iter().all(|i| values.contains(i)), "{name}");
                 let trace = case.input.explain().trace.unwrap();
                 assert_eq!(format!("digit_sum_{}", trace.sum), name);

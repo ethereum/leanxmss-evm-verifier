@@ -1,5 +1,5 @@
 input:
-  public_key: '0xd292f553a60aa2661df2a5943be635a00593fd2115dc2639d3c7f02fca945396'
-  message: '0x4d12d4ba4aa4dc9cebb89355c74ec6f3545dcb44713cf53d671b08ce78d83e8d'
+  public_key: '0x84e0549070870ef330a893b502a40fe7ab2d8ed576e48d8da884f47005a994ab5980122f'
+  message: '0x5d2aaf7b6c70fb43ae831a54fd28a70949df107f64d43ed8fa1b31b601f475582172abab'
   signature: '0x'
 output: null

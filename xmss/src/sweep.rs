@@ -4,13 +4,13 @@
 //! A window of leaves has a key of its own, pruned to the window, and each leaf signs a message
 //! of its own. The signatures go to files of `FILE_LEAVES` of them, named `0.bin`, `1.bin` and
 //! so on, in the order of the leaves. A file is the calldata of sys-asm's test wrapper for each
-//! of its signatures, one after another: `key (32) ‖ message (32) ‖ signature (1556)`. So a
+//! of its signatures, one after another: `key (36) ‖ message (36) ‖ signature (1894)`. So a
 //! reader gets the leaves from the signatures, and needs nothing else to know the window.
 
 use std::fs;
 use std::path::Path;
 
-use crate::bytes::{hex, labeled};
+use crate::bytes::{hex, labeled, labeled_message};
 use crate::leanvm::{KEY_SIZE, Key, LEAVES, LeafIndex, MESSAGE_SIZE, SIGNATURE_SIZE, SecretKey};
 use crate::threads::parallel;
 
@@ -67,7 +67,7 @@ fn sign(window: Window, name: Option<&str>, file_leaves: usize) -> (Key, Vec<Vec
         .chunks(file_leaves)
         .map(|file| {
             let inputs = parallel(file, |&leaf| {
-                let message = labeled(&format!("sweep leaf {leaf}"));
+                let message = labeled_message(&format!("sweep leaf {leaf}"));
                 let signature = secret.sign(&message, leaf).to_bytes();
                 [&key[..], &message, &signature].concat()
             });

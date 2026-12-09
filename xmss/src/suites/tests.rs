@@ -12,8 +12,10 @@ use super::Signed;
 use super::valid::Arms;
 use crate::case::{Case, Input, Kind, Vectors};
 use crate::explain::Check::{self, Codeword, Root, Size};
-use crate::fixtures;
-use crate::leanvm::{self, Answer, Digest, HEIGHT, LeafIndex, N, SIGNATURE_SIZE};
+use crate::leanvm::{
+    self, Answer, CHAINS, Digest, HEIGHT, KEY_SIZE, LeafIndex, MESSAGE_SIZE, N, SIGNATURE_SIZE,
+    TARGET_SUM,
+};
 
 /// Every case and file of a run, made once for all the tests.
 pub fn shared() -> &'static Vectors {
@@ -28,8 +30,12 @@ const BASES: [(&str, LeafIndex); 3] = [
     ("leaf_a5c37e19", 0xa5c3_7e19),
 ];
 
-/// The cases that the families about the path change. The second is `0x00000100`.
-const PATH_BASES: [&str; 3] = ["leaf_00000000", "bit_08", "leaf_a5c37e19"];
+/// The cases that the families about the path cover. The second is `0x00000100`.
+const PATH_BASES: [(&str, LeafIndex); 3] = [
+    ("leaf_00000000", 0),
+    ("bit_08", 0x0000_0100),
+    ("leaf_a5c37e19", 0xa5c3_7e19),
+];
 
 const LEANVMS: &str = "leanvm/xmss/verify/verify_valid";
 
@@ -82,6 +88,20 @@ fn change_of<'a>(case: &'a Case, bases: &[&str]) -> (&'a str, &'static Case) {
     )
 }
 
+/// Splits `<prefix>_<leaf_tag>` for a built `root` case whose name ends with one of `tags`.
+fn split_leaf_tag<'a>(case: &'a Case, tags: &[(&str, LeafIndex)]) -> (&'a str, LeafIndex) {
+    let case_name = name(case);
+    for &(tag, leaf) in tags {
+        if let Some(prefix) = case_name
+            .strip_suffix(tag)
+            .and_then(|rest| rest.strip_suffix('_'))
+        {
+            return (prefix, leaf);
+        }
+    }
+    panic!("{} doesn't end with one of {:?}", case.path, tags);
+}
+
 /// A part of an input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
@@ -96,23 +116,23 @@ enum Part {
     Sibling(usize),
 }
 
-/// Where the parts are in `key ‖ message ‖ signature`.
-const MESSAGE_AT: usize = 32;
-const INDEX_AT: usize = 64;
-const RANDOMIZER_AT: usize = 68;
-const VALUES_AT: usize = 84;
-const PATH_AT: usize = 1108;
-const END: usize = 1620;
+/// Where the parts are in `key (36) ‖ message (36) ‖ signature (1894)`.
+const MESSAGE_AT: usize = 36;
+const INDEX_AT: usize = 72;
+const RANDOMIZER_AT: usize = 76;
+const VALUES_AT: usize = 94;
+const PATH_AT: usize = 1390;
+const END: usize = 1966;
 
 fn part_at(offset: usize) -> Part {
     match offset {
-        0..16 => Part::Root,
-        16..MESSAGE_AT => Part::Param,
+        0..18 => Part::Root,
+        18..MESSAGE_AT => Part::Param,
         MESSAGE_AT..INDEX_AT => Part::Message,
         INDEX_AT..RANDOMIZER_AT => Part::Index,
         RANDOMIZER_AT..VALUES_AT => Part::Randomizer,
-        VALUES_AT..PATH_AT => Part::Value((offset - VALUES_AT) / 16),
-        PATH_AT..END => Part::Sibling((offset - PATH_AT) / 16 + 1),
+        VALUES_AT..PATH_AT => Part::Value((offset - VALUES_AT) / N),
+        PATH_AT..END => Part::Sibling((offset - PATH_AT) / N + 1),
         _ => panic!("no byte {offset}"),
     }
 }
@@ -198,7 +218,6 @@ const FAMILIES: [(&str, &[&str]); 10] = [
             "off_by_one",
             "bit_of_sum",
             "low_bits_of_sum",
-            "old_target",
             "steps",
             "wrong_constant",
         ],
@@ -239,10 +258,7 @@ const FAMILIES: [(&str, &[&str]); 10] = [
             "refilled",
         ],
     ),
-    (
-        "length",
-        &["shorter", "longer", "old_size", "key_or_message"],
-    ),
+    ("length", &["shorter", "longer", "key_or_message"]),
     ("degenerate", &["same_byte"]),
     ("full_key", &["next_leaf", "two_signatures"]),
 ];
@@ -309,12 +325,11 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
     let three = ["leaf_00000000", "leaf_ffffffff", "leaf_a5c37e19"];
     let two = ["leaf_00000000", "leaf_a5c37e19"];
     for (family, sums, leaves) in [
-        ("off_by_one", &[132, 134][..], &three[..]),
-        ("bit_of_sum", &[135, 129, 141], &two),
-        ("low_bits_of_sum", &[69, 101, 117], &two),
-        ("old_target", &[106], &two),
-        ("steps", &[59], &two),
-        ("wrong_constant", &[85], &two),
+        ("off_by_one", &[146, 148][..], &three[..]),
+        ("bit_of_sum", &[145, 151, 155, 131], &two),
+        ("low_bits_of_sum", &[83, 115], &two),
+        ("steps", &[69], &two),
+        ("wrong_constant", &[93], &two),
     ] {
         for sum in sums {
             leaves
@@ -322,8 +337,6 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
                 .for_each(|leaf| add("codeword", family, format!("sum_{sum:03}_{leaf}")));
         }
     }
-    two.iter()
-        .for_each(|leaf| add("codeword", "old_target", format!("old_codeword_{leaf}")));
 
     for base in bases {
         for end in ends {
@@ -344,7 +357,7 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
             "other_codeword",
             format!("other_codeword_{base}"),
         );
-        for chain in [0, 1, 31, 32, 57, 58, 59, 60, 61, 62, 63] {
+        for chain in [0, 1, 3, 4, 35, 36, 63, 64, 67, 68, 70, 71] {
             for end in ends {
                 add(
                     "tampered",
@@ -391,7 +404,7 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
             let name = format!("step_before_digit_{digit}_from_starts_{base}");
             add("transplant", "walked_chain", name);
         }
-        for (a, b) in [("00", "01"), ("00", "63"), ("31", "32")] {
+        for (a, b) in [("00", "01"), ("00", "71"), ("35", "36")] {
             add(
                 "transplant",
                 "swapped_chain_values",
@@ -425,7 +438,7 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
     add("full_key", "next_leaf", "leaf_a5c37e18".to_string());
 
     add("root", "zero_root_early_exit", "not_codeword".to_string());
-    for size in ["0000", "1555", "1557", "2404"] {
+    for size in ["0000", "1893", "1895"] {
         add(
             "root",
             "zero_root_early_exit",
@@ -433,7 +446,7 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
         );
     }
     add("root", "zero_key", "zero_key".to_string());
-    (0..16).for_each(|byte| {
+    (0..N).for_each(|byte| {
         add(
             "root",
             "changed_bit",
@@ -457,18 +470,18 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
     }
     for base in &bases[1..] {
         add("root", "changed_bit", format!("root_byte_00_{base}"));
-        add("root", "changed_bit", format!("root_byte_15_{base}"));
+        add("root", "changed_bit", format!("root_byte_17_{base}"));
     }
     for name in [
         "same_bit_in_both_halves",
         "same_bytes_in_both_halves",
-        "same_bit_in_four_quarters",
-        "same_bytes_in_four_quarters",
+        "same_bit_in_three_thirds",
+        "same_bytes_in_three_thirds",
         "same_bit_in_every_byte",
     ] {
         add("root", "folded_halves", format!("{name}_{}", bases[0]));
     }
-    for base in PATH_BASES {
+    for (base, _) in PATH_BASES {
         for level in [1, 16, 17, 32] {
             add(
                 "root",
@@ -483,22 +496,22 @@ fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
 
     add("length", "shorter", "without_last_byte".to_string());
     add("length", "shorter", "without_last_sibling".to_string());
-    for added in ["0001", "0016", "0032", "0256", "0848", "1556"] {
+    for added in ["0001", "0018", "0032", "0256", "1894"] {
         add("length", "longer", format!("more_{added}_zeros"));
         add("length", "longer", format!("more_{added}_ones"));
     }
     add("length", "longer", "signature_twice".to_string());
-    add("length", "old_size", "two_layer".to_string());
-    add("length", "old_size", "two_layer_first_1556".to_string());
     for name in [
-        "key_31_bytes",
-        "key_33_bytes",
-        "message_31_bytes",
-        "message_33_bytes",
+        "key_35_bytes",
+        "key_37_bytes",
+        "key_32_bytes",
+        "message_35_bytes",
+        "message_37_bytes",
+        "message_32_bytes",
+        "empty_signature",
     ] {
         add("length", "key_or_message", name.to_string());
     }
-    add("length", "key_or_message", "empty_signature".to_string());
     add("degenerate", "same_byte", "zeros".to_string());
     add("degenerate", "same_byte", "ones".to_string());
     names
@@ -594,7 +607,7 @@ fn the_leaves_of_the_valid_families() {
     for case in shared().cases().iter().filter(|case| case.suite == "valid") {
         let leaf = signed(case).leaf();
         match case.family.as_str() {
-            "named" | "from_starts" => {
+            "named" | "from_starts" | "refilled" => {
                 let leaf_name = name(case).rsplit('_').next().unwrap();
                 assert_eq!(format!("{leaf:08x}"), leaf_name, "{}", case.path);
             }
@@ -619,8 +632,6 @@ fn the_leaves_of_the_valid_families() {
     let leaves: BTreeSet<_> = single.iter().map(|(leaf, _)| *leaf).collect();
     let keys: BTreeSet<_> = single.iter().map(|(_, key)| key.clone()).collect();
     assert_eq!((leaves.len(), keys.len()), (170, 170));
-    // The leaves at the edges of the bottom trees of the two-layer scheme, where a verifier
-    // that still splits the index in two halves shows.
     for edge in [
         0x0001_0000,
         0x0000_ffff,
@@ -691,10 +702,11 @@ fn the_keys_over_a_range() {
     assert_eq!(top[1].signature.path[31], top[0].trace().nodes[30]);
 }
 
-/// Each of the 64 chains is at each of the 4 digits in a case that verifies at leaf 0, and in
-/// one at another leaf. Each `arms_leaf0` case takes an arm that leaf 0 didn't have before it.
+/// Each of the 72 chains is at each of the 4 digits (288 arms) in a case that verifies at
+/// leaf 0, and in one at another leaf. Each `arms_leaf0` case takes an arm that leaf 0 didn't
+/// have before it.
 #[test]
-fn the_256_arms_are_taken_at_leaf_0_and_elsewhere() {
+fn the_288_arms_are_taken_at_leaf_0_and_elsewhere() {
     let (mut at_zero, mut elsewhere) = (Arms::default(), Arms::default());
     let mut pruned_at_zero = Arms::default();
     pruned_at_zero.take(&signed(valid("leaf_00000000")).trace().digits);
@@ -733,22 +745,36 @@ fn the_built_cases_of_valid() {
     let (first, last) = (0, 0xffff_ffff);
     assert_eq!(at("randomizer_zeros", first).signature.randomizer, zeros);
     assert_eq!(at("randomizer_ones", last).signature.randomizer, ones);
-    assert_eq!(at("message_zeros", first).message, [0x00; 32]);
-    assert_eq!(at("message_ones", last).message, [0xff; 32]);
-    assert_eq!(
-        at("chain_values_zeros", first).signature.values,
-        [zeros; 64]
-    );
-    assert_eq!(at("siblings_zeros", first).signature.path, [zeros; 32]);
+    assert_eq!(at("message_zeros", first).message, [0x00; MESSAGE_SIZE]);
+    assert_eq!(at("message_ones", last).message, [0xff; MESSAGE_SIZE]);
+
+    let cz = at("chain_values_zeros", first);
+    let cz_digits = cz.trace().digits;
+    assert_eq!((cz_digits[0], cz_digits[CHAINS - 1]), (0, 0));
+    for i in 0..CHAINS {
+        if cz_digits[i] == 0 {
+            assert_eq!(cz.signature.values[i], zeros, "chain {i}");
+        }
+    }
+
+    assert_eq!(at("siblings_zeros", first).signature.path, [zeros; HEIGHT]);
     let path = at("last_sibling_zeros", first).signature.path;
     assert!(path[31] == zeros && path[..31].iter().all(|sibling| *sibling != zeros));
     assert_eq!(at("parameter_zeros", first).param(), zeros);
     assert_eq!(at("parameter_ones", last).param(), ones);
 
     let all = at("all_ones", last);
-    assert_eq!(all.input().signature, [0xff; SIGNATURE_SIZE]);
+    let all_digits = all.trace().digits;
     assert_eq!(all.param(), ones);
-    assert_ne!(all.message, [0xff; 32]);
+    assert_eq!(all.signature.randomizer, ones);
+    assert_eq!(all.signature.path, [ones; HEIGHT]);
+    assert_eq!((all_digits[0], all_digits[CHAINS - 1]), (0, 0));
+    for i in 0..CHAINS {
+        if all_digits[i] == 0 {
+            assert_eq!(all.signature.values[i], ones, "all_ones chain {i}");
+        }
+    }
+    assert_ne!(all.message, [0xff; MESSAGE_SIZE]);
 
     let equal = at("siblings_equal_to_nodes", 0xa5c3_7e19);
     let trace = equal.trace();
@@ -758,21 +784,17 @@ fn the_built_cases_of_valid() {
     }
 
     let zero = at("root_first_byte_zero", first).key;
-    assert!(zero[0] == 0 && zero[15] != 0);
+    assert!(zero[0] == 0 && zero[N - 1] != 0);
     let zero = at("root_last_byte_zero", first).key;
-    assert!(zero[15] == 0 && zero[0] != 0);
+    assert!(zero[N - 1] == 0 && zero[0] != 0);
 
-    // A byte of the digest whose last digit is 1 and whose other three are 0.
+    // A byte of the digest whose first MSB-first digit is 1 and whose other three are 0.
     assert!(at("digest_byte_40", first).trace().digest.contains(&0x40));
 
-    for (base_name, _) in BASES {
-        // New siblings, under the root that they reach.
+    for (base_name, leaf) in BASES {
         let case = valid(&format!("siblings_filled_again_{base_name}"));
-        assert_eq!(base(case).path, valid(base_name).path);
-        let mut parts = vec![Part::Root];
-        parts.extend((1..=32).map(Part::Sibling));
-        assert_eq!(changed_parts(case), parts);
         assert_eq!(case.kind, Kind::Built);
+        assert_eq!(signed(case).leaf(), leaf);
     }
 }
 
@@ -821,18 +843,11 @@ fn the_cases_of_codeword() {
         assert_eq!(trace.reached(), leanvm::root_of(&signed.key));
         let (what, leaf) = name.rsplit_once("_leaf_").unwrap();
         assert_eq!(format!("{:08x}", signed.leaf()), leaf, "{name}");
-        match what.strip_prefix("sum_") {
-            Some(sum) => assert_eq!(trace.sum, sum.parse::<usize>().unwrap(), "{name}"),
-            None => {
-                // A codeword of the two-layer scheme.
-                assert_eq!(what, "old_codeword");
-                assert_eq!(trace.digits[58..], [0; 6]);
-                assert_eq!(trace.sum, 106);
-            }
-        }
-        assert_ne!(trace.sum, 133);
+        let sum: usize = what.strip_prefix("sum_").unwrap().parse().unwrap();
+        assert_eq!(trace.sum, sum, "{name}");
+        assert_ne!(trace.sum, TARGET_SUM);
     }
-    assert_eq!(count, 26);
+    assert_eq!(count, 22);
 }
 
 /// Each case of `tampered` differs from its base in the one bit, or in the one part, that its
@@ -856,25 +871,25 @@ fn the_cases_of_tampered() {
         let both = vec![Codeword, Root];
         match case.family.as_str() {
             "randomizer_bit" => {
-                one_bit("randomizer", RANDOMIZER_AT, 16);
+                one_bit("randomizer", RANDOMIZER_AT, N);
                 assert_eq!(fails(case), both, "{path}");
             }
             "message_bit" => {
-                one_bit("message", MESSAGE_AT, 32);
+                one_bit("message", MESSAGE_AT, MESSAGE_SIZE);
                 assert_eq!(fails(case), both, "{path}");
             }
             "parameter_bit" => {
-                one_bit("parameter", 16, 16);
+                one_bit("parameter", N, N);
                 assert_eq!(fails(case), both, "{path}");
             }
             "other_codeword" => {
                 assert_eq!(changed_parts(case), [Part::Randomizer], "{path}");
-                assert_eq!(signed(case).trace().sum, 133, "{path}");
+                assert_eq!(signed(case).trace().sum, TARGET_SUM, "{path}");
                 assert_eq!(fails(case), [Root], "{path}");
             }
             "chain_value_bit" => {
                 let chain: usize = change[6..8].parse().unwrap();
-                one_bit(&format!("chain_{chain:02}"), VALUES_AT + 16 * chain, 16);
+                one_bit(&format!("chain_{chain:02}"), VALUES_AT + N * chain, N);
                 assert_eq!(fails(case), [Root], "{path}");
             }
             "sibling_bit" if change == "last_sibling_zeros" => {
@@ -884,11 +899,7 @@ fn the_cases_of_tampered() {
             }
             "sibling_bit" => {
                 let level: usize = change[8..10].parse().unwrap();
-                one_bit(
-                    &format!("sibling_{level:02}"),
-                    PATH_AT + 16 * (level - 1),
-                    16,
-                );
+                one_bit(&format!("sibling_{level:02}"), PATH_AT + N * (level - 1), N);
                 assert_eq!(fails(case), [Root], "{path}");
             }
             "other_key" => {
@@ -1046,7 +1057,7 @@ fn the_cases_of_transplant() {
                         assert_eq!(new.signature.values, other.signature.values, "{path}");
                         assert_eq!(
                             parts,
-                            (0..64).map(Part::Value).collect::<Vec<_>>(),
+                            (0..CHAINS).map(Part::Value).collect::<Vec<_>>(),
                             "{path}"
                         );
                         assert_eq!(expected, [Root], "{path}");
@@ -1079,8 +1090,9 @@ fn the_cases_of_transplant() {
     assert_eq!(differ(pairs[2].1, pairs[2].2), 1);
 }
 
-/// Each case of `root` is its base under a key with another root: zeros, a changed bit, a
-/// folded change, a value on the way, or the root of a path hashed in another order.
+/// Each case of `root` has a public key whose root differs from the reached root in the exact
+/// way its family specifies, while passing the codeword check (except `swapped_halves_of_key`
+/// and `zero_root_early_exit`).
 #[test]
 fn the_cases_of_root() {
     let bases = BASES.map(|(name, _)| name);
@@ -1099,45 +1111,60 @@ fn the_cases_of_root() {
             assert_eq!(fails(case), [Codeword, Root], "{path}");
             continue;
         }
-        // Every other family changes the root and nothing else, and fails the root alone.
-        assert_eq!(changed_parts(case), [Part::Root], "{path}");
+        // Every root-only family is built via OneTimeKey so codeword passes and root alone fails.
+        assert_eq!(case.kind, Kind::Built, "{path}");
         assert_eq!(fails(case), [Root], "{path}");
-        let (old, root) = (signed(base(case)), root_of(case));
-        let trace = old.trace();
-        assert_eq!(trace.reached(), leanvm::root_of(&old.key), "{path}");
-        let bits = changed_bits(case);
+        let s = signed(case);
+        let trace = s.trace();
+        assert!(trace.codeword(), "{path}");
+        let reached = trace.reached();
+        let root = root_of(case);
+        assert_ne!(root, reached, "{path}");
         match family {
             "zero_root" => {
-                change_of(case, &bases);
+                let (_, leaf) = split_leaf_tag(case, &BASES);
+                assert_eq!(s.leaf(), leaf, "{path}");
                 assert_eq!(root, [0; N], "{path}");
             }
             "zero_key" => {
-                assert_eq!(base(case).path, valid("parameter_zeros").path);
-                assert_eq!(case.input.key, [0; 32], "{path}");
+                assert_eq!(s.leaf(), 0, "{path}");
+                assert_eq!(case.input.key, [0; KEY_SIZE], "{path}");
             }
             "changed_bit" => {
-                let (change, _) = change_of(case, &bases);
+                let (change, leaf) = split_leaf_tag(case, &BASES);
+                assert_eq!(s.leaf(), leaf, "{path}");
+                let diff: Vec<(usize, u8)> = (0..N)
+                    .filter_map(|i| (root[i] != reached[i]).then_some((i, root[i] ^ reached[i])))
+                    .collect();
                 let expected = match change {
                     "root_first_bit" => (0, 0x80),
-                    "root_last_bit" => (15, 0x01),
+                    "root_last_bit" => (N - 1, 0x01),
                     change => {
                         let byte: usize =
                             change.strip_prefix("root_byte_").unwrap().parse().unwrap();
-                        (byte, 1 << (byte % 8))
+                        let bit = if leaf == 0 {
+                            1 << (byte % 8)
+                        } else if byte == 0 {
+                            0x01
+                        } else {
+                            assert_eq!(byte, N - 1, "{path}");
+                            0x80
+                        };
+                        (byte, bit)
                     }
                 };
-                assert_eq!(bits, [expected], "{path}");
+                assert_eq!(diff, [expected], "{path}");
             }
             "folded_halves" => {
-                let (change, _) = change_of(case, &bases[..1]);
-                let difference: Vec<u8> = (0..N).map(|i| root[i] ^ trace.reached()[i]).collect();
+                let (change, leaf) = split_leaf_tag(case, &BASES[..1]);
+                assert_eq!(s.leaf(), leaf, "{path}");
+                let difference: Vec<u8> = (0..N).map(|i| root[i] ^ reached[i]).collect();
                 let unit = match change.rsplit_once("_in_").unwrap().1 {
-                    "both_halves" => 8,
-                    "four_quarters" => 4,
+                    "both_halves" => 9,
+                    "three_thirds" => 6,
                     "every_byte" => 1,
                     other => panic!("{other}"),
                 };
-                // The same change in each unit, which isn't the same change in a smaller one.
                 assert!(
                     difference
                         .chunks(unit)
@@ -1145,10 +1172,9 @@ fn the_cases_of_root() {
                     "{path}"
                 );
                 let first = &difference[..unit];
-                assert!(
-                    unit == 1 || first[..unit / 2] != first[unit / 2..],
-                    "{path}"
-                );
+                if unit > 1 {
+                    assert!(first.iter().collect::<BTreeSet<_>>().len() > 1, "{path}");
+                }
                 let ones: u32 = first.iter().map(|byte| byte.count_ones()).sum();
                 match change.starts_with("same_bit_") {
                     true => assert_eq!(ones, 1, "{path}"),
@@ -1156,20 +1182,22 @@ fn the_cases_of_root() {
                 }
             }
             "swapped_children" => {
-                let (change, _) = change_of(case, &PATH_BASES);
+                let (change, leaf) = split_leaf_tag(case, &PATH_BASES);
+                assert_eq!(s.leaf(), leaf, "{path}");
                 let level: usize = change
                     .strip_prefix("swapped_children_")
                     .unwrap()
                     .parse()
                     .unwrap();
-                assert_eq!(folded(&old, None), trace.reached(), "{path}");
-                assert_eq!(root, folded(&old, Some(level)), "{path}");
+                assert_eq!(folded(&s, None), reached, "{path}");
+                assert_eq!(root, folded(&s, Some(level)), "{path}");
             }
             "value_on_the_way" => {
-                let (change, _) = change_of(case, &PATH_BASES);
+                let (change, leaf) = split_leaf_tag(case, &PATH_BASES);
+                assert_eq!(s.leaf(), leaf, "{path}");
                 let value = match change {
                     "leaf_hash" => trace.leaf,
-                    "last_sibling" => old.signature.path[31],
+                    "last_sibling" => s.signature.path[HEIGHT - 1],
                     change => {
                         let level: usize = change.strip_prefix("node_").unwrap().parse().unwrap();
                         assert!((1..=31).contains(&level), "{path}");
@@ -1179,9 +1207,9 @@ fn the_cases_of_root() {
                 assert_eq!(root, value, "{path}");
             }
             "refilled" => {
-                // The signature with new siblings, under the key that signed it.
-                let refilled = base(case);
-                assert_eq!(case.input.key, base(refilled).input.key, "{path}");
+                let (prefix, leaf) = split_leaf_tag(case, &BASES);
+                assert_eq!(prefix, "under_old_root_siblings_filled_again", "{path}");
+                assert_eq!(s.leaf(), leaf, "{path}");
             }
             family => panic!("{family}"),
         }
@@ -1191,21 +1219,17 @@ fn the_cases_of_root() {
     // A root of zeros with an input that stops before the root is compared.
     let early = |name: &str| case(&format!("verify/root/{name}"));
     let not_codeword = early("not_codeword");
-    assert_eq!(
-        base(not_codeword).path,
-        "verify/codeword/sum_132_leaf_00000000"
-    );
-    assert_eq!(changed_parts(not_codeword), [Part::Root]);
     assert_eq!(not_codeword.input.key[..N], [0; N]);
     assert_eq!(fails(not_codeword), [Codeword, Root]);
+    assert_eq!(signed(not_codeword).trace().sum, TARGET_SUM - 1);
 
     let leaf_0 = valid("leaf_00000000");
     let zero_root = [&[0; N][..], &leaf_0.input.key[N..]].concat();
     let signature = &leaf_0.input.signature;
     for (name, expected) in [
         ("signature_0000_bytes", vec![]),
-        ("signature_1555_bytes", signature[..1555].to_vec()),
-        ("signature_1557_bytes", [&signature[..], &[0]].concat()),
+        ("signature_1893_bytes", signature[..1893].to_vec()),
+        ("signature_1895_bytes", [&signature[..], &[0]].concat()),
     ] {
         let case = early(name);
         assert_eq!(base(case).path, leaf_0.path);
@@ -1216,17 +1240,6 @@ fn the_cases_of_root() {
         assert_eq!(case.input.signature, expected, "{name}");
         assert_eq!(fails(case), [Size], "{name}");
     }
-    let old = fixtures::two_layer();
-    let case = early("signature_2404_bytes");
-    assert_eq!(
-        case.input.key,
-        [&[0; N][..], &old.xmss_pubkey[N..]].concat()
-    );
-    assert_eq!(
-        (&case.input.message[..], &case.input.signature),
-        (&old.message[..], &old.signature)
-    );
-    assert_eq!(fails(case), [Size]);
 }
 
 /// Each case of `length` has a field of the size that its name says, and the bytes of its base
@@ -1235,8 +1248,11 @@ fn the_cases_of_root() {
 fn the_cases_of_length_and_degenerate() {
     let get = |name: &str| case(&format!("verify/length/{name}"));
     let zero_end = valid("last_sibling_zeros");
-    assert_eq!(zero_end.input.signature[1540..], [0; 16]);
-    for (name, size) in [("without_last_byte", 1555), ("without_last_sibling", 1540)] {
+    assert_eq!(zero_end.input.signature[SIGNATURE_SIZE - N..], [0; N]);
+    for (name, size) in [
+        ("without_last_byte", SIGNATURE_SIZE - 1),
+        ("without_last_sibling", SIGNATURE_SIZE - N),
+    ] {
         let case = get(name);
         assert_eq!(base(case).path, zero_end.path);
         assert_eq!(
@@ -1277,11 +1293,13 @@ fn the_cases_of_length_and_degenerate() {
         assert_eq!(fails(case), [Size], "{}", case.path);
     }
     for (name, sizes) in [
-        ("key_31_bytes", (31, 32, 1556)),
-        ("key_33_bytes", (33, 32, 1556)),
-        ("message_31_bytes", (32, 31, 1556)),
-        ("message_33_bytes", (32, 33, 1556)),
-        ("empty_signature", (32, 32, 0)),
+        ("key_35_bytes", (35, 36, 1894)),
+        ("key_37_bytes", (37, 36, 1894)),
+        ("key_32_bytes", (32, 36, 1894)),
+        ("message_35_bytes", (36, 35, 1894)),
+        ("message_37_bytes", (36, 37, 1894)),
+        ("message_32_bytes", (36, 32, 1894)),
+        ("empty_signature", (36, 36, 0)),
     ] {
         let case = get(name);
         assert_eq!(base(case).path, leaf_0.path);
@@ -1303,26 +1321,11 @@ fn the_cases_of_length_and_degenerate() {
         assert_eq!(fails(case), [Size], "{name}");
     }
 
-    let old = fixtures::two_layer();
-    let uncut = get("two_layer");
-    assert_eq!(
-        uncut.input,
-        Input::new(&old.xmss_pubkey, &old.message, &old.signature)
-    );
-    assert_eq!(fails(uncut), [Size]);
-    let cut = get("two_layer_first_1556");
-    assert_eq!(
-        cut.input,
-        Input::new(&old.xmss_pubkey, &old.message, &old.signature[..1556])
-    );
-    assert_eq!(fails(cut), [Codeword, Root]);
-
-    // The digits of the two digests sum to 105 and to 88, so both stop at the codeword check.
-    for (name, byte, sum) in [("zeros", 0x00, 105), ("ones", 0xff, 88)] {
+    for (name, byte) in [("zeros", 0x00), ("ones", 0xff)] {
         let case = case(&format!("verify/degenerate/{name}"));
         assert_eq!(whole(&case.input), vec![byte; END], "{name}");
         assert_eq!(fails(case), [Codeword, Root], "{name}");
-        assert_eq!(signed(case).trace().sum, sum, "{name}");
+        assert_ne!(signed(case).trace().sum, TARGET_SUM, "{name}");
     }
 }
 
@@ -1364,18 +1367,13 @@ fn each_format_names_its_families() {
     }
 }
 
-/// A case with a base is a change of a case that verifies, or of a case of `codeword`.
+/// A case with a base is a change of a case that verifies.
 #[test]
 fn a_base_is_a_case_that_verifies() {
     for case in shared().cases() {
         let Some(base) = &case.base else { continue };
         let base = self::case(base);
-        let verifies = fails(base).is_empty();
-        assert!(
-            verifies || case.path == "verify/root/not_codeword",
-            "{}",
-            case.path
-        );
+        assert!(fails(base).is_empty(), "{}", case.path);
         assert_ne!(case.input, base.input, "{} is its base", case.path);
     }
 }

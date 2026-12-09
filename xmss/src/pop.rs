@@ -1,9 +1,10 @@
 //! Proofs of possession, and requests that a registration contract has to reject.
 //!
 //! A proof of possession is a signature at leaf 0, by the XMSS key, of
-//! `M = keccak256(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (32))`. The registration
-//! contracts of sys-asm accept a proof at leaf 0 and at no other leaf, and they check the leaf
-//! themselves: the verifier that they include takes a signature at any leaf.
+//! `M = keccak256(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (36)) ‖ 0x00000000`
+//! (32-byte Keccak-256 hash over 148 bytes, right-padded with 4 zero bytes to 36 bytes). The
+//! registration contracts of sys-asm accept a proof at leaf 0 and at no other leaf, and they
+//! check the leaf themselves: the verifier that they include takes a signature at any leaf.
 //!
 //! The file of a chain has what a contract on that chain has to accept and to reject. sys-asm
 //! has no signer, so its tests take every request from here.
@@ -11,7 +12,7 @@
 //!  - `proofs`: proofs that register. The first one has the high bit of the first byte of its
 //!    randomizer set. That byte is right after the index, so a contract that reads one bit too
 //!    many into the leaf rejects it.
-//!  - `zeroLastSibling`: a proof that registers and whose last 16 bytes are zeros. A contract
+//!  - `zeroLastSibling`: a proof that registers and whose last 18 bytes are zeros. A contract
 //!    with no size check also accepts it without those bytes.
 //!  - `leafPowersOfTwo`: for each bit `k` of the leaf index, a request that is right in
 //!    everything but its leaf, which is `2^k`. The verifier accepts each one, so the contract's
@@ -20,18 +21,17 @@
 //!    that folds its bytes or its halves together takes for leaf 0.
 //!  - `wrongMessage`: signatures at leaf 0 of what a wrong computation of `M` gives. Each one
 //!    has a name.
-//!  - `notCodeword`: requests whose digest isn't a codeword, with digits that sum to 132 and to
-//!    134, and that reach the root of their key.
+//!  - `notCodeword`: requests whose digest isn't a codeword, with digits that sum to 146 and to
+//!    148, and that reach the root of their key.
 //!  - `wrongRoot`: requests whose digest is a codeword and that reach a root that differs from
-//!    the one of their key in its first 8 bytes only, in its last 8 bytes only, and under a
+//!    the one of their key in its first 9 bytes only, in its last 9 bytes only, and under a
 //!    key of zeros.
-//!  - `twoLayer`: a proof of the two-layer scheme, of 2404 bytes, which registered before.
 //!  - `otherChain`: proofs for two other chains.
 //!
 //! Every object has `verifies`, which is what leanVM's `verify` answers for its key, its message
 //! and its signature, and `registers`, which says whether a contract on the chain of the file
-//! has to accept the request. It also has `pqData`, the 32 bytes that a validator's request
-//! carries after the keys, which the proof doesn't sign.
+//! has to accept the request. It also has `pqData`, the 32 bytes (VRF root) that a validator's
+//! request carries after the keys, which the proof doesn't sign.
 //!
 //! Every entry has keys of its own. A proof doesn't depend on the role: one that registers an
 //! XMSS key for a BLS key works in both the validator and the builder contract.
@@ -39,15 +39,14 @@
 use crate::build::{self, OneTimeKey, Pattern};
 use crate::bytes::labeled;
 use crate::check;
-use crate::fixtures;
 use crate::json::Json;
 use crate::leanvm::{
-    self, Answer, HEIGHT, KEY_SIZE, Key, LeafIndex, Message, N, PublicParam, RANDOMIZER_AT,
-    SecretKey, TARGET_SUM,
+    self, Answer, HEIGHT, KEY_SIZE, Key, LeafIndex, MESSAGE_SIZE, Message, N, PublicParam,
+    RANDOMIZER_AT, SecretKey, TARGET_SUM,
 };
 use crate::threads::parallel;
 
-/// A proof of possession is at leaf index 0, which EIP-8450 reserves for it
+/// A proof of possession is at leaf index 0, which EIP-8483 reserves for it
 /// (`PQ_POSSESSION_XMSS_INDEX`).
 pub const LEAF: LeafIndex = 0;
 
@@ -155,15 +154,24 @@ pub fn domain() -> [u8; 32] {
     leanvm::hash(DOMAIN_NAME)
 }
 
-/// `M`: the message of a proof of possession, which binds the XMSS key to one BLS key on one
-/// chain.
+/// Right-pads a 32-byte Keccak-256 digest with 4 zero bytes to form a 36-byte leanXMSS message.
+pub fn pad_pop_message(hash: [u8; 32]) -> Message {
+    let mut out = [0; MESSAGE_SIZE];
+    out[..32].copy_from_slice(&hash);
+    out
+}
+
+/// `M`: the 36-byte message of a proof of possession, which binds the 36-byte XMSS key to one
+/// 48-byte BLS key on one chain.
 pub fn message(chain_id: &ChainId, bls_pubkey: &BlsPubkey, xmss_pubkey: &Key) -> Message {
-    leanvm::hash(&[&domain()[..], &chain_id.word(), bls_pubkey, xmss_pubkey].concat())
+    pad_pop_message(leanvm::hash(
+        &[&domain()[..], &chain_id.word(), bls_pubkey, xmss_pubkey].concat(),
+    ))
 }
 
 /// The wrong computations of `M` that `wrongMessage` has an entry for, in the order of the
 /// file.
-pub const WRONG_MESSAGES: [&str; 15] = [
+pub const WRONG_MESSAGES: [&str; 18] = [
     // A part left out.
     "noDomain",
     "noChainId",
@@ -185,6 +193,10 @@ pub const WRONG_MESSAGES: [&str; 15] = [
     "withPqData",
     // Another value.
     "nextChainId",
+    // 36-byte key and message padding errors.
+    "xmss32Bytes",
+    "leftPaddedMessage",
+    "dirtyMessageTail",
 ];
 
 /// What the wrong computation `name` gives for a request.
@@ -199,12 +211,27 @@ pub fn wrong_message(
     let (bls, xmss): (&[u8], &[u8]) = (bls_pubkey, xmss_pubkey);
     let little_endian: Vec<u8> = chain.iter().rev().copied().collect();
     let next = chain_id.next().word();
+    match name {
+        "leftPaddedMessage" => {
+            let hash = leanvm::hash(&[&domain[..], &chain, bls, xmss].concat());
+            let mut out = [0; MESSAGE_SIZE];
+            out[4..].copy_from_slice(&hash);
+            return Some(out);
+        }
+        "dirtyMessageTail" => {
+            let hash = leanvm::hash(&[&domain[..], &chain, bls, xmss].concat());
+            let mut out = [0xff; MESSAGE_SIZE];
+            out[..32].copy_from_slice(&hash);
+            return Some(out);
+        }
+        _ => {}
+    }
     let parts: Vec<&[u8]> = match name {
         "noDomain" => vec![&chain, bls, xmss],
         "noChainId" => vec![&domain, bls, xmss],
         "noBlsPubkey" => vec![&domain, &chain, xmss],
         "noXmssPubkey" => vec![&domain, &chain, bls],
-        // The root alone, which is a hash of 128 bytes in place of 144.
+        // The root alone, which is a hash of 130 bytes in place of 148.
         "noParameter" => vec![&domain, &chain, bls, &xmss[..N]],
         "zeroDomain" => vec![&[0; 32], &chain, bls, xmss],
         "zeroChainId" => vec![&domain, &[0; 32], bls, xmss],
@@ -220,9 +247,11 @@ pub fn wrong_message(
         "domainNotHashed" => vec![DOMAIN_NAME, &chain, bls, xmss],
         "withPqData" => vec![&domain, &chain, bls, xmss, pq_data],
         "nextChainId" => vec![&domain, &next, bls, xmss],
+        // Only the first 32 bytes of the 36-byte XMSS public key (144 bytes instead of 148).
+        "xmss32Bytes" => vec![&domain, &chain, bls, &xmss[..32]],
         _ => return None,
     };
-    Some(leanvm::hash(&parts.concat()))
+    Some(pad_pop_message(leanvm::hash(&parts.concat())))
 }
 
 /// 48 bytes drawn from a label, standing in for a BLS public key. The registration contracts
@@ -318,7 +347,7 @@ impl Request {
 /// fail one check and no other.
 struct Built<'a> {
     name: &'a str,
-    /// What the digits of the digest sum to: 133 for a codeword.
+    /// What the digits of the digest sum to: 147 for a codeword.
     sum: usize,
     /// The parameter of the key, when it isn't drawn.
     param: Option<PublicParam>,
@@ -345,12 +374,13 @@ impl Built<'_> {
             param,
             "the digest is hashed under the parameter of the request's key"
         );
+        let root = leanvm::root_of(&xmss_pubkey);
         let bls_pubkey = bls_pubkey(label);
         let message = message(chain_id, &bls_pubkey, &xmss_pubkey);
         let first = build::drawn(&format!("{seed} randomizer"));
         let pattern = Pattern::sum(self.sum);
-        let randomizer = build::search_randomizer(&param, LEAF, &message, &first, pattern);
-        let signature = one_time.sign(&message, &randomizer, &path);
+        let randomizer = build::search_randomizer(&param, &root, LEAF, &message, &first, pattern);
+        let signature = one_time.sign_for(&root, &message, &randomizer, &path);
         Entry {
             name: Some(self.name.to_string()).filter(|name| !name.is_empty()),
             chain_id: None,
@@ -363,7 +393,7 @@ impl Built<'_> {
     }
 }
 
-/// The key with the 8 bytes of its root from `at` on complemented, so that every bit of that
+/// The key with the 9 bytes of its root from `at` on complemented, so that every bit of that
 /// half of the root differs.
 fn with_other_half(key: &Key, at: usize) -> Key {
     let mut key = *key;
@@ -424,8 +454,8 @@ fn first_proof(chain_id: &ChainId) -> Entry {
 /// The file of `chain_id`, with `proofs` proofs that register.
 ///
 /// An entry that would be right on this chain is left out, and `leftOut` names it: the wrong
-/// message that is `M` here, such as the one with a chain ID of zero on chain 0, the proof for
-/// another chain when that chain is this one, and the two-layer proof on any chain but its own.
+/// message that is `M` here, such as the one with a chain ID of zero on chain 0, or the proof
+/// for another chain when that chain is this one.
 pub fn file(chain_id: &ChainId, proofs: usize) -> String {
     assert!(proofs >= 1, "a file has a proof");
     let mut left_out = Vec::new();
@@ -489,7 +519,7 @@ pub fn file(chain_id: &ChainId, proofs: usize) -> String {
         ..built("", TARGET_SUM)
     }
     .build(chain_id, "zero last sibling");
-    let not_codeword = [("sum132", TARGET_SUM - 1), ("sum134", TARGET_SUM + 1)]
+    let not_codeword = [("sum146", TARGET_SUM - 1), ("sum148", TARGET_SUM + 1)]
         .map(|(name, sum)| built(name, sum).build(chain_id, &format!("not codeword {name}")));
     let wrong_root = [
         Built {
@@ -508,23 +538,10 @@ pub fn file(chain_id: &ChainId, proofs: usize) -> String {
     ]
     .map(|entry| entry.build(chain_id, &format!("wrong root {}", entry.name)));
 
-    let two_layer = fixtures::two_layer();
-    let two_layer = (two_layer.chain_id == *chain_id).then(|| Entry {
-        name: None,
-        chain_id: None,
-        bls_pubkey: two_layer.bls_pubkey,
-        xmss_pubkey: two_layer.xmss_pubkey,
-        pq_data: pq_data("two layer"),
-        message: two_layer.message,
-        signature: two_layer.signature,
-    });
-    if two_layer.is_none() {
-        left_out.push("twoLayer".to_string());
-    }
-
     let list =
         |entries: &[Entry]| Json::Array(entries.iter().map(|entry| entry.json(chain_id)).collect());
-    let mut fields = vec![
+    let left_out = left_out.iter().map(|name| Json::string(name)).collect();
+    let fields = [
         ("chainId", Json::string(&chain_id.to_hex())),
         ("popDomain", Json::hex(&domain())),
         ("proofs", list(&registering)),
@@ -534,13 +551,9 @@ pub fn file(chain_id: &ChainId, proofs: usize) -> String {
         ("wrongMessage", list(&wrong_message)),
         ("notCodeword", list(&not_codeword)),
         ("wrongRoot", list(&wrong_root)),
+        ("otherChain", list(&other_chain)),
+        ("leftOut", Json::Array(left_out)),
     ];
-    if let Some(two_layer) = &two_layer {
-        fields.push(("twoLayer", two_layer.json(chain_id)));
-    }
-    fields.push(("otherChain", list(&other_chain)));
-    let left_out = left_out.iter().map(|name| Json::string(name)).collect();
-    fields.push(("leftOut", Json::Array(left_out)));
     let file = Json::Object(
         fields
             .into_iter()
@@ -558,7 +571,7 @@ pub fn file(chain_id: &ChainId, proofs: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytes::hex;
+    use crate::bytes::{hex, labeled_message};
     use crate::explain::{Check, agrees};
 
     #[test]
@@ -633,9 +646,9 @@ mod tests {
     fn the_wrong_messages() {
         let chain_id = ChainId::FORGE;
         let (bls, pq) = (bls_pubkey("wrong"), pq_data("wrong"));
-        let key: Key = labeled("wrong messages key");
+        let key: Key = labeled_message("wrong messages key");
         let wrong = |name| wrong_message(name, &chain_id, &bls, &key, &pq).unwrap();
-        let hashed = |parts: &[&[u8]]| leanvm::hash(&parts.concat());
+        let hashed = |parts: &[&[u8]]| pad_pop_message(leanvm::hash(&parts.concat()));
         let (domain, chain) = (domain(), chain_id.word());
         assert_eq!(
             message(&chain_id, &bls, &key),
@@ -647,7 +660,7 @@ mod tests {
         let mut sorted = all.clone();
         sorted.sort();
         sorted.dedup();
-        assert_eq!(sorted.len(), 16);
+        assert_eq!(sorted.len(), 19);
         assert_eq!(wrong_message("other", &chain_id, &bls, &key, &pq), None);
 
         assert_eq!(wrong("noDomain"), hashed(&[&chain, &bls, &key]));
@@ -656,7 +669,7 @@ mod tests {
         assert_eq!(wrong("noXmssPubkey"), hashed(&[&domain, &chain, &bls]));
         assert_eq!(
             wrong("noParameter"),
-            hashed(&[&domain, &chain, &bls, &key[..16]])
+            hashed(&[&domain, &chain, &bls, &key[..18]])
         );
         assert_eq!(wrong("zeroDomain"), hashed(&[&[0; 32], &chain, &bls, &key]));
         assert_eq!(
@@ -698,6 +711,17 @@ mod tests {
         let mut next = chain;
         next[31] = 0x6a;
         assert_eq!(wrong("nextChainId"), hashed(&[&domain, &next, &bls, &key]));
+        assert_eq!(
+            wrong("xmss32Bytes"),
+            hashed(&[&domain, &chain, &bls, &key[..32]])
+        );
+        let right_hash = leanvm::hash(&[&domain[..], &chain, &bls, &key].concat());
+        let mut left_padded = [0; MESSAGE_SIZE];
+        left_padded[4..].copy_from_slice(&right_hash);
+        assert_eq!(wrong("leftPaddedMessage"), left_padded);
+        let mut dirty = [0xff; MESSAGE_SIZE];
+        dirty[..32].copy_from_slice(&right_hash);
+        assert_eq!(wrong("dirtyMessageTail"), dirty);
     }
 
     /// The field of an entry, as bytes.
@@ -772,7 +796,6 @@ mod tests {
                 "wrongMessage",
                 "notCodeword",
                 "wrongRoot",
-                "twoLayer",
                 "otherChain",
                 "leftOut"
             ]
@@ -788,10 +811,10 @@ mod tests {
         let zero_end = json.get("zeroLastSibling").unwrap();
         check(&chain_id, zero_end, LEAF, true);
         let signature = bytes(zero_end, "signature");
-        assert_eq!(signature[signature.len() - 16..], [0; 16]);
+        assert_eq!(signature[signature.len() - N..], [0; N]);
         assert_ne!(
-            signature[signature.len() - 32..signature.len() - 16],
-            [0; 16]
+            signature[signature.len() - 2 * N..signature.len() - N],
+            [0; N]
         );
 
         let powers = entries(&json, "leafPowersOfTwo");
@@ -827,8 +850,8 @@ mod tests {
 
         // The codeword check alone rejects these, for the message of their own key.
         let not_codeword = entries(&json, "notCodeword");
-        assert_eq!(names(not_codeword), ["sum132", "sum134"]);
-        for (entry, sum) in not_codeword.iter().zip([132, 134]) {
+        assert_eq!(names(not_codeword), ["sum146", "sum148"]);
+        for (entry, sum) in not_codeword.iter().zip([146, 148]) {
             let (key, signed, signature, right) = request(&chain_id, entry);
             assert_eq!(signed, right);
             let explained = agrees(&key, &signed, &signature);
@@ -853,24 +876,16 @@ mod tests {
             assert_eq!(entry.get("verifies"), Some(&Json::Bool(false)));
             assert_eq!(entry.get("registers"), Some(&Json::Bool(false)));
             let reached = explained.trace.unwrap().reached();
-            let differ: Vec<bool> = (0..16).map(|i| reached[i] != key[i]).collect();
+            let differ: Vec<bool> = (0..N).map(|i| reached[i] != key[i]).collect();
             match entry.get("name").and_then(Json::as_str).unwrap() {
-                "firstHalf" => assert_eq!(differ, [[true; 8], [false; 8]].concat()),
-                "lastHalf" => assert_eq!(differ, [[false; 8], [true; 8]].concat()),
+                "firstHalf" => assert_eq!(differ, [[true; N / 2], [false; N / 2]].concat()),
+                "lastHalf" => assert_eq!(differ, [[false; N / 2], [true; N / 2]].concat()),
                 _ => {
-                    assert_eq!(key, [0; 32]);
-                    assert_ne!(reached, [0; 16]);
+                    assert_eq!(key, [0; KEY_SIZE]);
+                    assert_ne!(reached, [0; N]);
                 }
             }
         }
-
-        // The two-layer proof is for this chain, and has the old size.
-        let two_layer = json.get("twoLayer").unwrap();
-        let (_, signed, signature, right) = request(&chain_id, two_layer);
-        assert_eq!(signed, right);
-        assert_eq!(signature.len(), fixtures::TWO_LAYER_SIZE);
-        assert_eq!(two_layer.get("verifies"), Some(&Json::Bool(false)));
-        assert_eq!(two_layer.get("registers"), Some(&Json::Bool(false)));
 
         // The proofs for the other chains are right there, and not here.
         let other = entries(&json, "otherChain");
@@ -892,7 +907,7 @@ mod tests {
                 objects.push(value);
             }
         });
-        assert_eq!(objects.len(), 3 + 1 + 32 + 3 + 15 + 2 + 3 + 1 + 2);
+        assert_eq!(objects.len(), 3 + 1 + 32 + 3 + 18 + 2 + 3 + 2);
         for name in ["xmssPubkey", "blsPubkey", "pqData"] {
             let mut values: Vec<_> = objects.iter().map(|entry| bytes(entry, name)).collect();
             values.sort();
@@ -927,17 +942,11 @@ mod tests {
             1 << 31,
             false,
         );
-        // The built entries have other keys on another chain too, and the two-layer proof is
-        // for its own chain only.
         assert_ne!(
             bytes(other.get("zeroLastSibling").unwrap(), "xmssPubkey"),
             bytes(one.get("zeroLastSibling").unwrap(), "xmssPubkey")
         );
-        assert_eq!(other.get("twoLayer"), None);
-        assert_eq!(
-            other.get("leftOut"),
-            Some(&Json::Array(vec![Json::string("twoLayer")]))
-        );
+        assert_eq!(other.get("leftOut"), Some(&Json::Array(vec![])));
         // The proofs for the other chains are the same in every file.
         assert_eq!(other.get("otherChain"), one.get("otherChain"));
     }
@@ -960,21 +969,17 @@ mod tests {
             [
                 "wrongMessage.zeroChainId",
                 "wrongMessage.chainIdLittleEndian",
-                "twoLayer"
             ]
         );
         let wrong = names(entries(&zero, "wrongMessage"));
-        assert_eq!(wrong.len(), 13);
+        assert_eq!(wrong.len(), 16);
         assert!(!wrong.contains(&"zeroChainId") && !wrong.contains(&"chainIdLittleEndian"));
 
         let [first, second] = other_chains();
         let on_first = Json::parse(&file(&first, 1)).unwrap();
         assert_eq!(
             left_out(&on_first),
-            [
-                format!("otherChain.{}", first.to_hex()),
-                "twoLayer".to_string()
-            ]
+            [format!("otherChain.{}", first.to_hex())]
         );
         let other = entries(&on_first, "otherChain");
         assert_eq!(other.len(), 1);

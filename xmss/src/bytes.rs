@@ -1,6 +1,6 @@
 //! Bytes as hex text, and bytes drawn from a label.
 
-use crate::leanvm::hash;
+use crate::leanvm::{self, MESSAGE_SIZE, Message, hash};
 
 /// The bytes as a `0x` hex string, in lower case.
 pub fn hex(bytes: &[u8]) -> String {
@@ -38,11 +38,22 @@ pub fn unhex(text: &str) -> Result<Vec<u8>, String> {
         .collect()
 }
 
-/// 32 bytes drawn from a label: its hash, after the name of this repository. Every seed, message
-/// and value that the generator makes up comes from one, so none of them is a secret, and a run
+/// 32 bytes drawn from a label: its hash, after the name of this repository. Every seed and
+/// value that the generator makes up comes from one, so none of them is a secret, and a run
 /// gives the bytes of the run before.
 pub fn labeled(label: &str) -> [u8; 32] {
     hash(format!("leanxmss-evm-verifier {label}").as_bytes())
+}
+
+/// 36 bytes drawn from a label, for a message: SHAKE256 of the label after the name of this
+/// repository.
+pub fn labeled_message(label: &str) -> Message {
+    let mut out = [0; MESSAGE_SIZE];
+    leanvm::shake256(
+        &[format!("leanxmss-evm-verifier {label}").as_bytes()],
+        &mut out,
+    );
+    out
 }
 
 #[cfg(test)]
@@ -74,6 +85,18 @@ mod tests {
         assert_eq!(
             labeled("test key A"),
             hash(b"leanxmss-evm-verifier test key A")
+        );
+    }
+
+    /// `labeled_message` is deterministic and domain-separated from `labeled`.
+    #[test]
+    fn labeled_message_is_shake256_after_the_name() {
+        let mut expected = [0; MESSAGE_SIZE];
+        leanvm::shake256(&[b"leanxmss-evm-verifier test message"], &mut expected);
+        assert_eq!(labeled_message("test message"), expected);
+        assert_ne!(
+            &labeled_message("test message")[..32],
+            &labeled("test message")[..]
         );
     }
 }
