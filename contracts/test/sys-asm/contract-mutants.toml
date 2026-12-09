@@ -9,8 +9,8 @@
 
 # The SHA-256 of the main.hex of each runtime that the list is for.
 [sha256]
-pq_validator_registrations = "065ca7f60ce72c6cc471476b57a8ebf560c4a0b2999dcddbf9aa141341832765"
-pq_builder_registrations = "d95abd23254352831498d1321c353750b8370c91fa512f51fc38eeb2cdb20942"
+pq_validator_registrations = "6f065266b7d9de21ce63ffa3dc18eb9789947bbe92c06eec38c8b0b0302668b7"
+pq_builder_registrations = "f29709e2242d536f730030dbc77fc0de2d1ce5823656e470a0c162a06088686b"
 
 # Why the survivors have the end that they have.
 [reasons]
@@ -47,7 +47,7 @@ is 1, and the denominator is FEE_UPDATE_FRACTION, which is 17: 17 times 1, 17 di
 """
 longer_copy = """
 The instruction copies the start of the calldata to memory, and the change makes it copy more
-bytes. What reads them takes a fixed number: the hash of the message of the proof takes 144
+bytes. What reads them takes a fixed number: the hash of the message of the proof takes 148
 bytes, and the log takes the record. The bytes after those are written again before anything
 reads them, or not read at all.
 """
@@ -65,7 +65,7 @@ read whole, which is the maximum.
 [[survivor]]
 at = "001b"
 builds = ["pq_validator_registrations"]
-around = "eq push2 0x041c jumpi [push0] sload dup1 push32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+around = "eq push2 0x040d jumpi [push0] sload dup1 push32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 changes = ["push0 as msize"]
 end = "same"
 reason = "no_memory_yet"
@@ -113,7 +113,7 @@ reason = "compare_with_zero"
 [[survivor]]
 at = "00d0"
 builds = ["pq_validator_registrations"]
-around = "callvalue push2 0x051c jumpi [push0] mstore push1 0x20 push0"
+around = "callvalue push2 0x050d jumpi [push0] mstore push1 0x20 push0"
 changes = ["push0 as calldatasize", "push0 as callvalue"]
 end = "same"
 reason = "no_calldata_and_no_value"
@@ -121,7 +121,7 @@ reason = "no_calldata_and_no_value"
 [[survivor]]
 at = "00d0"
 builds = ["pq_validator_registrations"]
-around = "callvalue push2 0x051c jumpi [push0] mstore push1 0x20 push0"
+around = "callvalue push2 0x050d jumpi [push0] mstore push1 0x20 push0"
 changes = ["push0 as msize"]
 end = "same"
 reason = "no_memory_yet"
@@ -137,7 +137,7 @@ reason = "no_calldata_and_no_value"
 [[survivor]]
 at = "0108"
 builds = ["pq_validator_registrations"]
-around = "push2 0x051c jumpi push32 0x2fe199f0484c92004a7143682fc0a7d76126031eb8591245f6db46fed8589497 [push0] mstore chainid push1 0x20"
+around = "push2 0x050d jumpi push32 0x2fe199f0484c92004a7143682fc0a7d76126031eb8591245f6db46fed8589497 [push0] mstore chainid push1 0x20"
 changes = ["push0 as msize"]
 end = "same"
 reason = "no_memory_yet"
@@ -145,29 +145,29 @@ reason = "no_memory_yet"
 [[survivor]]
 at = "010e"
 builds = ["pq_validator_registrations"]
-around = "chainid push1 0x20 mstore [push1 0x50] push0 push1 0x40 calldatacopy"
-changes = ["push1 bits 0-3", "push1 bit 5", "push1 bit 7"]
+around = "chainid push1 0x20 mstore [push1 0x54] push0 push1 0x40 calldatacopy"
+changes = ["push1 bits 0-1", "push1 bit 3", "push1 bit 5", "push1 bit 7"]
 end = "same"
 reason = "longer_copy"
 
 [[survivor]]
-at = "040b"
+at = "03fc"
 builds = ["pq_validator_registrations"]
-around = "shl push0 mstore [push1 0x70] push0 push1 0x14 calldatacopy"
-changes = ["push1 bits 0-3", "push1 bit 7"]
+around = "shl push0 mstore [push1 0x74] push0 push1 0x14 calldatacopy"
+changes = ["push1 bits 0-1", "push1 bit 3", "push1 bit 7"]
 end = "same"
 reason = "longer_copy"
 
 [[survivor]]
-at = "0427"
+at = "0418"
 builds = ["pq_validator_registrations"]
-around = "dup3 sub dup1 [push2 0x0400] gt push2 0x0433 jumpi"
+around = "dup3 sub dup1 [push2 0x0400] gt push2 0x0424 jumpi"
 changes = ["push2 bit 0"]
 end = "same"
 reason = "one_above_the_maximum"
 
 [[survivor]]
-at = "0434"
+at = "0425"
 builds = ["pq_validator_registrations"]
 around = "pop push2 0x0400 jumpdest [push0] jumpdest dup2 dup2"
 changes = ["push0 as msize"]
@@ -175,7 +175,7 @@ end = "same"
 reason = "no_memory_yet"
 
 [[survivor]]
-at = "0434"
+at = "0425"
 builds = ["pq_validator_registrations"]
 around = "pop push2 0x0400 jumpdest [push0] jumpdest dup2 dup2"
 changes = ["push0 as callvalue"]
@@ -183,7 +183,7 @@ end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "0495"
+at = "0486"
 builds = ["pq_validator_registrations"]
 around = "jumpdest swap1 pop [push0] push1 0x02 sstore push0"
 changes = ["push0 as callvalue"]
@@ -191,7 +191,7 @@ end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "0499"
+at = "048a"
 builds = ["pq_validator_registrations"]
 around = "push0 push1 0x02 sstore [push0] push1 0x03 sstore jumpdest"
 changes = ["push0 as callvalue"]
@@ -199,31 +199,31 @@ end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "04a3"
+at = "0494"
 builds = ["pq_validator_registrations"]
-around = "calldatasize push2 0x04ee jumpi [push0] sload push1 0x01 sload"
+around = "calldatasize push2 0x04df jumpi [push0] sload push1 0x01 sload"
 changes = ["push0 as calldatasize", "push0 as callvalue"]
 end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "04d6"
+at = "04c7"
 builds = ["pq_validator_registrations"]
-around = "dup3 dup3 add [gt] push2 0x04e3 jumpi jumpdest"
+around = "dup3 dup3 add [gt] push2 0x04d4 jumpi jumpdest"
 changes = ["gt as div"]
 end = "same"
 reason = "equal_adds_zero"
 
 [[survivor]]
-at = "04de"
+at = "04cf"
 builds = ["pq_validator_registrations"]
-around = "jumpdest pop pop [push0] push2 0x0510 jump jumpdest"
+around = "jumpdest pop pop [push0] push2 0x0501 jump jumpdest"
 changes = ["push0 as calldatasize", "push0 as callvalue"]
 end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "0511"
+at = "0502"
 builds = ["pq_validator_registrations"]
 around = "jumpdest push32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff jumpdest [push0] sstore push0 push1 0x01"
 changes = ["push0 as callvalue"]
@@ -231,23 +231,23 @@ end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "0513"
+at = "0504"
 builds = ["pq_validator_registrations"]
-around = "jumpdest push0 sstore [push0] push1 0x01 sstore push1 0x84"
+around = "jumpdest push0 sstore [push0] push1 0x01 sstore push1 0x88"
 changes = ["push0 as callvalue"]
 end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "051a"
+at = "050b"
 builds = ["pq_validator_registrations"]
-around = "sstore push1 0x84 mul [push0] return jumpdest push0"
+around = "sstore push1 0x88 mul [push0] return jumpdest push0"
 changes = ["push0 as callvalue"]
 end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "051e"
+at = "050f"
 builds = ["pq_validator_registrations"]
 around = "return jumpdest push0 [push0] revert"
 changes = ["push0 as calldatasize", "push0 as msize", "push0 as callvalue", "push0 as caller", "push0 as chainid"]
@@ -257,7 +257,7 @@ reason = "offset_of_no_bytes"
 [[survivor]]
 at = "001b"
 builds = ["pq_builder_registrations"]
-around = "eq push2 0x0412 jumpi [push0] sload dup1 push32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+around = "eq push2 0x0403 jumpi [push0] sload dup1 push32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 changes = ["push0 as msize"]
 end = "same"
 reason = "no_memory_yet"
@@ -305,7 +305,7 @@ reason = "compare_with_zero"
 [[survivor]]
 at = "00ce"
 builds = ["pq_builder_registrations"]
-around = "callvalue push2 0x0506 jumpi [push0] mstore push1 0x20 push0"
+around = "callvalue push2 0x04f7 jumpi [push0] mstore push1 0x20 push0"
 changes = ["push0 as calldatasize", "push0 as callvalue"]
 end = "same"
 reason = "no_calldata_and_no_value"
@@ -313,7 +313,7 @@ reason = "no_calldata_and_no_value"
 [[survivor]]
 at = "00ce"
 builds = ["pq_builder_registrations"]
-around = "callvalue push2 0x0506 jumpi [push0] mstore push1 0x20 push0"
+around = "callvalue push2 0x04f7 jumpi [push0] mstore push1 0x20 push0"
 changes = ["push0 as msize"]
 end = "same"
 reason = "no_memory_yet"
@@ -329,7 +329,7 @@ reason = "no_calldata_and_no_value"
 [[survivor]]
 at = "0106"
 builds = ["pq_builder_registrations"]
-around = "push2 0x0506 jumpi push32 0x2fe199f0484c92004a7143682fc0a7d76126031eb8591245f6db46fed8589497 [push0] mstore chainid push1 0x20"
+around = "push2 0x04f7 jumpi push32 0x2fe199f0484c92004a7143682fc0a7d76126031eb8591245f6db46fed8589497 [push0] mstore chainid push1 0x20"
 changes = ["push0 as msize"]
 end = "same"
 reason = "no_memory_yet"
@@ -337,13 +337,13 @@ reason = "no_memory_yet"
 [[survivor]]
 at = "010c"
 builds = ["pq_builder_registrations"]
-around = "chainid push1 0x20 mstore [push1 0x50] push0 push1 0x40 calldatacopy"
-changes = ["push1 bits 0-3", "push1 bit 5", "push1 bit 7"]
+around = "chainid push1 0x20 mstore [push1 0x54] push0 push1 0x40 calldatacopy"
+changes = ["push1 bits 0-1", "push1 bit 3", "push1 bit 5", "push1 bit 7"]
 end = "same"
 reason = "longer_copy"
 
 [[survivor]]
-at = "03e0"
+at = "03d1"
 builds = ["pq_builder_registrations"]
 around = "dup2 sstore push1 0x01 [add] push0 calldataload dup2"
 changes = ["add as or", "add as xor"]
@@ -351,31 +351,31 @@ end = "same"
 reason = "slot_multiple_of_4"
 
 [[survivor]]
-at = "03ef"
+at = "03e0"
 builds = ["pq_builder_registrations"]
-around = "dup2 sstore push1 0x01 [add] push1 0x40 calldataload push1 0x80"
+around = "dup2 sstore push1 0x01 [add] push1 0x40 calldataload push1 0x60"
 changes = ["add as or", "add as xor"]
 end = "same"
 reason = "slot_multiple_of_4"
 
 [[survivor]]
-at = "0401"
+at = "03f2"
 builds = ["pq_builder_registrations"]
-around = "shl push0 mstore [push1 0x50] push0 push1 0x14 calldatacopy"
-changes = ["push1 bits 0-3", "push1 bit 5", "push1 bit 7"]
+around = "shl push0 mstore [push1 0x54] push0 push1 0x14 calldatacopy"
+changes = ["push1 bits 0-1", "push1 bit 3", "push1 bit 5", "push1 bit 7"]
 end = "same"
 reason = "longer_copy"
 
 [[survivor]]
-at = "041d"
+at = "040e"
 builds = ["pq_builder_registrations"]
-around = "dup3 sub dup1 [push2 0x0400] gt push2 0x0429 jumpi"
+around = "dup3 sub dup1 [push2 0x0400] gt push2 0x041a jumpi"
 changes = ["push2 bit 0"]
 end = "same"
 reason = "one_above_the_maximum"
 
 [[survivor]]
-at = "042a"
+at = "041b"
 builds = ["pq_builder_registrations"]
 around = "pop push2 0x0400 jumpdest [push0] jumpdest dup2 dup2"
 changes = ["push0 as msize"]
@@ -383,7 +383,7 @@ end = "same"
 reason = "no_memory_yet"
 
 [[survivor]]
-at = "042a"
+at = "041b"
 builds = ["pq_builder_registrations"]
 around = "pop push2 0x0400 jumpdest [push0] jumpdest dup2 dup2"
 changes = ["push0 as callvalue"]
@@ -391,7 +391,7 @@ end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "044d"
+at = "043e"
 builds = ["pq_builder_registrations"]
 around = "add dup2 push1 0x01 [add] sload dup2 mstore"
 changes = ["add as or", "add as xor"]
@@ -399,7 +399,7 @@ end = "same"
 reason = "slot_multiple_of_4"
 
 [[survivor]]
-at = "0457"
+at = "0448"
 builds = ["pq_builder_registrations"]
 around = "add dup2 push1 0x02 [add] sload dup2 mstore"
 changes = ["add as or", "add as xor"]
@@ -407,7 +407,7 @@ end = "same"
 reason = "slot_multiple_of_4"
 
 [[survivor]]
-at = "0461"
+at = "0452"
 builds = ["pq_builder_registrations"]
 around = "add swap1 push1 0x03 [add] sload swap1 mstore"
 changes = ["add as or", "add as xor"]
@@ -415,7 +415,7 @@ end = "same"
 reason = "slot_multiple_of_4"
 
 [[survivor]]
-at = "0481"
+at = "0472"
 builds = ["pq_builder_registrations"]
 around = "jumpdest swap1 pop [push0] push1 0x02 sstore push0"
 changes = ["push0 as callvalue"]
@@ -423,7 +423,7 @@ end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "0485"
+at = "0476"
 builds = ["pq_builder_registrations"]
 around = "push0 push1 0x02 sstore [push0] push1 0x03 sstore jumpdest"
 changes = ["push0 as callvalue"]
@@ -431,31 +431,31 @@ end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "048f"
+at = "0480"
 builds = ["pq_builder_registrations"]
-around = "calldatasize push2 0x04d8 jumpi [push0] sload push1 0x01 sload"
+around = "calldatasize push2 0x04c9 jumpi [push0] sload push1 0x01 sload"
 changes = ["push0 as calldatasize", "push0 as callvalue"]
 end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "04c1"
+at = "04b2"
 builds = ["pq_builder_registrations"]
-around = "dup3 dup3 add [gt] push2 0x04ce jumpi jumpdest"
+around = "dup3 dup3 add [gt] push2 0x04bf jumpi jumpdest"
 changes = ["gt as div"]
 end = "same"
 reason = "equal_adds_zero"
 
 [[survivor]]
-at = "04c9"
+at = "04ba"
 builds = ["pq_builder_registrations"]
-around = "jumpdest pop pop [push0] push2 0x04fa jump jumpdest"
+around = "jumpdest pop pop [push0] push2 0x04eb jump jumpdest"
 changes = ["push0 as calldatasize", "push0 as callvalue"]
 end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "04fb"
+at = "04ec"
 builds = ["pq_builder_registrations"]
 around = "jumpdest push32 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff jumpdest [push0] sstore push0 push1 0x01"
 changes = ["push0 as callvalue"]
@@ -463,23 +463,23 @@ end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "04fd"
+at = "04ee"
 builds = ["pq_builder_registrations"]
-around = "jumpdest push0 sstore [push0] push1 0x01 sstore push1 0x64"
+around = "jumpdest push0 sstore [push0] push1 0x01 sstore push1 0x68"
 changes = ["push0 as callvalue"]
 end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "0504"
+at = "04f5"
 builds = ["pq_builder_registrations"]
-around = "sstore push1 0x64 mul [push0] return jumpdest push0"
+around = "sstore push1 0x68 mul [push0] return jumpdest push0"
 changes = ["push0 as callvalue"]
 end = "same"
 reason = "system_call"
 
 [[survivor]]
-at = "0508"
+at = "04f9"
 builds = ["pq_builder_registrations"]
 around = "return jumpdest push0 [push0] revert"
 changes = ["push0 as calldatasize", "push0 as msize", "push0 as callvalue", "push0 as caller", "push0 as chainid"]

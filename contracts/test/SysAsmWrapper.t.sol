@@ -20,7 +20,7 @@ import {VerifierConformance} from "./VerifierConformance.sol";
 ///   `SysAsmValidatorOffsetsTest`  `leanxmss_validator_test`
 ///
 /// A contract doesn't run the verifier as the first build does. It has the key at offset 48 of
-/// its calldata and the signature at 80 or 112, and it runs the verifier after other code wrote
+/// its calldata and the signature at 84 or 116, and it runs the verifier after other code wrote
 /// memory. It also only gives it leaf 0. So the other two builds have the offsets of each
 /// contract, and they run the verifier at every leaf in memory full of `0xff`. They revert with
 /// data if the verifier touches memory past the end that it declares, whether it accepts the
@@ -101,7 +101,7 @@ abstract contract SysAsmBuildConformance is GasModelConformance, SysAsmBytecode 
 
     // --- The calldata ------------------------------------------------------------------------
 
-    /// The build rejects calldata of any size from 0 to 1700 bytes but the right one, and
+    /// The build rejects calldata of any size from 0 to 2100 bytes but the right one, and
     /// calldata with 256 bytes more and with 65,536 more. The calldata is the valid case whose
     /// last sibling is zeros, followed by zeros, so a build that doesn't look at the size
     /// accepts it without its last bytes. `test_RejectsEveryOtherSize` has the sizes of the
@@ -197,20 +197,20 @@ abstract contract SysAsmBuildConformance is GasModelConformance, SysAsmBytecode 
     }
 }
 
-/// The build that takes `key (32) ‖ message (32) ‖ signature (1556)`, in new memory.
+/// The build that takes `key (36) ‖ message (36) ‖ signature (1894)`, in new memory.
 contract SysAsmWrapperTest is SysAsmBuildConformance {
     function build() internal pure override returns (string memory) {
         return WRAPPER_BUILD;
     }
 
     /// ADD, MUL, AND, OR, XOR, BYTE, SHL, SHR, KECCAK256, CALLDATALOAD, CALLDATASIZE,
-    /// CALLDATACOPY, POP, MSTORE, JUMPI, JUMPDEST, RETURN and REVERT.
+    /// CALLDATACOPY, POP, MSTORE, MSTORE8, JUMPI, JUMPDEST, RETURN and REVERT.
     function opcodes() internal pure override returns (bytes memory) {
-        return hex"01021617181a1b1c203536375052575bf3fd";
+        return hex"01021617181a1b1c20353637505253575bf3fd";
     }
 
     function gasOfAVerification() internal pure override returns (uint256) {
-        return 16_831;
+        return 18_096;
     }
 
     // --- Signatures that a test builds -------------------------------------------------------
@@ -247,16 +247,16 @@ contract SysAsmWrapperTest is SysAsmBuildConformance {
 
 /// What the two builds with the offsets of a contract share. Their calldata is
 ///
-///   message (32) ‖ 16 bytes ‖ key (32) ‖ filler ‖ signature (1556)
+///   message (36) ‖ 12 bytes ‖ key (36) ‖ filler ‖ signature (1894)
 ///
-/// and they read neither the 16 bytes nor the filler. In a request those are the end of the BLS
+/// and they read neither the 12 bytes nor the filler. In a request those are the end of the BLS
 /// key and, for a validator, the 32 bytes that the proof doesn't sign. Here they are a hash of
 /// the three fields, so they change with every call.
 abstract contract SysAsmOffsetsConformance is SysAsmBuildConformance {
     /// The ones of the first build and NOT, MLOAD and MSIZE, which fill memory with `0xff` and
     /// check what the verifier left of it.
     function opcodes() internal pure override returns (bytes memory) {
-        return hex"0102161718191a1b1c20353637505152575b59f3fd";
+        return hex"0102161718191a1b1c203536375051525357595bf3fd";
     }
 
     /// A build gives the answer of a case whatever the bytes that it doesn't read are: zeros,
@@ -291,7 +291,7 @@ contract SysAsmBuilderOffsetsTest is SysAsmOffsetsConformance {
     }
 
     function gasOfAVerification() internal pure override returns (uint256) {
-        return 18_565;
+        return 20_150;
     }
 
     // --- Signatures that a test builds -------------------------------------------------------
@@ -334,7 +334,7 @@ contract SysAsmValidatorOffsetsTest is SysAsmOffsetsConformance {
     }
 
     function gasOfAVerification() internal pure override returns (uint256) {
-        return 18_565;
+        return 20_150;
     }
 
     // --- Signatures that a test builds -------------------------------------------------------
@@ -371,7 +371,7 @@ contract SysAsmValidatorOffsetsTest is SysAsmOffsetsConformance {
 
 /// Runs the tests of `CodewordCheckConformance` on the codeword check of the verifier of sys-asm,
 /// which sys-asm assembles alone behind a wrapper, `leanxmss_codeword_test`. The wrapper takes a
-/// hash of 32 bytes. It returns the word 1 when the digest, which is the first 16 bytes, is a
+/// hash of 32 bytes. It returns the word 1 when the digest, which is the first 18 bytes, is a
 /// codeword, and reverts with no data otherwise.
 ///
 /// The check has no hash in it, so this is where it runs on the digests that no signature has:

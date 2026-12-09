@@ -7,7 +7,7 @@ A mutant is a build of test/sys-asm with one change, made on its bytes: a bit of
 a push, an opcode replaced by another one of the same shape, or a JUMPI that never or always
 jumps. scripts/evm_mutants.py makes them, and its header says how.
 
-The three builds of the verifier run on the 755 cases of vectors/, the ones that verify first,
+The three builds of the verifier run on the 756 cases of vectors/, the ones that verify first,
 and the wrapper of the codeword check on digests of every sum. A mutant is caught when it
 answers an input otherwise than the build: it returns the word 1 where the build reverts, or
 the other way, or it takes all its gas, or reverts with data. `SysAsmMutantReplay`, in
@@ -58,7 +58,7 @@ TEST = f"{OUT}/test/SysAsmMutants.t.sol"
 # The test functions of a build, which forge runs at once, and of a contract.
 PARTS = 32
 TESTS_PER_CONTRACT = 8
-# A survivor runs on every input, at up to 19k gas each.
+# A survivor runs on every input, at up to 21k gas each.
 GAS_LIMIT = 20_000_000_000
 # The opcodes that take and leave as many words as each other, among the ones of the builds.
 CLASSES = [

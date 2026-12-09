@@ -229,8 +229,7 @@ mapfile -t entries < <(jq -er '
     | [".\($key)[\(.key)]", "\($key) \(.value.name // .key)", .value.registers];
   def one($key): if has($key) then [".\($key)", $key, .[$key].registers] else empty end;
   list("proofs"), one("zeroLastSibling"), list("leafPowersOfTwo"), list("leafSeveralBits"),
-    list("wrongMessage"), list("notCodeword"), list("wrongRoot"), one("twoLayer"),
-    list("otherChain")
+    list("wrongMessage"), list("notCodeword"), list("wrongRoot"), list("otherChain")
   | @tsv' "$vectors")
 left_out=$(jq -er '.leftOut | join(", ")' "$vectors")
 # The valid proofs and the one whose last sibling is zeros register, and nothing else does.

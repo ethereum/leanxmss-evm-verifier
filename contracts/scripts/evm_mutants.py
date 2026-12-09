@@ -19,6 +19,7 @@ listed ones, each with an end that its script knows and a reason that the list h
 writes the list again for the bytecode that is there: it keeps the ends of the entries that are
 still survivors, and a new one gets no end, which fails until someone gives it one.
 """
+import difflib
 import hashlib
 import json
 import os
@@ -176,18 +177,22 @@ def around(code, offset):
 
 def twin(code, mutant, other):
     """The name of the mutant of another runtime that makes the change of a mutant of `code`:
-    the same change of the same instruction. The instruction is found by its bytes and by how
-    many like it come before, so both runtimes have to have it as many times."""
+    the same change of the same instruction inside the verifier run that both runtimes share."""
     change = mutant["name"].split(" ", 1)[1]
     here, there = instructions(code), instructions(other)
-    wanted = next(instruction for instruction in here if instruction[0] == mutant["at"])
+    place = next(i for i, instruction in enumerate(here) if instruction[0] == mutant["at"])
 
-    def alike(listed):
-        return [offset for offset, opcode, pushed in listed if (opcode, pushed) == wanted[1:]]
+    def shape(listed):
+        return [0x60 if 0x5F <= opcode <= 0x7F else opcode for _, opcode, _ in listed]
 
-    if len(alike(here)) != len(alike(there)):
-        fail(f"{mutant['name']}: the two runtimes don't have {shown(wanted)} as many times")
-    return f"{alike(there)[alike(here).index(wanted[0])]:04x} {change}"
+    match = difflib.SequenceMatcher(None, shape(here), shape(there), autojunk=False).find_longest_match()
+    if not (match.a <= place < match.a + match.size):
+        fail(f"{mutant['name']}: not inside the shared run of the two runtimes")
+    wanted = here[place]
+    found = there[match.b + place - match.a]
+    if found[1:] != wanted[1:]:
+        fail(f"{mutant['name']}: the other runtime has {shown(found)} in place of {shown(wanted)}")
+    return f"{found[0]:04x} {change}"
 
 
 def expanded(changes, where):
