@@ -2,7 +2,7 @@
 
 Test vectors of leanXMSS verification, and of the proofs of possession that the registration contracts of [EIP-8483](https://github.com/ethereum/EIPs/pull/12609) check.
 
-They follow leanVM's leanXMSS at the release in [`leanvm/RELEASE`](leanvm/RELEASE): one XMSS tree of height 32, a public key of 32 bytes and a signature of 1556.
+They follow leanVM's leanXMSS at the release in [`leanvm/RELEASE`](leanvm/RELEASE): one XMSS tree of height 32, a public key of 36 bytes, a message of 36 and a signature of 1894.
 
 [leanxmss-evm-verifier](https://github.com/ethereum/leanxmss-evm-verifier) writes them, and [ethereum/sys-asm](https://github.com/ethereum/sys-asm) copies them for the tests of its verifier and of its contracts.
 This directory needs nothing else of the repository, so it can be copied alone.
@@ -45,20 +45,20 @@ The output is what the spec answers, and every verifier has to give it:
 | --- | --- | --- |
 | `true` | The signature verifies | Returns true |
 | `false` | It doesn't | Returns false, or reverts |
-| `null` | A field has another size than 32, 32 and 1556 bytes, so the spec has no answer | Returns false, or reverts |
+| `null` | A field has another size than 36, 36 and 1894 bytes, so the spec has no answer | Returns false, or reverts |
 
-There are 755 cases: 233 verify, and 522 are rejected.
+There are 756 cases: 233 verify, and 523 are rejected.
 
 | Suite | Cases | What it has |
 | --- | --- | --- |
 | [`leanvm`](leanvm/xmss/verify/format.md) | 12 | leanVM's test signature, under a full key, and leanVM's 11 changes of it |
 | [`valid`](verify/valid/format.md) | 231 | Signatures that verify, at leaves chosen for the path, with every chain at every digit, and with unusual bytes |
 | [`leaf_index`](verify/leaf_index/format.md) | 97 | A signature that verifies, with another leaf index |
-| [`codeword`](verify/codeword/format.md) | 26 | Digests that aren't codewords, in signatures that pass every other check |
-| [`tampered`](verify/tampered/format.md) | 141 | A signature that verifies, with a change to one part of the input |
+| [`codeword`](verify/codeword/format.md) | 22 | Digests that aren't codewords, in signatures that pass every other check |
+| [`tampered`](verify/tampered/format.md) | 147 | A signature that verifies, with a change to one part of the input |
 | [`transplant`](verify/transplant/format.md) | 58 | A signature that verifies, with a part moved: along its chain, swapped with another, or taken from another signature of the key |
-| [`root`](verify/root/format.md) | 157 | A key whose root the signature doesn't reach: zeros, a changed bit, a value on the way |
-| [`length`](verify/length/format.md) | 22 | A field of another size |
+| [`root`](verify/root/format.md) | 158 | A key whose root the signature doesn't reach: zeros, a changed bit, a value on the way |
+| [`length`](verify/length/format.md) | 20 | A field of another size |
 | [`degenerate`](verify/degenerate/format.md) | 2 | Every byte at zero, and at `0xff` |
 | [`full_key`](verify/full_key/format.md) | 9 | A second signature under leanVM's test key, and parts moved between the two |
 
@@ -98,7 +98,7 @@ So a case with `codeword` alone passes every other check, and one with `root` al
 
 A test that replays the cases should read this list, and fail on a case that the list has and the directory doesn't, or the other way around.
 It should also name the suites and the families that it expects.
-The tests in Solidity of leanxmss-evm-verifier name every case, with its leaf and the checks that it fails, in `contracts/test/helpers/LeanXmssSuites.sol`.
+The tests in Solidity of leanxmss-evm-verifier check the suites, counts, outputs and leaves against `cases.json` in `contracts/test/Vectors.t.sol`.
 
 ## Keys
 
@@ -127,21 +127,21 @@ When two verifiers differ on a case, a trace says at which hash.
 | --- | --- |
 | `case` | The path of the case |
 | `leafIndex`, `parameter`, `root` | The leaf index of the signature, and the two halves of the public key |
-| `digest`, `digits`, `digitSum` | The digest, its 64 digits and their sum |
-| `chainEnds` | The end of each of the 64 chains |
-| `leaf` | The leaf, which hashes the 64 ends |
+| `digest`, `digits`, `digitSum` | The digest, its 72 digits and their sum |
+| `chainEnds` | The end of each of the 72 chains |
+| `leaf` | The leaf, which hashes the 72 ends |
 | `nodes` | The node of the path at each level from 1 to 32. The last one is the root |
 | `hashes` | The bytes that some of the hashes take, each with the value that the hash gives |
 
-Each entry of `hashes` has the whole input of one hash, `input`, and its first 16 bytes of Keccak-256, `output`.
+Each entry of `hashes` has the whole input of one hash, `input`, and its first 18 bytes of Keccak-256, `output`.
 `hash` says which one it is:
 
 | `hash` | Input | Bytes |
 | --- | --- | --- |
-| `digest` | parameter, address, message, randomizer | 80 |
-| `chainStep` | parameter, address, chain value, chain index. `chain` and `from` say which step: the one of that chain that leaves that position | 64 |
-| `leaf` | parameter, address, the 64 chain ends | 1056 |
-| `node` | parameter, address, left child, right child. `level` and `index` say which node. There is one for the levels 1, 17 and 32 | 64 |
+| `digest` | randomizer, parameter, root, domain frame, message, leaf index | 122 |
+| `chainStep` | parameter, address, chain value. `chain` and `from` say which step: the one of that chain that leaves that position | 58 |
+| `leaf` | parameter, address, the 72 chain ends | 1336 |
+| `node` | parameter, address, left child, right child. `level` and `index` say which node. There is one for the levels 1, 17 and 32 | 76 |
 
 The chain step is one of a chain other than chain 0, from a position other than 0, so the two fields of its input that are often zero aren't.
 
@@ -150,11 +150,11 @@ The chain step is one of a chain other than chain 0, from a position other than 
 A proof of possession is a leanXMSS signature at leaf 0, by the XMSS key, of
 
 ```
-M = keccak256(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (32))
+M = keccak256(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (36)) ‖ 0x00000000
 DOMAIN = keccak256("leanXMSS registration proof of possession v1")
 ```
 
-A registration contract computes `M` from the two keys of a request and its own chain ID, and accepts the request when the signature is at leaf 0 and verifies.
+A registration contract computes `M` from the two keys of a request and its own chain ID, right-padded with four zero bytes to 36 bytes, and accepts the request when the signature is at leaf 0 and verifies.
 [`leanxmss_pop.json`](leanxmss_pop.json) has requests that a contract has to accept and requests that it has to reject, for chain ID 31337, which is the one of a forge test.
 They are signed here because sys-asm has no signer.
 
@@ -163,13 +163,12 @@ They are signed here because sys-asm has no signer.
 | `chainId` | The chain ID of the file, as a string with the number in hex | | |
 | `popDomain` | `DOMAIN` | | |
 | `proofs` | Proofs. The first one has the high bit of the first byte of its randomizer set. That byte follows the index, so a contract that reads one bit too many into the leaf rejects it | true | true |
-| `zeroLastSibling` | A proof whose last 16 bytes are zeros. A contract with no size check also accepts it without those bytes | true | true |
+| `zeroLastSibling` | A proof whose last 18 bytes are zeros. A contract with no size check also accepts it without those bytes | true | true |
 | `leafPowersOfTwo` | 32 requests that are right in everything but their leaf, which is `2^k` at position `k` | true | false |
 | `leafSeveralBits` | The same at `0xffffffff`, `0x00010001` and `0x01010101`, for a check of the leaf that folds its bytes or its halves together | true | false |
 | `wrongMessage` | Signatures at leaf 0 of what a wrong computation of `M` gives, each with a `name` | true | false |
-| `notCodeword` | Requests whose digest isn't a codeword and that reach the root of their key: `sum132` and `sum134` | false | false |
+| `notCodeword` | Requests whose digest isn't a codeword and that reach the root of their key: `sum146` and `sum148` | false | false |
 | `wrongRoot` | Requests whose digest is a codeword and that miss the root of their key: `firstHalf`, `lastHalf` and `zeroKey` | false | false |
-| `twoLayer` | A proof of the two-layer scheme, of 2404 bytes, which registered before | false | false |
 | `otherChain` | A proof for each of two other chains, with its `chainId` | true | false |
 | `leftOut` | The entries that this file doesn't have | | |
 
@@ -199,23 +198,22 @@ A proof doesn't depend on the role, so it registers in the validator contract an
 So each of these passes every check but one, and a reader can compute that again from the bytes:
 
 - `leafPowersOfTwo` and `leafSeveralBits`: the message is `M`, and the signature verifies at its leaf. The verifier of a contract takes any leaf, so the contract's own check of the leaf is what rejects the request.
-- `notCodeword`: the message is `M`, the leaf is 0, the digits of the digest sum to 132 and to 134, and the chains reach the root of the key. Only the codeword check rejects.
-- `wrongRoot`: the message is `M`, the leaf is 0 and the digest is a codeword. The root that the chains reach differs from the key's in its first 8 bytes only in `firstHalf`, and in its last 8 bytes only in `lastHalf`. A contract that compares half of the root accepts one of them. In `zeroKey` the key is 32 zero bytes.
-- `twoLayer`: the message is `M`, and only the size of the signature is wrong.
+- `notCodeword`: the message is `M`, the leaf is 0, the digits of the digest sum to 146 and to 148, and the chains reach the root of the key. Only the codeword check rejects.
+- `wrongRoot`: the message is `M`, the leaf is 0 and the digest is a codeword. The root that the chains reach differs from the key's in its first 9 bytes only in `firstHalf`, and in its last 9 bytes only in `lastHalf`. A contract that compares half of the root accepts one of them. In `zeroKey` the key is 36 zero bytes.
 - `otherChain`: the message is `M` on the chain of the entry. The first chain ID is `0x8102030405060708`, which has the high bit of its 8 bytes set. The second is the first with 24 more bytes above it, for a contract that reads the chain ID on 8 bytes.
 
 ### Wrong messages
 
-Each entry of `wrongMessage` signs what a contract with a mistake in its computation of `M` would hash.
+Each entry of `wrongMessage` signs what a contract with a mistake in its computation of `M` would hash (or how it pads the 32-byte hash to 36 bytes).
 The parts are the ones of `M`, in its order, unless the row says otherwise:
 
-| `name` | What is hashed |
+| `name` | What is signed |
 | --- | --- |
 | `noDomain` | The chain ID and the two keys |
 | `noChainId` | The domain and the two keys |
 | `noBlsPubkey` | The domain, the chain ID and the XMSS key |
 | `noXmssPubkey` | The domain, the chain ID and the BLS key |
-| `noParameter` | `M` without the last 16 bytes of the XMSS key, which are its public parameter |
+| `noParameter` | `M` without the last 18 bytes of the XMSS key, which are its public parameter |
 | `zeroDomain` | 32 zero bytes where the domain goes |
 | `zeroChainId` | 32 zero bytes where the chain ID goes |
 | `swappedKeys` | The XMSS key before the BLS key |
@@ -226,6 +224,9 @@ The parts are the ones of `M`, in its order, unless the row says otherwise:
 | `domainNotHashed` | The name of the domain where its hash goes |
 | `withPqData` | `M` with the `pqData` of the entry after the XMSS key |
 | `nextChainId` | The chain ID plus one |
+| `xmss32Bytes` | `M` with only the first 32 bytes of the XMSS key |
+| `leftPaddedMessage` | Four zero bytes before the 32-byte hash instead of after it |
+| `dirtyMessageTail` | Four non-zero bytes (`0xdeadbeef`) in place of the four trailing zero bytes |
 
 `zeroDomain` and `zeroChainId` are what a contract hashes when it doesn't write that part to memory, which isn't the message with the part left out.
 `withPqData` is for a validator's request, which is the one that has those bytes, and it has to be sent with the `pqData` of the entry.
@@ -234,7 +235,6 @@ The parts are the ones of `M`, in its order, unless the row says otherwise:
 
 `cargo run --release -- pop --chain-id <id> --out <file>` in `xmss/` writes the file of another chain.
 An entry that would register on that chain is left out, and `leftOut` names it, such as `wrongMessage.zeroChainId` on chain 0.
-`twoLayer` is for chain 31337 only, so the file of another chain doesn't have it.
 
 ## How the vectors are written and checked
 
@@ -256,20 +256,20 @@ The outputs have three checks that share no code with each other, and CI runs th
 
 The cases also have to be enough, so that a wrong verifier fails one of them.
 `contracts/test/helpers/LeanXmssReference.mutants.toml` has mutants of the verifier with loops for that: the verifier with one mistake each, like `>=` in the codeword check or a path of 31 levels.
-Each row names the cases that have to show its mistake, and `contracts/scripts/mutants.py` fails unless they do.
+Each row names the cases that have to show its mistake, and `contracts/scripts/reference-mutants.py` fails unless they do.
 A mutant that accepts more than the verifier has to accept one of the rejected cases that its row names.
 
 ## What the vectors don't cover
 
-- Four bits of the digit sum. A codeword check that ignores bit 7 of the sum accepts a sum of 5, and one that ignores bit 5 a sum of 165. No search finds either digest. Bit 4 needs a sum of 149, about 2^31 randomizers, and bit 6 needs 197, where no digest sums to more than 192.
+- Three bits of the digit sum. A codeword check that ignores bit 7 of the sum accepts a sum of 19, one that ignores bit 6 accepts 211, and one that ignores bit 5 accepts 179. No search finds any of those digests.
 - A digest with all its digits at one value.
-- Every digit that the sum can leave out. A codeword check that leaves out one digit accepts a sum of 134 when that digit is 1, and the cases with that sum show it for most of the 64 digits, and not for all of them.
-- A signature with 65,536 more bytes, which a size check on the two low bytes of the size accepts. The case would be 134 kB.
+- Every digit that the sum can leave out. A codeword check that leaves out one digit accepts a sum of 148 when that digit is 1, and the cases with that sum show it for most of the 72 digits, and not for all of them.
+- A signature with 65,536 more bytes, which a size check on the two low bytes of the size accepts. The case would be 135 kB.
 - A full key at leaf 0 and at the last leaf. `full_key` has two leaves next to each other in the middle of the tree.
 - The verifier inside a registration contract at a leaf other than 0. A contract accepts leaf 0 only, so no request shows what its verifier does at another leaf.
 - Signing and key generation. The vectors say what a verifier answers.
 
-A test of the codeword check by itself, on any 16 bytes, covers the first three, and a test that tries that size covers the fourth.
+A test of the codeword check by itself, on any 18 bytes, covers the first three, and a test that tries that size covers the fourth.
 
 `otherChain` has a proof for a chain ID above 2^64.
 A test has to run on that chain to use it, and a forge test can't: forge takes a chain ID of 64 bits.

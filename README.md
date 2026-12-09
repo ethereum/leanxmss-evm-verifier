@@ -10,7 +10,7 @@ of the key. The registration contracts of validators and builders, which impleme
 `src/common/leanxmss.eas`, a verifier written in geas, and accept a proof at leaf 0 of the key
 and at no other. This repository has what that verifier and those contracts are tested with:
 
-- The test vectors that sys-asm copies: leanVM's 12 cases, 743 more that are written here, and
+- The test vectors that sys-asm copies: leanVM's 12 cases, 744 more that are written here, and
   proofs of possession.
 - `LeanXmss`, a Solidity verifier, and the verifier with loops that it is checked against. Both
   give the output of every case.
@@ -21,15 +21,15 @@ and at no other. This repository has what that verifier and those contracts are 
 
 leanXMSS is specified in [leanVM](https://github.com/leanEthereum/leanVM). This repository
 follows the release in [`vectors/leanvm/RELEASE`](vectors/leanvm/RELEASE), where the scheme is
-one XMSS tree of height 32, with a public key of 32 bytes and a signature of 1556.
+one XMSS tree of height 32, with a public key of 36 bytes, a message of 36 and a signature of
+1894.
 
 The bytecode of sys-asm that is tested here is the one of the commit in
-[`contracts/test/sys-asm/COMMIT`](contracts/test/sys-asm/COMMIT). The last release of the
-genesis generator of the devnets still has the contracts of the scheme before, with two layers
-of trees of height 16 and a signature of 2404 bytes. So the registrations on a devnet build
-the generator from the commit of
-[ethereum-genesis-generator#351](https://github.com/ethpandaops/ethereum-genesis-generator/pull/351)
-that [`devnet/registrations.sh`](devnet/registrations.sh) names, which has the new ones.
+[`contracts/test/sys-asm/COMMIT`](contracts/test/sys-asm/COMMIT). The genesis generator of the
+devnets still carries an earlier version of the contracts, so [`devnet/registrations.sh`](devnet/registrations.sh)
+will need its pinned `GENESIS_GENERATOR_COMMIT` updated once
+[ethereum-genesis-generator](https://github.com/ethpandaops/ethereum-genesis-generator) picks up
+the new bytecode of sys-asm.
 
 | Directory | Contents |
 | --- | --- |

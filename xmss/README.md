@@ -17,10 +17,11 @@ Solidity verifier (`contracts/src/LeanXmss.sol`) must match the spec at that com
 | --- | --- |
 | Tree | One XMSS tree of height 32 |
 | Leaf indices | 2³², each a one-time key |
-| Public key | 32 bytes: root (16) ‖ public parameter (16) |
-| Signature | 1,556 bytes: leaf index (u32 little-endian) ‖ randomizer (16) ‖ 64 chain values (1,024) ‖ 32 siblings (512) |
-| Codeword | A digest whose 64 digits of two bits sum to 133 |
-| Verification | 93 Keccak-256 calls: the digest, 59 chain steps, the leaf and the 32 nodes of the path |
+| Public key | 36 bytes: root (18) ‖ public parameter (18) |
+| Message | 36 bytes |
+| Signature | 1,894 bytes: leaf index (u32 little-endian) ‖ randomizer (18) ‖ 72 chain values (1,296) ‖ 32 siblings (576) |
+| Codeword | A digest of 18 bytes whose 72 digits of two bits (MSB-first) sum to 147 |
+| Verification | 103 Keccak-256 calls: the digest, 69 chain steps, the leaf and the 32 nodes of the path |
 
 ## Registration proof of possession
 
@@ -29,13 +30,14 @@ leanVM doesn't define this part, so it is specified here.
 A proof of possession is a signature at leaf index 0 of
 
 ```
-M = K(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (32))
+M = K(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (36)) ‖ 0x00000000
 ```
 
 with `K` Keccak-256, `DOMAIN = K("leanXMSS registration proof of possession v1")` and the chain
-ID a big-endian word. A leanXMSS signature carries its leaf index, and the registration contracts
-reject a proof at any other leaf than 0. They check the leaf themselves, since the verifier that
-they include takes a signature at any leaf.
+ID a big-endian word. The 32-byte hash is right-padded with four zero bytes to reach the 36-byte
+message size of the scheme. A leanXMSS signature carries its leaf index, and the registration
+contracts reject a proof at any other leaf than 0. They check the leaf themselves, since the
+verifier that they include takes a signature at any leaf.
 
 Leaf 0 is [EIP-8450](https://eips.ethereum.org/EIPS/eip-8450)'s `PQ_POSSESSION_XMSS_INDEX`,
 the leaf it reserves for proofs of possession. EIP-8450 signs an SSZ signing root instead of `M`,
@@ -90,7 +92,7 @@ committed files too.
 | `trace` | The traces |
 | `sweep` | Signatures at consecutive leaves of one key, which aren't committed |
 | `check` | leanVM's `verify` on committed files |
-| `case`, `fixtures` | The files of a case and `cases.json`, and what the generator can't sign, from `fixtures/` |
+| `case` | The files of a case and `cases.json` |
 | `cli`, `json`, `bytes`, `threads` | The arguments, JSON with no dependency, hex and seeds, and work on every core |
 
 The rest is three scripts:
@@ -104,15 +106,14 @@ The rest is three scripts:
 ```
 
 `./leanvm-verify.sh` builds leanVM's statement of the scheme at the commit in `COMMIT`, with the
-Lean toolchain and the packages that leanVM names there. It fails unless the `verifyWithKeccak`
-of the statement gives the output of every case of `cases.json`, and the answer that each
-signature of `leanxmss_pop.json` says. It prints the commit that it ran. The statement is
-another implementation than the Rust one that signs.
+Lean toolchain that leanVM names there. It compiles `leanvm-verify/VerifyCases.lean` into a
+native `verify-cases` binary and fails unless the `verifyWithKeccak` of the statement gives the
+output of every case of `cases.json`, and the answer that each signature of `leanxmss_pop.json`
+says. It prints the commit that it ran. The statement is another implementation than the Rust
+one that signs.
 
-It needs `lake`, which [elan](https://lean-lang.org/install) installs. The statement imports
-Mathlib and VCVio, so the first run takes about 3 minutes on 16 cores and 8 GB in
-`leanvm-verify/build`, most of them Mathlib's build, which is downloaded. The next runs take
-about a minute.
+It needs `lake`, which [elan](https://lean-lang.org/install) installs. The statement has no
+external Lean dependencies, so a clean build and full run finish in seconds.
 
 ### Other chains and other leaves
 
@@ -180,5 +181,4 @@ bytecode, so they are skipped until the two have the new verifier.
 One case is signed under leanVM's test key, with the one-time key that the generator computes
 from the public seed of that key. The generator has two functions of leanVM that aren't public
 for that, and it stops unless they give leanVM's own test signature again, so a change of
-leanVM there shows at once. `fixtures/two_layer.json` is a proof of the two-layer scheme, which
-leanVM can no longer sign. It gives the requests of the old size that a contract has to reject.
+leanVM there shows at once.
