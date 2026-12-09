@@ -32,12 +32,12 @@ repo=https://github.com/leanEthereum/leanVM
 files=crates/lean_xmss/tests/lean_xmss
 # The rejects that format.md describes. A release with other ones needs its text changed.
 described=(leaf_index randomizer first_chain_value last_chain_value first_path_node
-  last_path_node root public_param message digit_sum_132 digit_sum_134)
-# Hex digits of a public key and of a message, which are 32 bytes, and of a signature, which is
-# 1556.
-key_digits=64
-message_digits=64
-signature_digits=3112
+  last_path_node root public_param message digit_sum_146 digit_sum_148)
+# Hex digits of a public key and of a message, which are 36 bytes, and of a signature, which is
+# 1894.
+key_digits=72
+message_digits=72
+signature_digits=3788
 
 die() {
   echo "error: $*" >&2
@@ -120,7 +120,7 @@ write_case() { # <name> <public key> <message> <signature> <output>
 }
 
 # The message of the known answer: m[i] = 7i + 3.
-message=$(for i in {0..31}; do printf '%02x' $(((7 * i + 3) % 256)); done)
+message=$(for i in {0..35}; do printf '%02x' $(((7 * i + 3) % 256)); done)
 
 mapfile -t known <"$src/known_answer.hex"
 [[ ${#known[@]} -eq 2 ]] || die "known_answer.hex isn't a public key and a signature"
@@ -148,7 +148,7 @@ done <"$src/known_answer_rejects.hex"
 cat >"$out/verify/format.md" <<'EOF'
 # Test format: leanXMSS verification, on leanVM's cases
 
-Check a signature of a 32-byte message under a public key.
+Check a signature of a 36-byte message under a public key.
 
 The cases are leanVM's, in another format.
 leanVM tests its leanXMSS on two files, which are next to this directory as leanVM has them:
@@ -163,9 +163,9 @@ With `--check` it fails unless the files and the cases are the ones it would wri
 
 ```yaml
 input:
-  public_key: Bytes32 -- the public key
-  message: Bytes32 -- the message
-  signature: Bytes1556 -- the signature, which carries its leaf index
+  public_key: Bytes36 -- the public key
+  message: Bytes36 -- the message
+  signature: Bytes1894 -- the signature, which carries its leaf index
 output: bool -- whether the signature verifies
 ```
 
@@ -189,10 +189,10 @@ Each one is the known answer with a change:
 | `leaf_index`, `randomizer`, `first_chain_value`, `last_chain_value`, `first_path_node`, `last_path_node` | one byte of that part of the signature |
 | `root`, `public_param` | one byte of that half of the public key |
 | `message` | one byte of the message |
-| `digit_sum_132`, `digit_sum_134` | the randomizer and the chain values |
+| `digit_sum_146`, `digit_sum_148` | the randomizer and the chain values |
 
 In the two `digit_sum` cases the digest isn't a codeword.
-Its 64 digits sum to 132 and to 134, and the digits of a codeword sum to 133.
+Its 72 digits sum to 146 and to 148, and the digits of a codeword sum to 147.
 The chain values are the key's at the digits of that digest, so the leaf, the path and the root don't change.
 The check of the sum is then the only one that rejects the signature.
 

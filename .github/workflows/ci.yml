@@ -100,8 +100,7 @@ jobs:
             sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >>"$GITHUB_PATH"
 
-      # The build of leanVM's statement, where VCVio is compiled. A new leanVM commit starts
-      # from the last build, so one that keeps VCVio doesn't compile it again.
+      # The build of leanVM's statement.
       - name: Restore the build of leanVM's statement
         id: leanvm-build
         uses: actions/cache/restore@v6
@@ -112,11 +111,6 @@ jobs:
 
       - name: leanVM's statement on every case
         run: xmss/leanvm-verify.sh
-
-      # Mathlib's build takes 7 GB, and `lake exe cache get` brings it on every run.
-      - name: Leave Mathlib's build out of the cache
-        if: steps.leanvm-build.outputs.cache-hit != 'true'
-        run: rm -rf xmss/leanvm-verify/build/.lake/packages/mathlib/.lake
 
       - name: Save the build of leanVM's statement
         if: steps.leanvm-build.outputs.cache-hit != 'true'

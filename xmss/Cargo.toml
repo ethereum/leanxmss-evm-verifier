@@ -9,8 +9,8 @@ publish = false
 # vectors/leanvm/RELEASE. Cargo.lock has the commit of the tag, which is the one in
 # vectors/leanvm/COMMIT. `sync-vectors.sh --check` checks both.
 [dependencies]
-keccak256 = { git = "https://github.com/leanEthereum/leanVM", tag = "bindings-v0.21.0" }
-lean_xmss = { git = "https://github.com/leanEthereum/leanVM", tag = "bindings-v0.21.0" }
+keccak256 = { git = "https://github.com/leanEthereum/leanVM", tag = "bindings-v0.23.0-beta.2" }
+lean_xmss = { git = "https://github.com/leanEthereum/leanVM", tag = "bindings-v0.23.0-beta.2" }
 
 # The tests sign and search for digests, which takes minutes without optimizations. So
 # `cargo test` builds them as a release, with the checks of a debug build.

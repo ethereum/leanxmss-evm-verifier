@@ -1,6 +1,6 @@
 # Test format: leanXMSS verification, on leanVM's cases
 
-Check a signature of a 32-byte message under a public key.
+Check a signature of a 36-byte message under a public key.
 
 The cases are leanVM's, in another format.
 leanVM tests its leanXMSS on two files, which are next to this directory as leanVM has them:
@@ -15,9 +15,9 @@ With `--check` it fails unless the files and the cases are the ones it would wri
 
 ```yaml
 input:
-  public_key: Bytes32 -- the public key
-  message: Bytes32 -- the message
-  signature: Bytes1556 -- the signature, which carries its leaf index
+  public_key: Bytes36 -- the public key
+  message: Bytes36 -- the message
+  signature: Bytes1894 -- the signature, which carries its leaf index
 output: bool -- whether the signature verifies
 ```
 
@@ -41,10 +41,10 @@ Each one is the known answer with a change:
 | `leaf_index`, `randomizer`, `first_chain_value`, `last_chain_value`, `first_path_node`, `last_path_node` | one byte of that part of the signature |
 | `root`, `public_param` | one byte of that half of the public key |
 | `message` | one byte of the message |
-| `digit_sum_132`, `digit_sum_134` | the randomizer and the chain values |
+| `digit_sum_146`, `digit_sum_148` | the randomizer and the chain values |
 
 In the two `digit_sum` cases the digest isn't a codeword.
-Its 64 digits sum to 132 and to 134, and the digits of a codeword sum to 133.
+Its 72 digits sum to 146 and to 148, and the digits of a codeword sum to 147.
 The chain values are the key's at the digits of that digest, so the leaf, the path and the root don't change.
 The check of the sum is then the only one that rejects the signature.
 
