@@ -10,7 +10,7 @@ import {VerifierConformance} from "./VerifierConformance.sol";
 /// and `chainGas`, and the test here checks them on every case that verifies.
 /// `scripts/gas-model.py` finds the numbers again after a change of a verifier.
 ///
-/// The digits of a codeword sum to 133, so every signature that verifies has the same 59 chain
+/// The digits of a codeword sum to 147, so every signature that verifies has the same 69 chain
 /// steps: a chain at digit `d` takes `3 - d` of them. So what a chain adds is counted against
 /// chains at digits 2 and 3 that take the same steps, which add nothing.
 abstract contract GasModelConformance is VerifierConformance {
@@ -27,7 +27,7 @@ abstract contract GasModelConformance is VerifierConformance {
     function acceptsForGas(LeanXmssVectors.VerifyCase memory c) internal view virtual returns (bool);
 
     /// What a signature that verifies costs, from its leaf and the digits of its digest.
-    function modelGas(uint32 leaf, uint256[64] memory digits) internal pure returns (uint256) {
+    function modelGas(uint32 leaf, uint256[72] memory digits) internal pure returns (uint256) {
         int256 gas = int256(leafGas(leaf));
         for (uint256 chain; chain < digits.length; chain++) {
             gas += chainGas(chain, digits[chain]);
@@ -41,7 +41,7 @@ abstract contract GasModelConformance is VerifierConformance {
     function test_GasOfAValidCaseIsWhatTheModelGives() public {
         bool print = vm.envOr("LEANXMSS_PRINT_GAS", false);
         for (uint256 i; i < validPaths.length; i++) {
-            (uint256 gas, uint32 leaf, uint256[64] memory digits) = this.gasOfCase(validPaths[i]);
+            (uint256 gas, uint32 leaf, uint256[72] memory digits) = this.gasOfCase(validPaths[i]);
             if (print) emit log_string(gasLine(gas, leaf, digits));
             else assertEq(gas, modelGas(leaf, digits), validPaths[i]);
         }
@@ -51,7 +51,7 @@ abstract contract GasModelConformance is VerifierConformance {
     function gasOfCase(string calldata path)
         external
         view
-        returns (uint256 gas, uint32 leaf, uint256[64] memory digits)
+        returns (uint256 gas, uint32 leaf, uint256[72] memory digits)
     {
         LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(path);
         assertTrue(acceptsForGas(c), path);
@@ -59,16 +59,17 @@ abstract contract GasModelConformance is VerifierConformance {
         leaf = LeanXmssBuilder.leafOf(c.signature);
         digits = loops.digits(
             loops.messageDigest(
-                LeanXmssBuilder.parameterOf(bytes32(c.publicKey)),
+                LeanXmssBuilder.randomizerOf(c.signature),
+                LeanXmssBuilder.parameterOf(c.publicKey),
+                LeanXmssBuilder.rootOf(c.publicKey),
                 leaf,
-                bytes32(c.message),
-                LeanXmssBuilder.randomizerOf(c.signature)
+                c.message
             )
         );
     }
 
-    /// `gas <gas> <leaf> <the 64 digits>`.
-    function gasLine(uint256 gas, uint32 leaf, uint256[64] memory digits)
+    /// `gas <gas> <leaf> <the 72 digits>`.
+    function gasLine(uint256 gas, uint32 leaf, uint256[72] memory digits)
         internal
         pure
         returns (string memory line)
@@ -79,18 +80,18 @@ abstract contract GasModelConformance is VerifierConformance {
         }
     }
 
-    /// The most that the chains add to the gas, over the digits with 59 chain steps: every
+    /// The most that the chains add to the gas, over the digits with 69 chain steps: every
     /// digit of the first chain, which can have numbers of its own, with every number of the
-    /// other 63 chains at each digit.
+    /// other 71 chains at each digit.
     function mostOfTheChains() internal pure returns (int256 most) {
         most = type(int256).min;
         for (uint256 first; first < 4; first++) {
             // The other chains have the steps that the first one leaves.
-            uint256 steps = 59 - (3 - first);
+            uint256 steps = 69 - (3 - first);
             for (uint256 zeros; 3 * zeros <= steps; zeros++) {
                 for (uint256 ones; 3 * zeros + 2 * ones <= steps; ones++) {
                     uint256 twos = steps - 3 * zeros - 2 * ones;
-                    if (zeros + ones + twos > 63) continue;
+                    if (zeros + ones + twos > 71) continue;
                     int256 gas = chainGas(0, first);
                     gas += int256(zeros) * chainGas(1, 0) + int256(ones) * chainGas(1, 1);
                     gas += int256(twos) * chainGas(1, 2);

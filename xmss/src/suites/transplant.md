@@ -1,6 +1,6 @@
 # Test format: leanXMSS verification, a part in another place
 
-Check a signature of a 32-byte message under a public key.
+Check a signature of a 36-byte message under a public key.
 Every case here is a signature that verifies with a part moved to where it doesn't belong, and its output is `false`.
 
 Every part of these signatures is a value that some hash of the scheme gives.
@@ -12,9 +12,9 @@ The format of a case, the kinds of key and where the cases come from are in [`va
 
 ```yaml
 input:
-  public_key: Bytes32 -- the public key
-  message: Bytes32 -- the message
-  signature: Bytes1556 -- the signature
+  public_key: Bytes36 -- the public key
+  message: Bytes36 -- the message
+  signature: Bytes1894 -- the signature
 output: bool -- whether the signature verifies, which is false in every case
 ```
 
@@ -47,11 +47,11 @@ A verifier that walks a chain by fewer or more steps at some digit accepts one o
 
 | Family | Cases | What is swapped |
 | --- | --- | --- |
-| `swapped_chain_values` | 9 | The values of two chains, in `chains_<a>_<b>_<base>`: 0 and 1, 0 and 63, 31 and 32 |
+| `swapped_chain_values` | 9 | The values of two chains, in `chains_<a>_<b>_<base>`: 0 and 1, 0 and 71, 35 and 36 |
 | `swapped_siblings` | 9 | The siblings of two levels, in `siblings_<a>_<b>_<base>`: 1 and 2, 16 and 17, 31 and 32 |
 
 They change the `named` cases at the base leaves.
-The chain index is in the hash of each chain step, and the level in the address of each node, so the order of the values matters.
+The chain index is in the address of each chain step, and the level in the address of each node, so the order of the values matters.
 
 ### Parts of two signatures of one key
 
@@ -61,7 +61,7 @@ The 16 cases of `two_signatures` move a part between two signatures of one key, 
 | Part | What the case has | Which check rejects it |
 | --- | --- | --- |
 | `path` | The 32 siblings of the other signature | The root |
-| `chain_values` | The 64 chain values of the other signature | The root |
+| `chain_values` | The 72 chain values of the other signature | The root |
 | `randomizer` | The randomizer of the other signature | The codeword check, and the root |
 | `index` | The leaf index of the other signature | The codeword check, and the root |
 
@@ -81,4 +81,4 @@ The randomizer and the index of another signature give another digest, which fai
 ## What the cases don't cover
 
 They don't have every pair of chains or of levels.
-A test can swap every two of the 97 values of 16 bytes of a case of `valid`, which needs no file.
+A test can swap every two of the 105 values of 18 bytes of a case of `valid`, which needs no file.

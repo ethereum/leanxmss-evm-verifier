@@ -15,12 +15,15 @@ as JSON. Every object that has a `signature`, at any depth, has an `xmssPubkey`,
 
 The answer is `null` for a field of the wrong length, and otherwise what
 `LeanXmss.verifyWithKeccak` returns. The statement takes a key, a message and a signature as
-values, which have no wrong length, so the lengths are checked here. It prints the cases whose
-output is another one and the signatures whose answer isn't the one that `verifies` says, and
-fails if there is any.
+fixed-length byte vectors, which have no wrong length, so the lengths are checked here. It prints
+the cases whose output is another one and the signatures whose answer isn't the one that `verifies`
+says, and fails if there is any.
 -/
 
-open HashSig (Digest PublicKey)
+def keyByteCount : Nat := 36
+def messageByteCount : Nat := 36
+
+example : LeanXmss.signatureByteCount = 1894 := rfl
 
 def nibble (c : Char) : Option UInt8 :=
   if '0' ≤ c ∧ c ≤ '9' then some (c.toNat - '0'.toNat).toUInt8
@@ -33,7 +36,7 @@ def unhex (text : String) : Option ByteArray := do
     | '0' :: 'x' :: digits => some digits.toArray
     | _ => none
   if digits.size % 2 ≠ 0 then none
-  let mut bytes := ByteArray.empty
+  let mut bytes := ByteArray.emptyWithCapacity (digits.size / 2)
   for i in [0:digits.size / 2] do
     bytes := bytes.push ((← nibble digits[2 * i]!) * 16 + (← nibble digits[2 * i + 1]!))
   return bytes
@@ -51,30 +54,16 @@ def parse (text : String) : Option (ByteArray × ByteArray × ByteArray × Strin
   let output := String.ofList (output.toList.takeWhile Char.isAlpha)
   return (← unhex key, ← unhex message, ← unhex signature, output)
 
-/-- The `count` bytes at `offset` as a little-endian number. -/
-def numberAt (bytes : ByteArray) (offset count : Nat) : Nat :=
-  (bytes.extract offset (offset + count)).toList.foldr (fun byte rest ↦ byte.toNat + 256 * rest) 0
-
-/-- The 16 bytes at `offset`. -/
-def digestAt (bytes : ByteArray) (offset : Nat) : Digest :=
-  BitVec.ofNat 128 (numberAt bytes offset 16)
-
-/-- A public key from its 32 bytes: the root, and then the public parameter. -/
-def publicKeyOf (bytes : ByteArray) : PublicKey := ⟨digestAt bytes 0, digestAt bytes 16⟩
-
-/-- A signature from its 1556 bytes: the leaf index in 4 bytes, the randomizer, the 64 chain
-values, and the 32 siblings of the path from the leaf up. -/
-def signatureOf (bytes : ByteArray) : LeanXmss.Signature :=
-  ⟨(BitVec.ofNat 32 (numberAt bytes 0 4)).toFin,
-    digestAt bytes 4,
-    fun chain ↦ digestAt bytes (20 + 16 * chain.val),
-    fun level ↦ digestAt bytes (20 + 16 * 64 + 16 * level.val)⟩
+/-- The bytes as a `Vector` of length `n`, if they have that length. -/
+def vectorOf (n : Nat) (bytes : ByteArray) : Option (Vector UInt8 n) :=
+  if h : bytes.data.size = n then some ⟨bytes.data, h⟩ else none
 
 def answer (key message signature : ByteArray) : String :=
-  if key.size ≠ 32 ∨ message.size ≠ 32 ∨ signature.size ≠ 1556 then "null"
-  else if LeanXmss.verifyWithKeccak (publicKeyOf key) (BitVec.ofNat 256 (numberAt message 0 32))
-      (signatureOf signature) then "true"
-  else "false"
+  match vectorOf keyByteCount key, vectorOf messageByteCount message,
+      vectorOf LeanXmss.signatureByteCount signature with
+  | some key, some message, some signature =>
+    if LeanXmss.verifyWithKeccak ⟨key⟩ ⟨message⟩ ⟨signature⟩ then "true" else "false"
+  | _, _, _ => "null"
 
 /-- Every object of a JSON value that has a `signature`, at any depth. Lean keeps the fields of
 an object by name, so they aren't in the order of the file. -/

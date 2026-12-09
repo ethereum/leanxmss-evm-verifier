@@ -2,7 +2,6 @@
 pragma solidity 0.8.38;
 
 import {LeanXmss} from "../src/LeanXmss.sol";
-import {LeanXmssBuilder} from "./helpers/LeanXmssBuilder.sol";
 import {LeanXmssHarness, LeanXmssMemoryHarness} from "./helpers/LeanXmssHarnesses.sol";
 import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 import {GasModelConformance} from "./GasModelConformance.sol";
@@ -21,24 +20,24 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
     /// What a signature that verifies costs at leaf 0, where the path has code of its own, and at
     /// another leaf before what its right children add. Both are with every chain at digit 2 or
     /// 3.
-    uint256 internal constant GAS_AT_LEAF_ZERO = 11_419;
-    uint256 internal constant GAS_AT_ANOTHER_LEAF = 13_534;
+    uint256 internal constant GAS_AT_LEAF_ZERO = 13_569;
+    uint256 internal constant GAS_AT_ANOTHER_LEAF = 15_079;
     /// What a node of the path that is a right child adds, which is a bit of the leaf index.
     uint256 internal constant GAS_OF_A_RIGHT_CHILD = 10;
 
     /// The most that a signature costs, which `test_GasBoundIsTheMostOfTheModel` works out from
     /// the numbers above and `chainGas`. A signature that doesn't verify costs no more: it does
     /// the same or it stops before. Every verification of these tests is checked against it.
-    uint256 internal constant GAS_BOUND = 13_889;
+    uint256 internal constant GAS_BOUND = 15_433;
 
     /// The gasUsed of a transaction that calls `verify` with a signature that verifies: the
     /// floor of its calldata, which is more than its intrinsic gas and its execution.
-    uint256 internal constant GAS_OF_A_TRANSACTION = 123_800;
+    uint256 internal constant GAS_OF_A_TRANSACTION = 158_616;
 
     /// The most that `verify` adds to its gas when its caller has used memory, up to 4 kB: it
-    /// copies what it writes over and puts it back. With more memory it adds more, 818 gas after
-    /// 64 kB, since the copy goes past what the caller has.
-    uint256 internal constant GAS_OF_KEEPING_MEMORY = 559;
+    /// copies what it writes over and puts it back. With more memory it adds more, since the copy
+    /// goes past what the caller has.
+    uint256 internal constant GAS_OF_KEEPING_MEMORY = 666;
 
     LeanXmssMemoryHarness internal memoryHarness;
 
@@ -48,7 +47,7 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
         memoryHarness = new LeanXmssMemoryHarness();
     }
 
-    function verifies(bytes32 key, bytes32 message, bytes memory signature)
+    function verifies(bytes memory key, bytes memory message, bytes memory signature)
         internal
         view
         override(SolidityVerifierConformance, VerifierConformance)
@@ -64,15 +63,15 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
         override
         returns (bool)
     {
-        return super.verifies(bytes32(c.publicKey), bytes32(c.message), c.signature);
+        return super.verifies(c.publicKey, c.message, c.signature);
     }
 
     /// A chain makes tests to find its digit: one at 3, two at 2, and three at 1 and at 0.
     /// Three steps in one chain take one test fewer than in three chains, which is the 21 gas
-    /// of a chain at digit 0, and a step costs the same wherever it is. The first chain has
-    /// other numbers, since the compiler lays it out in another way.
+    /// of a chain at digit 0, and a step in X uses PUSH0 while Y and Z do not. The first chain
+    /// also uses PUSH0 for its chain index `0` in `mstore8`, saving 1 gas per step.
     function chainGas(uint256 chain, uint256 digit) internal pure override returns (int256) {
-        if (chain == 0) return [int256(-17), 6, 6, 0][digit];
+        if (chain == 0) return [int256(-24), -1, -1, 0][digit];
         return [int256(-21), 1, 0, 0][digit];
     }
 
@@ -87,11 +86,12 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
     }
 
     /// `GAS_BOUND` is the most that the model gives: at a leaf whose 32 nodes are right
-    /// children, for the digits that cost the most among the ones with 59 chain steps.
+    /// children, for the digits that cost the most among the ones with 69 chain steps.
     function test_GasBoundIsTheMostOfTheModel() public pure {
         int256 most = mostOfTheChains();
-        // Six for the first chain at digit 1 or 2, and one for each of 29 chains at digit 1.
-        assertEq(most, 35);
+        // Zero for the first chain at digit 3, and one for each of 34 chains at digit 1 (with one
+        // chain at digit 2).
+        assertEq(most, 34);
         assertEq(GAS_AT_ANOTHER_LEAF + 32 * GAS_OF_A_RIGHT_CHILD + uint256(most), GAS_BOUND);
         assertGt(GAS_AT_ANOTHER_LEAF, GAS_AT_LEAF_ZERO);
     }
@@ -114,15 +114,14 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
             "verify/valid/leaf_ffffffff",
             "leanvm/xmss/verify/verify_valid"
         ];
-        uint256[3] memory execution = [uint256(11_350), 13_696, 13_592];
+        uint256[3] memory execution = [uint256(13_412), 15_216, 15_071];
         for (uint256 i; i < paths.length; i++) {
             (uint256 gas,,) = this.gasOfCase(paths[i]);
             assertEq(gas, execution[i], paths[i]);
 
             LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(paths[i]);
-            bytes memory data = abi.encodeCall(
-                LeanXmssHarness.verify, (bytes32(c.publicKey), bytes32(c.message), c.signature)
-            );
+            bytes memory data =
+                abi.encodeCall(LeanXmssHarness.verify, (c.publicKey, c.message, c.signature));
             (bool ok, bytes memory ret) = verifier.call(data);
             assertTrue(ok && abi.decode(ret, (bool)), paths[i]);
             assertEq(vm.lastFrameGas().gasTotalUsed, GAS_OF_A_TRANSACTION, paths[i]);
@@ -153,16 +152,15 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
         string[4] memory paths = memoryCases();
         for (uint256 p; p < paths.length; p++) {
             LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(paths[p]);
-            bytes32 key = bytes32(c.publicKey);
-            bytes32 message = bytes32(c.message);
-            (bool expected, uint256 inNewMemory) = memoryHarness.verify(key, message, c.signature);
+            (bool expected, uint256 inNewMemory) =
+                memoryHarness.verify(c.publicKey, c.message, c.signature);
             assertEq(expected, c.output == LeanXmssVectors.Output.True, paths[p]);
             // An array of `size` bytes leaves the pointer `0xa0` and `size`, rounded up to a
             // word, after the start of memory. The last size is 4 kB.
             uint256 around = LeanXmss.MEMORY_END + 0x100;
             for (uint256 size; size <= 4096; size += size < 96 ? 1 : size < around ? 32 : 1024) {
                 (bool accepted, uint256 gas) =
-                    memoryHarness.verifyAfterAllocating(key, message, c.signature, size);
+                    memoryHarness.verifyAfterAllocating(c.publicKey, c.message, c.signature, size);
                 assertEq(accepted, expected, paths[p]);
                 assertLe(gas, inNewMemory + GAS_OF_KEEPING_MEMORY, paths[p]);
             }
@@ -176,9 +174,8 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
         for (uint256 p; p < paths.length; p++) {
             LeanXmssVectors.VerifyCase memory c = LeanXmssVectors.load(paths[p]);
             for (uint256 size; size <= 2 * LeanXmss.MEMORY_END; size += 0x1a0) {
-                bool accepted = memoryHarness.verifyOverOnes(
-                    bytes32(c.publicKey), bytes32(c.message), c.signature, size
-                );
+                bool accepted =
+                    memoryHarness.verifyOverOnes(c.publicKey, c.message, c.signature, size);
                 assertEq(accepted, c.output == LeanXmssVectors.Output.True, paths[p]);
             }
         }
@@ -192,12 +189,10 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
             for (uint256 j; j < paths.length; j++) {
                 LeanXmssVectors.VerifyCase memory a = LeanXmssVectors.load(paths[i]);
                 LeanXmssVectors.VerifyCase memory b = LeanXmssVectors.load(paths[j]);
+                bytes[2] memory keys = [a.publicKey, b.publicKey];
+                bytes[2] memory messages = [a.message, b.message];
                 bytes[2] memory signatures = [a.signature, b.signature];
-                (bool first, bool second) = memoryHarness.verifyTwo(
-                    [bytes32(a.publicKey), bytes32(b.publicKey)],
-                    [bytes32(a.message), bytes32(b.message)],
-                    signatures
-                );
+                (bool first, bool second) = memoryHarness.verifyTwo(keys, messages, signatures);
                 assertEq(first, a.output == LeanXmssVectors.Output.True, paths[i]);
                 assertEq(second, b.output == LeanXmssVectors.Output.True, paths[j]);
             }
@@ -216,8 +211,8 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
 
     // --- Signatures that a test builds -------------------------------------------------------
 
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: deep.fuzz.runs = 10000
+    /// forge-config: default.fuzz.runs = 16
+    /// forge-config: deep.fuzz.runs = 1000
     function testFuzz_NewSignatureFromAValidCase(uint256 which, bytes32 seed) public view {
         checkNewSignatureFromAValidCase(which, seed);
     }

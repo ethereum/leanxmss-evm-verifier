@@ -5,9 +5,9 @@ import {LeanXmss} from "../../src/LeanXmss.sol";
 import {LeanXmssReference} from "./LeanXmssReference.sol";
 
 /// The unrolled verifier, `src/LeanXmss.sol`, behind external functions, so that a test gives it
-/// a signature in calldata, in a frame of its own.
+/// a public key, message and signature in calldata, in a frame of its own.
 contract LeanXmssHarness {
-    function verify(bytes32 publicKey, bytes32 message, bytes calldata signature)
+    function verify(bytes calldata publicKey, bytes calldata message, bytes calldata signature)
         external
         pure
         returns (bool)
@@ -29,11 +29,10 @@ contract LeanXmssHarness {
     }
 }
 
-/// The verifier with loops, and its parts. `root` lets a test build a signature that verifies
-/// without a secret key, at any leaf, and tell which check rejects one that doesn't. The other
-/// parts are what a trace of a verification has.
+/// The verifier with loops, and its parts. `root` tells which check rejects a signature that
+/// doesn't verify, and the other parts are what a trace of a verification has.
 contract LeanXmssReferenceHarness {
-    function verify(bytes32 publicKey, bytes32 message, bytes calldata signature)
+    function verify(bytes calldata publicKey, bytes calldata message, bytes calldata signature)
         external
         pure
         returns (bool)
@@ -41,10 +40,10 @@ contract LeanXmssReferenceHarness {
         return LeanXmssReference.verify(publicKey, message, signature);
     }
 
-    function root(bytes32 publicKey, bytes32 message, bytes calldata signature)
+    function root(bytes calldata publicKey, bytes calldata message, bytes calldata signature)
         external
         pure
-        returns (bool, bytes16)
+        returns (bool, bytes18)
     {
         return LeanXmssReference.root(publicKey, message, signature);
     }
@@ -53,19 +52,21 @@ contract LeanXmssReferenceHarness {
         return LeanXmssReference.leafIndex(signature);
     }
 
-    function messageDigest(bytes16 parameter, uint256 e, bytes32 message, bytes16 randomizer)
-        external
-        pure
-        returns (bytes16)
-    {
-        return LeanXmssReference.messageDigest(parameter, e, message, randomizer);
+    function messageDigest(
+        bytes18 randomizer,
+        bytes18 parameter,
+        bytes18 pkRoot,
+        uint32 e,
+        bytes calldata message
+    ) external pure returns (bytes18) {
+        return LeanXmssReference.messageDigest(randomizer, parameter, pkRoot, e, message);
     }
 
-    function digits(bytes16 digest) external pure returns (uint256[64] memory) {
+    function digits(bytes18 digest) external pure returns (uint256[72] memory) {
         return LeanXmssReference.digits(digest);
     }
 
-    function chainEnds(bytes16 parameter, uint256 e, uint256[64] memory x, bytes calldata values)
+    function chainEnds(bytes18 parameter, uint32 e, uint256[72] memory x, bytes calldata values)
         external
         pure
         returns (bytes memory)
@@ -74,19 +75,20 @@ contract LeanXmssReferenceHarness {
     }
 
     function otsLeaf(
-        bytes16 parameter,
-        uint256 e,
-        bytes32 message,
-        bytes16 randomizer,
+        bytes18 parameter,
+        bytes18 pkRoot,
+        uint32 e,
+        bytes calldata message,
+        bytes18 randomizer,
         bytes calldata values
-    ) external pure returns (bool, bytes16) {
-        return LeanXmssReference.otsLeaf(parameter, e, message, randomizer, values);
+    ) external pure returns (bool, bytes18) {
+        return LeanXmssReference.otsLeaf(parameter, pkRoot, e, message, randomizer, values);
     }
 
-    function parent(bytes16 parameter, uint256 e, uint256 level, bytes16 node, bytes16 sibling)
+    function parent(bytes18 parameter, uint32 e, uint256 level, bytes18 node, bytes18 sibling)
         external
         pure
-        returns (bytes16)
+        returns (bytes18)
     {
         return LeanXmssReference.parent(parameter, e, level, node, sibling);
     }
@@ -96,7 +98,7 @@ contract LeanXmssReferenceHarness {
 contract LeanXmssMemoryHarness {
     /// Verifies in the memory of a new frame. Returns the gas that `verify` took too, without
     /// the ABI decoding that the harness does before it.
-    function verify(bytes32 publicKey, bytes32 message, bytes calldata signature)
+    function verify(bytes calldata publicKey, bytes calldata message, bytes calldata signature)
         external
         view
         returns (bool ok, uint256 gasUsed)
@@ -109,8 +111,8 @@ contract LeanXmssMemoryHarness {
     /// Verifies after allocating `size` bytes, and reverts unless `verify` left them, the free
     /// memory pointer and the zero slot as they were. Returns the gas that `verify` took too.
     function verifyAfterAllocating(
-        bytes32 publicKey,
-        bytes32 message,
+        bytes calldata publicKey,
+        bytes calldata message,
         bytes calldata signature,
         uint256 size
     ) external view returns (bool ok, uint256 gasUsed) {
@@ -139,8 +141,8 @@ contract LeanXmssMemoryHarness {
     /// Verifies with `0xff` in the `size` bytes from the free memory pointer on, which `verify`
     /// works over when its caller has allocated less than it needs.
     function verifyOverOnes(
-        bytes32 publicKey,
-        bytes32 message,
+        bytes calldata publicKey,
+        bytes calldata message,
         bytes calldata signature,
         uint256 size
     ) external pure returns (bool) {
@@ -155,8 +157,8 @@ contract LeanXmssMemoryHarness {
 
     /// Two verifications in one frame, one after the other.
     function verifyTwo(
-        bytes32[2] calldata publicKey,
-        bytes32[2] calldata message,
+        bytes[2] calldata publicKey,
+        bytes[2] calldata message,
         bytes[2] calldata signature
     ) external pure returns (bool first, bool second) {
         first = LeanXmss.verify(publicKey[0], message[0], signature[0]);

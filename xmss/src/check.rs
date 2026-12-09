@@ -11,9 +11,10 @@ use std::path::{Path, PathBuf};
 
 use crate::case::{Input, Openings, opened_by_leanvm};
 use crate::explain::{Check, Explained, explain};
-use crate::fixtures;
 use crate::json::Json;
-use crate::leanvm::{self, Answer, HEIGHT, Key, LeafIndex, Message, N, RANDOMIZER_AT, TARGET_SUM};
+use crate::leanvm::{
+    self, Answer, HEIGHT, KEY_SIZE, Key, LeafIndex, Message, N, RANDOMIZER_AT, TARGET_SUM,
+};
 use crate::pop::{self, BlsPubkey, ChainId, PqData};
 
 /// Checks each path, and returns how many answers are other than expected. It prints each one.
@@ -369,7 +370,7 @@ pub fn proofs(file: &Json) -> Result<(), String> {
     let Json::Object(fields) = file else {
         return Err("the file isn't an object".to_string());
     };
-    const GROUPS: [&str; 9] = [
+    const GROUPS: [&str; 8] = [
         "proofs",
         "zeroLastSibling",
         "leafPowersOfTwo",
@@ -377,7 +378,6 @@ pub fn proofs(file: &Json) -> Result<(), String> {
         "wrongMessage",
         "notCodeword",
         "wrongRoot",
-        "twoLayer",
         "otherChain",
     ];
     for (name, _) in fields {
@@ -451,7 +451,7 @@ pub fn proofs(file: &Json) -> Result<(), String> {
     };
     zero_end.common(&chain_id)?;
     if !zero_end.registers || !zero_end.signature.ends_with(&[0; N]) {
-        return zero_end.fail("isn't a proof that registers and ends with 16 zero bytes");
+        return zero_end.fail("isn't a proof that registers and ends with 18 zero bytes");
     }
 
     let powers = list("leafPowersOfTwo")?;
@@ -521,7 +521,7 @@ pub fn proofs(file: &Json) -> Result<(), String> {
 
     // The right message at leaf 0, a digest that isn't a codeword, and the root of the key.
     let not_codeword = list("notCodeword")?;
-    let sums = [("sum132", TARGET_SUM - 1), ("sum134", TARGET_SUM + 1)];
+    let sums = [("sum146", TARGET_SUM - 1), ("sum148", TARGET_SUM + 1)];
     if not_codeword.len() != sums.len() {
         return Err("notCodeword doesn't have its 2 entries".to_string());
     }
@@ -559,30 +559,12 @@ pub fn proofs(file: &Json) -> Result<(), String> {
         let root = leanvm::root_of(&proof.xmss_pubkey);
         let differs = |bytes: std::ops::Range<usize>| bytes.map(|i| reached[i] != root[i]);
         let as_named = match name {
-            "firstHalf" => differs(0..8).all(|d| d) && !differs(8..N).any(|d| d),
-            "lastHalf" => !differs(0..8).any(|d| d) && differs(8..N).all(|d| d),
-            _ => proof.xmss_pubkey == [0; 32] && reached != [0; N],
+            "firstHalf" => differs(0..N / 2).all(|d| d) && !differs(N / 2..N).any(|d| d),
+            "lastHalf" => !differs(0..N / 2).any(|d| d) && differs(N / 2..N).all(|d| d),
+            _ => proof.xmss_pubkey == [0; KEY_SIZE] && reached != [0; N],
         };
         if !as_named {
             return proof.fail("doesn't reach a root that differs as its name says");
-        }
-    }
-
-    // The two-layer proof is for one chain, and its file has it. It has the old size, and
-    // nothing else is wrong with the request.
-    let two_layer = one("twoLayer")?;
-    if two_layer.is_some() == left_out.contains(&"twoLayer") {
-        return Err("twoLayer is there and left out, or neither".to_string());
-    }
-    // Its message is the one of a chain, so only a file for another chain leaves it out.
-    if two_layer.is_none() == (chain_id == fixtures::two_layer().chain_id) {
-        return Err("twoLayer is left out, or isn't, against the chain ID".to_string());
-    }
-    if let Some(proof) = two_layer {
-        proof.common(&chain_id)?;
-        let old_size = proof.signature.len() == fixtures::TWO_LAYER_SIZE;
-        if !old_size || proof.leaf() != Some(pop::LEAF) || !proof.signs_message_of(&chain_id) {
-            return proof.fail("isn't a request of the old size for the message of its keys");
         }
     }
 
@@ -615,8 +597,9 @@ pub fn proofs(file: &Json) -> Result<(), String> {
     all_there("otherChain", ids, others.to_vec())?;
 
     // Nothing else is left out, and nothing twice.
-    let mut can_be_left_out = vec!["twoLayer".to_string()];
-    can_be_left_out.extend(pop::WRONG_MESSAGES.map(|name| format!("wrongMessage.{name}")));
+    let mut can_be_left_out: Vec<String> = pop::WRONG_MESSAGES
+        .map(|name| format!("wrongMessage.{name}"))
+        .to_vec();
     can_be_left_out.extend(others.iter().map(|id| format!("otherChain.{id}")));
     for (i, name) in left_out.iter().enumerate() {
         let known = can_be_left_out.iter().any(|allowed| allowed == name);
@@ -634,6 +617,7 @@ pub fn proofs(file: &Json) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::case::tests::{TempDir, sample};
+    use crate::leanvm::MESSAGE_SIZE;
     use crate::pop::{self, ChainId};
 
     fn checked(path: &Path) -> Result<usize, String> {
@@ -713,7 +697,7 @@ mod tests {
         let extra = dir.0.join("verify/valid/extra");
         fs::create_dir_all(&extra).unwrap();
         fs::copy(
-            dir.0.join("verify/valid/sum_133/data.yaml"),
+            dir.0.join("verify/valid/sum_147/data.yaml"),
             extra.join("data.yaml"),
         )
         .unwrap();
@@ -721,8 +705,8 @@ mod tests {
         fs::remove_dir_all(&extra).unwrap();
         assert_eq!(checked(&list), Ok(0));
 
-        fs::remove_dir_all(dir.0.join("verify/valid/sum_133")).unwrap();
-        assert!(checked(&list).unwrap_err().contains("sum_133"));
+        fs::remove_dir_all(dir.0.join("verify/valid/sum_147")).unwrap();
+        assert!(checked(&list).unwrap_err().contains("sum_147"));
     }
 
     /// What isn't a list, a directory of cases or a file of signatures is an error, and so is
@@ -811,12 +795,12 @@ mod tests {
 
         // The two digit sums, and the two halves of the root, under each other's name.
         let error = refused(|file| swap(file, "notCodeword", 0, 1));
-        assert!(error.starts_with("notCodeword[0] isn't sum132"), "{error}");
+        assert!(error.starts_with("notCodeword[0] isn't sum146"), "{error}");
         let error = refused(|file| {
-            *at(file, &["notCodeword", "0", "name"]) = Json::string("sum134");
-            *at(file, &["notCodeword", "1", "name"]) = Json::string("sum132");
+            *at(file, &["notCodeword", "0", "name"]) = Json::string("sum148");
+            *at(file, &["notCodeword", "1", "name"]) = Json::string("sum146");
         });
-        assert!(error.starts_with("notCodeword[0] isn't sum132"), "{error}");
+        assert!(error.starts_with("notCodeword[0] isn't sum146"), "{error}");
         let error = refused(|file| swap(file, "wrongRoot", 0, 1));
         assert!(error.starts_with("wrongRoot[0] isn't firstHalf"), "{error}");
         let error = refused(|file| {
@@ -839,10 +823,10 @@ mod tests {
         assert!(error.starts_with("wrongRoot[2] isn't zeroKey"), "{error}");
         let error = refused(|file| {
             let mut entry = at(file, &["wrongMessage", "0"]).clone();
-            *at(&mut entry, &["name"]) = Json::string("sum132");
+            *at(&mut entry, &["name"]) = Json::string("sum146");
             *at(file, &["notCodeword", "0"]) = entry;
         });
-        assert!(error.starts_with("notCodeword[0] isn't sum132"), "{error}");
+        assert!(error.starts_with("notCodeword[0] isn't sum146"), "{error}");
 
         // A wrong message under the name of another one, and the right message among them.
         let error = refused(|file| {
@@ -937,11 +921,6 @@ mod tests {
                 "notCodeword[1] has another verifies than leanVM's answer",
             ),
             (
-                &["twoLayer", "verifies"],
-                Json::Bool(true),
-                "twoLayer has another verifies than leanVM's answer",
-            ),
-            (
                 &["leafSeveralBits", "0", "verifies"],
                 Json::Bool(false),
                 "leafSeveralBits[0] has another verifies than leanVM's answer",
@@ -982,19 +961,6 @@ mod tests {
     fn what_a_file_lacks_is_named_and_has_a_reason() {
         let names =
             |names: &[&str]| Json::Array(names.iter().map(|name| Json::string(name)).collect());
-        let error = refused(|file| drop(remove(file, "twoLayer")));
-        assert_eq!(error, "twoLayer is there and left out, or neither");
-        let error = refused(|file| *at(file, &["leftOut"]) = names(&["twoLayer"]));
-        assert_eq!(error, "twoLayer is there and left out, or neither");
-        // The file is for the chain of the two-layer proof, so it can't leave it out and say so.
-        let error = refused(|file| {
-            drop(remove(file, "twoLayer"));
-            *at(file, &["leftOut"]) = names(&["twoLayer"]);
-        });
-        assert_eq!(
-            error,
-            "twoLayer is left out, or isn't, against the chain ID"
-        );
 
         fn pop(list: &'static str) -> impl FnOnce(&mut Json) {
             move |file: &mut Json| {
@@ -1006,7 +972,7 @@ mod tests {
         }
         assert_eq!(
             refused(pop("wrongMessage")),
-            "wrongMessage has no nextChainId"
+            "wrongMessage has no dirtyMessageTail"
         );
         let error = refused(pop("otherChain"));
         assert!(error.starts_with("otherChain has no 0x1020304"), "{error}");
@@ -1111,7 +1077,7 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        let other = format!("0x{}", "00".repeat(32));
+        let other = format!("0x{}", "00".repeat(MESSAGE_SIZE));
         fs::write(&file, text.replace(&message, &other)).unwrap();
         assert_eq!(checked(&file), Ok(1));
 

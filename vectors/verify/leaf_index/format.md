@@ -1,10 +1,10 @@
 # Test format: leanXMSS verification, another leaf index
 
-Check a signature of a 32-byte message under a public key.
+Check a signature of a 36-byte message under a public key.
 Every case here is a signature that verifies with another leaf index, and its output is `false`.
 
-The leaf index is the first 4 bytes of a signature, little-endian.
-It is in the address of every hash of a verification: the digest, each chain step, the leaf and each node of the path.
+The leaf index is the first 4 bytes of a signature, little-endian (`LE_32(e)`).
+Inside the message digest and FIPS 205 compressed addresses `ADRS^c`, it is encoded big-endian (`BE_32(e)`).
 A verifier that ignores a bit of it, or that reads its bytes in another order, accepts one of these cases.
 
 The format of a case, the kinds of key and where the cases come from are in [`valid/format.md`](../valid/format.md).
@@ -13,9 +13,9 @@ The format of a case, the kinds of key and where the cases come from are in [`va
 
 ```yaml
 input:
-  public_key: Bytes32 -- the public key
-  message: Bytes32 -- the message
-  signature: Bytes1556 -- the signature, with a changed leaf index
+  public_key: Bytes36 -- the public key
+  message: Bytes36 -- the message
+  signature: Bytes1894 -- the signature, with a changed leaf index
 output: bool -- whether the signature verifies, which is false in every case
 ```
 
@@ -34,7 +34,7 @@ The base leaves are 0, `0xffffffff` and `0xa5c37e19`, so each bit is changed fro
 ## Which check rejects them
 
 The index is hashed into the digest, so the digest changes with it.
-A digest is a codeword about once in 140,000, so every case here fails the codeword check, and it misses the root too.
+A digest is a codeword about once in 130,000, so every case here fails the codeword check, and it misses the root too.
 `cases.json` has both checks in `fails` for each one.
 
 A verifier that ignores a bit of the index in every hash accepts one of these cases.

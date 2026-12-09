@@ -11,13 +11,13 @@ use std::array;
 
 use crate::leanvm::{
     self, Answer, CHAINS, Digest, HEIGHT, KEY_SIZE, Key, LAST_POSITION, LeafIndex, MESSAGE_SIZE,
-    Message, N, PublicParam, SIGNATURE_SIZE, Signature, TARGET_SUM,
+    Message, N, SIGNATURE_SIZE, Signature, TARGET_SUM,
 };
 
 /// A check of a verification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Check {
-    /// The key and the message are 32 bytes, and the signature 1556.
+    /// The key and the message are 36 bytes, and the signature 1894.
     Size,
     /// The digits of the digest sum to `T`.
     Codeword,
@@ -39,7 +39,7 @@ impl Check {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trace {
     pub digest: Digest,
-    /// The 64 digits of the digest.
+    /// The 72 digits of the digest.
     pub digits: [u8; CHAINS],
     /// Their sum, which is `T` for a codeword.
     pub sum: usize,
@@ -62,17 +62,19 @@ impl Trace {
     }
 }
 
-/// The steps of a verification under the public parameter `param`. It compares nothing, so it
-/// has no root to reach.
-pub fn walk(param: &PublicParam, message: &Message, signature: &Signature) -> Trace {
+/// The steps of a verification under `key`. Both the root and the public parameter of `key`
+/// enter the message digest.
+pub fn walk(key: &Key, message: &Message, signature: &Signature) -> Trace {
     let e = signature.leaf;
-    let digest = leanvm::message_digest(param, e, &signature.randomizer, message);
+    let root = leanvm::root_of(key);
+    let param = leanvm::param_of(key);
+    let digest = leanvm::message_digest(&signature.randomizer, &param, &root, e, message);
     let digits = leanvm::digits(&digest);
     let ends = array::from_fn(|i| {
         let from = usize::from(digits[i]);
-        leanvm::chain(param, e, i, from, LAST_POSITION, signature.values[i])
+        leanvm::chain(&param, e, i, from, LAST_POSITION, signature.values[i])
     });
-    let leaf = leanvm::leaf_hash(param, e, &ends);
+    let leaf = leanvm::leaf_hash(&param, e, &ends);
 
     let mut nodes = [[0; N]; HEIGHT];
     let mut node = leaf;
@@ -84,7 +86,7 @@ pub fn walk(param: &PublicParam, message: &Message, signature: &Signature) -> Tr
         };
         // The index of the parent, in 64 bits: the last shift is by 32.
         let index = (u64::from(e) >> (level + 1)) as u32;
-        node = leanvm::node(param, level + 1, index, &children);
+        node = leanvm::node(&param, level + 1, index, &children);
         nodes[level] = node;
     }
 
@@ -136,11 +138,7 @@ pub fn explain(key: &[u8], message: &[u8], signature: &[u8]) -> Explained {
         };
     };
 
-    let trace = walk(
-        &leanvm::param_of(key),
-        message,
-        &Signature::from_bytes(signature),
-    );
+    let trace = walk(key, message, &Signature::from_bytes(signature));
     let mut fails = Vec::new();
     if !trace.codeword() {
         fails.push(Check::Codeword);
@@ -155,7 +153,7 @@ pub fn explain(key: &[u8], message: &[u8], signature: &[u8]) -> Explained {
     }
 }
 
-const _: () = assert!(KEY_SIZE == 32 && MESSAGE_SIZE == 32);
+const _: () = assert!(KEY_SIZE == 36 && MESSAGE_SIZE == 36);
 
 /// What `explain` finds in an input, after checking that its answer is the one of leanVM's
 /// `verify`. Every test of the generator that has an input goes through this.
@@ -173,7 +171,8 @@ pub fn agrees(key: &[u8], message: &[u8], signature: &[u8]) -> Explained {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytes::labeled;
+    use crate::build::{self, OneTimeKey, Pattern};
+    use crate::bytes::{labeled, labeled_message};
     use crate::leanvm::{PATH_AT, RANDOMIZER_AT, SecretKey, VALUES_AT};
 
     /// A signature at each of four leaves: where every node is a left child, where every node
@@ -183,7 +182,7 @@ mod tests {
             .into_iter()
             .map(|leaf| {
                 let secret = SecretKey::over(&labeled(&format!("explain {leaf}")), leaf..=leaf);
-                let message = labeled(&format!("explain message {leaf}"));
+                let message = labeled_message(&format!("explain message {leaf}"));
                 let signature = secret.sign(&message, leaf).to_bytes();
                 (secret.public_key(), message, signature)
             })
@@ -209,8 +208,9 @@ mod tests {
     }
 
     /// One changed bit in each part of the input, and what it fails. A change to what the digest
-    /// hashes fails the codeword, and then the root too, since the chains are walked by other
-    /// digits. A change to a chain value, a sibling or the root leaves the digest as it was.
+    /// hashes (leaf index, randomizer, message, root, parameter) fails the codeword, and then
+    /// the root too, since the chains are walked by other digits. A change to a chain value or
+    /// a sibling leaves the digest as it was.
     #[test]
     fn a_changed_bit_fails_the_check_of_its_part() {
         let both = vec![Check::Codeword, Check::Root];
@@ -228,7 +228,7 @@ mod tests {
                 changed[at] ^= 0x01;
                 assert_eq!(agrees(&key, &message, &changed).fails, root, "byte {at}");
             }
-            for at in [0, 31] {
+            for at in [0, MESSAGE_SIZE - 1] {
                 let mut changed = message;
                 changed[at] ^= 0x01;
                 assert_eq!(
@@ -237,16 +237,8 @@ mod tests {
                     "message {at}"
                 );
             }
-            for at in [0, N - 1] {
-                let mut changed = key;
-                changed[at] ^= 0x01;
-                assert_eq!(
-                    agrees(&changed, &message, &signature).fails,
-                    root,
-                    "key {at}"
-                );
-            }
-            for at in [N, KEY_SIZE - 1] {
+            // Both halves of the key (root and parameter) enter the message digest.
+            for at in [0, N - 1, N, KEY_SIZE - 1] {
                 let mut changed = key;
                 changed[at] ^= 0x01;
                 assert_eq!(
@@ -256,6 +248,27 @@ mod tests {
                 );
             }
         }
+        // A one-time key signed under a wrong root passes the codeword check and fails the root
+        // alone.
+        let (param, leaf) = (build::drawn("explain wrong root param"), 5);
+        let one_time = OneTimeKey::drawn("explain wrong root", &param, leaf);
+        let path = build::drawn_path("explain wrong root");
+        let mut wrong_root = one_time.root(&path);
+        wrong_root[0] ^= 1;
+        let key = leanvm::key_of(&wrong_root, &param);
+        let message = labeled_message("explain wrong root message");
+        let randomizer = build::search_randomizer(
+            &param,
+            &wrong_root,
+            leaf,
+            &message,
+            &build::drawn("explain wrong root r"),
+            Pattern::CODEWORD,
+        );
+        let sig = one_time
+            .sign_for(&wrong_root, &message, &randomizer, &path)
+            .to_bytes();
+        assert_eq!(agrees(&key, &message, &sig).fails, root);
     }
 
     /// A field of another size fails the size alone, and has no trace. The leaf index is read
@@ -266,12 +279,22 @@ mod tests {
         let size = vec![Check::Size];
         let longer = [&signature[..], &[0]].concat();
         for (key, message, signature, leaf) in [
-            (&key[..31], &message[..], &signature[..], Some(0xa5c3_7e19)),
-            (&key[..], &message[..31], &signature[..], Some(0xa5c3_7e19)),
+            (
+                &key[..KEY_SIZE - 1],
+                &message[..],
+                &signature[..],
+                Some(0xa5c3_7e19),
+            ),
+            (
+                &key[..],
+                &message[..MESSAGE_SIZE - 1],
+                &signature[..],
+                Some(0xa5c3_7e19),
+            ),
             (
                 &key[..],
                 &message[..],
-                &signature[..1555],
+                &signature[..SIGNATURE_SIZE - 1],
                 Some(0xa5c3_7e19),
             ),
             (&key[..], &message[..], &longer[..], Some(0xa5c3_7e19)),
@@ -294,13 +317,13 @@ mod tests {
     #[test]
     fn the_nodes_are_the_ones_of_leanvms_tree() {
         let secret = SecretKey::over(&labeled("explain tree"), 8..=15);
-        let param = leanvm::param_of(&secret.public_key());
+        let key = secret.public_key();
         let signed: Vec<_> = (8..=15)
             .map(|leaf| {
-                let message = labeled(&format!("explain tree message {leaf}"));
+                let message = labeled_message(&format!("explain tree message {leaf}"));
                 let signature = secret.sign(&message, leaf);
-                let trace = walk(&param, &message, &signature);
-                assert_eq!(trace.reached(), leanvm::root_of(&secret.public_key()));
+                let trace = walk(&key, &message, &signature);
+                assert_eq!(trace.reached(), leanvm::root_of(&key));
                 (signature, trace)
             })
             .collect();
@@ -327,7 +350,7 @@ mod tests {
     fn no_node_on_the_way_is_the_root() {
         let (key, message, signature) = signed().remove(2);
         let signature = Signature::from_bytes(&signature);
-        let trace = walk(&leanvm::param_of(&key), &message, &signature);
+        let trace = walk(&key, &message, &signature);
         assert_eq!(trace.reached(), leanvm::root_of(&key));
         let on_the_way = [&[trace.leaf][..], &trace.nodes[..HEIGHT - 1]].concat();
         assert!(on_the_way.iter().all(|node| *node != trace.reached()));

@@ -4,18 +4,19 @@
 //! families choose the leaves: one bit of the index, all but one, runs of ones from each end,
 //! patterns across the bytes, and drawn ones. Two families share a key over a range, for the
 //! cases that move parts between two signatures of one key. The built ones have no secret key:
-//! they have the bytes that a signer doesn't give, such as a field of zeros.
+//! they use `OneTimeKey` chain starts to produce bytes that a signer doesn't give, such as a
+//! field of zeros.
 
 use std::array;
 use std::collections::{BTreeMap, BTreeSet};
 use std::thread;
 
 use crate::build::{self, OneTimeKey, Pattern};
-use crate::bytes::labeled;
+use crate::bytes::{labeled, labeled_message};
 use crate::case::{Case, Kind, Meant, Vectors};
 use crate::leanvm::{
-    self, CHAINS, Digest, HEIGHT, LAST_POSITION, LeafIndex, Message, N, PublicParam, Randomizer,
-    SecretKey, Signature,
+    self, CHAINS, Digest, HEIGHT, LAST_POSITION, LeafIndex, MESSAGE_SIZE, Message, N, Randomizer,
+    SecretKey,
 };
 use crate::suites::{Base, Signed};
 use crate::threads::parallel;
@@ -91,7 +92,7 @@ impl Valid {
     }
 }
 
-/// Which of the 256 arms were taken: each of the 64 chains at each of the 4 digits. A verifier
+/// Which of the 288 arms were taken: each of the 72 chains at each of the 4 digits. A verifier
 /// with unrolled chains has code for each one.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Arms([[bool; LAST_POSITION + 1]; CHAINS]);
@@ -122,7 +123,7 @@ impl Arms {
 /// and the message.
 fn pruned(name: &str, leaf: LeafIndex) -> Signed {
     let secret = SecretKey::over(&labeled(&format!("valid {name} key")), leaf..=leaf);
-    let message = labeled(&format!("valid {name} message"));
+    let message = labeled_message(&format!("valid {name} message"));
     Signed {
         key: secret.public_key(),
         message,
@@ -130,14 +131,13 @@ fn pruned(name: &str, leaf: LeafIndex) -> Signed {
     }
 }
 
-/// A signature from chain values, before the search that makes its digest a codeword. The
-/// cases set the parts that they are about, and the rest stays as drawn.
+/// A signature built from `OneTimeKey` chain starts, before the search that makes its digest
+/// fit a pattern. Because the digest binds `root`, the root is computed from `one_time` and
+/// `path` before searching the randomizer or message.
 struct Draft {
-    param: PublicParam,
-    leaf: LeafIndex,
+    one_time: OneTimeKey,
     message: Message,
     randomizer: Randomizer,
-    values: [Digest; CHAINS],
     path: [Digest; HEIGHT],
 }
 
@@ -145,67 +145,67 @@ impl Draft {
     /// Every part drawn from the name of the case.
     fn drawn(name: &str, leaf: LeafIndex) -> Self {
         let label = format!("valid {name}");
+        let param = build::drawn(&format!("{label} parameter"));
         Self {
-            param: build::drawn(&format!("{label} parameter")),
-            leaf,
-            message: labeled(&format!("{label} message")),
+            one_time: OneTimeKey::drawn(&label, &param, leaf),
+            message: labeled_message(&format!("{label} message")),
             randomizer: build::drawn(&format!("{label} randomizer")),
-            values: build::drawn_values(&label),
             path: build::drawn_path(&label),
         }
     }
 
     /// The signature with the first randomizer from the draft's on that gives a codeword.
-    fn search_randomizer(mut self) -> Signed {
-        self.randomizer = build::search_randomizer(
-            &self.param,
-            self.leaf,
-            &self.message,
-            &self.randomizer,
-            Pattern::CODEWORD,
-        );
-        self.signed()
+    fn search_randomizer(self) -> Signed {
+        self.search_randomizer_with(Pattern::CODEWORD)
     }
 
-    /// The signature with the randomizer of the draft, and the first message from the draft's
-    /// on that gives a codeword. The search changes the second half of the message.
-    fn search_message(mut self) -> Signed {
-        self.message = build::search_message(
-            &self.param,
-            self.leaf,
+    /// The signature with the first randomizer from the draft's on whose digest fits `pattern`.
+    fn search_randomizer_with(self, pattern: Pattern) -> Signed {
+        let root = self.one_time.root(&self.path);
+        let randomizer = build::search_randomizer(
+            &self.one_time.param,
+            &root,
+            self.one_time.leaf,
             &self.message,
             &self.randomizer,
-            Pattern::CODEWORD,
+            pattern,
         );
-        self.signed()
-    }
-
-    /// The signature of the draft, under the key with the root that it reaches.
-    fn signed(self) -> Signed {
-        let signature = Signature {
-            leaf: self.leaf,
-            randomizer: self.randomizer,
-            values: self.values,
-            path: self.path,
-        };
+        let signature = self
+            .one_time
+            .sign_for(&root, &self.message, &randomizer, &self.path);
         Signed {
-            key: build::key_reached(&self.param, &self.message, &signature),
+            key: leanvm::key_of(&root, &self.one_time.param),
             message: self.message,
             signature,
         }
     }
-}
 
-/// The signature with another path, under the key with the root that it now reaches.
-fn with_path(signed: &Signed, path: [Digest; HEIGHT]) -> Signed {
-    let signature = Signature {
-        path,
-        ..signed.signature.clone()
-    };
-    Signed {
-        key: build::key_reached(&signed.param(), &signed.message, &signature),
-        message: signed.message,
-        signature,
+    /// The signature with the randomizer of the draft, and the first message from the draft's
+    /// on that gives a codeword. The search changes the second 18-byte half of the message.
+    fn search_message(self) -> Signed {
+        self.search_message_with(Pattern::CODEWORD)
+    }
+
+    /// The signature with the randomizer of the draft and the first message from the draft's on
+    /// whose digest fits `pattern`.
+    fn search_message_with(self, pattern: Pattern) -> Signed {
+        let root = self.one_time.root(&self.path);
+        let message = build::search_message(
+            &self.one_time.param,
+            &root,
+            self.one_time.leaf,
+            &self.message,
+            &self.randomizer,
+            pattern,
+        );
+        let signature = self
+            .one_time
+            .sign_for(&root, &message, &self.randomizer, &self.path);
+        Signed {
+            key: leanvm::key_of(&root, &self.one_time.param),
+            message,
+            signature,
+        }
     }
 }
 
@@ -290,7 +290,7 @@ pub fn add(vectors: &mut Vectors) -> Valid {
         add(vectors, &mut valid, family, name, Kind::Pruned, signed);
     }
 
-    // Leaf 0, where a proof of possession is, until each of the 64 chains was at each of the 4
+    // Leaf 0, where a proof of possession is, until each of the 72 chains was at each of the 4
     // digits there. A candidate that takes no new arm isn't kept.
     let mut taken = Arms::default();
     taken.take(&valid.get(&leaf_name(0)).signed.trace().digits);
@@ -322,7 +322,7 @@ pub fn add(vectors: &mut Vectors) -> Valid {
     let secret = range_key.join().unwrap();
     let leaves: Vec<(usize, LeafIndex)> = range_leaves().into_iter().enumerate().collect();
     let signed = parallel(&leaves, |(i, leaf)| {
-        let message = labeled(&format!("valid range_{i:02} message"));
+        let message = labeled_message(&format!("valid range_{i:02} message"));
         Signed {
             key: secret.public_key(),
             message,
@@ -339,7 +339,7 @@ pub fn add(vectors: &mut Vectors) -> Valid {
     let secret = SecretKey::over(&labeled("valid top_split key"), TOP_SPLIT[0]..=TOP_SPLIT[1]);
     for (i, leaf) in TOP_SPLIT.into_iter().enumerate() {
         let name = format!("top_split_{i}");
-        let message = labeled(&format!("valid {name} message"));
+        let message = labeled_message(&format!("valid {name} message"));
         let signed = Signed {
             key: secret.public_key(),
             message,
@@ -352,6 +352,7 @@ pub fn add(vectors: &mut Vectors) -> Valid {
     // index is zeros too, and the ones of `0xff` at the last leaf.
     let (zeros, ones): (Digest, Digest) = ([0x00; N], [0xff; N]);
     let (first, last, mixed) = (BASE_LEAVES[0], BASE_LEAVES[1], BASE_LEAVES[2]);
+    let end_chains_zero = Pattern::CODEWORD.with_digit(0, 0).with_digit(CHAINS - 1, 0);
     let unusual: Vec<(&str, Signed)> = vec![
         ("randomizer_zeros", {
             let mut draft = Draft::drawn("randomizer_zeros", first);
@@ -365,18 +366,20 @@ pub fn add(vectors: &mut Vectors) -> Valid {
         }),
         ("message_zeros", {
             let mut draft = Draft::drawn("message_zeros", first);
-            draft.message = [0x00; 32];
+            draft.message = [0x00; MESSAGE_SIZE];
             draft.search_randomizer()
         }),
         ("message_ones", {
             let mut draft = Draft::drawn("message_ones", last);
-            draft.message = [0xff; 32];
+            draft.message = [0xff; MESSAGE_SIZE];
             draft.search_randomizer()
         }),
         ("chain_values_zeros", {
+            // Every chain start is zeros, and chains 0 and 71 (plus any other digit-0 chain)
+            // are opened at digit 0 so their signature values are 18 zero bytes.
             let mut draft = Draft::drawn("chain_values_zeros", first);
-            draft.values = [zeros; CHAINS];
-            draft.search_randomizer()
+            draft.one_time.starts = [zeros; CHAINS];
+            draft.search_randomizer_with(end_chains_zero)
         }),
         ("siblings_zeros", {
             let mut draft = Draft::drawn("siblings_zeros", first);
@@ -390,36 +393,36 @@ pub fn add(vectors: &mut Vectors) -> Valid {
         }),
         ("siblings_equal_to_nodes", {
             // Each sibling is the node that it is hashed with, from the leaf up.
-            let signed = Draft::drawn("siblings_equal_to_nodes", mixed).search_randomizer();
-            let (param, leaf) = (signed.param(), signed.leaf());
-            let mut node = signed.trace().leaf;
-            let path = array::from_fn(|level| {
+            let mut draft = Draft::drawn("siblings_equal_to_nodes", mixed);
+            let (param, leaf) = (draft.one_time.param, draft.one_time.leaf);
+            let mut node = draft.one_time.leaf_hash();
+            draft.path = array::from_fn(|level| {
                 let sibling = node;
                 let index = (u64::from(leaf) >> (level + 1)) as u32;
                 node = leanvm::node(&param, level + 1, index, &[sibling, sibling]);
                 sibling
             });
-            with_path(&signed, path)
+            draft.search_randomizer()
         }),
         ("parameter_zeros", {
             let mut draft = Draft::drawn("parameter_zeros", first);
-            draft.param = zeros;
+            draft.one_time.param = zeros;
             draft.search_randomizer()
         }),
         ("parameter_ones", {
             let mut draft = Draft::drawn("parameter_ones", last);
-            draft.param = ones;
+            draft.one_time.param = ones;
             draft.search_randomizer()
         }),
         ("all_ones", {
-            // Every field but the message, and the root that follows from the rest. With the
-            // message at `0xff` too the digest is fixed, and it isn't a codeword.
+            // Parameter, leaf index, randomizer, all 32 siblings and all chain starts are
+            // `0xff`, with chains 0 and 71 (plus any other digit-0 chain) opened at digit 0.
             let mut draft = Draft::drawn("all_ones", last);
-            draft.param = ones;
+            draft.one_time.param = ones;
+            draft.one_time.starts = [ones; CHAINS];
             draft.randomizer = ones;
-            draft.values = [ones; CHAINS];
             draft.path = [ones; HEIGHT];
-            draft.search_message()
+            draft.search_message_with(end_chains_zero)
         }),
     ];
     for (name, signed) in unusual {
@@ -439,15 +442,20 @@ pub fn add(vectors: &mut Vectors) -> Valid {
         ("root_first_byte_zero", 0, N - 1),
         ("root_last_byte_zero", N - 1, 0),
     ] {
-        let signed = Draft::drawn(name, first).search_randomizer();
-        let signed = (0..)
-            .map(|attempt| {
-                let mut path = signed.signature.path;
-                path[HEIGHT - 1] = build::drawn(&format!("valid {name} last sibling {attempt}"));
-                with_path(&signed, path)
+        let mut draft = Draft::drawn(name, first);
+        let (_, nodes) = draft.one_time.path_trace(&draft.path);
+        let below = nodes[HEIGHT - 2];
+        let param = draft.one_time.param;
+        let last_sibling = (0..)
+            .map(|attempt| build::drawn(&format!("valid {name} last sibling {attempt}")))
+            .find(|sibling| {
+                let root = leanvm::node(&param, HEIGHT, 0, &[below, *sibling]);
+                root[zero] == 0 && root[other] != 0
             })
-            .find(|signed| signed.key[zero] == 0 && signed.key[other] != 0)
             .unwrap();
+        draft.path[HEIGHT - 1] = last_sibling;
+        let signed = draft.search_randomizer();
+        assert!(signed.key[zero] == 0 && signed.key[other] != 0);
         add(
             vectors,
             &mut valid,
@@ -458,20 +466,11 @@ pub fn add(vectors: &mut Vectors) -> Valid {
         );
     }
 
-    // A digest with a byte of `0x40`: the last of its four digits is 1 and the other three are
-    // 0. A verifier that reads the digits of a byte with masks can go wrong on one value of the
-    // byte and on no other, and this is the value that no signed case has. Such a codeword is
-    // one digest in 69 million.
+    // A digest with a byte of `0x40`: in MSB-first `base_2b`, its first digit is 1 and the
+    // other three are 0.
     let name = "digest_byte_40";
-    let mut draft = Draft::drawn(name, first);
-    draft.randomizer = build::search_randomizer(
-        &draft.param,
-        draft.leaf,
-        &draft.message,
-        &draft.randomizer,
-        Pattern::CODEWORD.with_byte(0x40),
-    );
-    let signed = draft.signed();
+    let signed =
+        Draft::drawn(name, first).search_randomizer_with(Pattern::CODEWORD.with_byte(0x40));
     assert!(signed.trace().digest.contains(&0x40));
     add(
         vectors,
@@ -490,14 +489,15 @@ pub fn add(vectors: &mut Vectors) -> Valid {
         let param = build::drawn(&format!("{label} parameter"));
         let one_time = OneTimeKey::drawn(&label, &param, leaf);
         let path = build::drawn_path(&label);
-        let message = labeled(&format!("{label} message"));
+        let root = one_time.root(&path);
+        let message = labeled_message(&format!("{label} message"));
         let first = build::drawn(&format!("{label} randomizer"));
         let randomizer =
-            build::search_randomizer(&param, leaf, &message, &first, Pattern::CODEWORD);
+            build::search_randomizer(&param, &root, leaf, &message, &first, Pattern::CODEWORD);
         let signed = Signed {
-            key: one_time.key(&path),
+            key: leanvm::key_of(&root, &param),
             message,
-            signature: one_time.sign(&message, &randomizer, &path),
+            signature: one_time.sign_for(&root, &message, &randomizer, &path),
         };
         add(
             vectors,
@@ -510,23 +510,12 @@ pub fn add(vectors: &mut Vectors) -> Valid {
         valid.one_time.insert(name, one_time);
     }
 
-    // The siblings of a signed signature drawn again, under the root that they now reach. The
-    // `root` suite has the same signature under the root of its key, which rejects it.
-    for base in valid.bases().map(Base::clone) {
-        let name = format!("siblings_filled_again_{}", base.name());
-        let signed = with_path(&base.signed, build::drawn_path(&format!("valid {name}")));
-        let input = signed.input();
-        let case = Case::new(
-            SUITE,
-            "refilled",
-            &name,
-            Kind::Built,
-            Meant::Verifies,
-            input,
-        );
-        let case = case.based_on(&base.case);
-        vectors.add(case.clone());
-        assert!(valid.cases.insert(name, Base::of(case)).is_none());
+    // Built with fresh drawn siblings under the root that they reach, paired conceptually with
+    // `root/refilled` which carries a fresh path under an older root.
+    for leaf in BASE_LEAVES {
+        let name = format!("siblings_filled_again_{}", leaf_name(leaf));
+        let signed = Draft::drawn(&name, leaf).search_randomizer();
+        add(vectors, &mut valid, "refilled", &name, Kind::Built, signed);
     }
 
     // Every arm is also taken at the other leaves.

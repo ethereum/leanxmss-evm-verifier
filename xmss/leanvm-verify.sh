@@ -15,9 +15,8 @@
 # generator signs with. Another commit can be given, to try a newer leanVM before following it.
 #
 # It needs `lake`, which elan installs with the Lean toolchain that the statement names at that
-# commit. The statement imports Mathlib and VCVio. Mathlib comes built, from its cache, and
-# VCVio is compiled here, which takes minutes. So the build is in xmss/leanvm-verify/build, or
-# in $LEANVM_VERIFY_BUILD, and stays there for the next run. It takes 8 GB, most of them Mathlib.
+# commit. The statement has no external packages, so the build is small and stays in
+# xmss/leanvm-verify/build, or in $LEANVM_VERIFY_BUILD, for the next run.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -41,8 +40,8 @@ mapfile -t dirs < <(grep -o '"path": "[^"]*"' "$vectors/cases.json" | cut -d'"' 
 [[ ${#dirs[@]} -gt 0 ]] || die "no cases in $vectors/cases.json"
 dirs=("${dirs[@]/#/$vectors/}")
 
-# The statement and `fast_fields`, which it requires by path, from one archive of leanVM at
-# that commit. Retried, so that a transient network error does not fail CI.
+# The statement, from one archive of leanVM at that commit. Retried, so that a transient network
+# error does not fail CI.
 mkdir -p "$build"
 if [[ ! -f $build/leanvm/COMMIT || $(<"$build/leanvm/COMMIT") != "$commit" ]]; then
   work=$(mktemp -d)
@@ -53,7 +52,7 @@ if [[ ! -f $build/leanvm/COMMIT || $(<"$build/leanvm/COMMIT") != "$commit" ]]; t
   tar -xzf "$work/leanvm.tar.gz" -C "$work/src" --strip-components=1
   rm -rf "$build/leanvm" "$build/lake-manifest.json"
   mkdir -p "$build/leanvm/formal"
-  mv "$work/src/formal/Statement" "$work/src/formal/fast_fields" "$build/leanvm/formal/"
+  mv "$work/src/formal/Statement" "$build/leanvm/formal/"
   echo "$commit" >"$build/leanvm/COMMIT"
 fi
 statement=$build/leanvm/formal/Statement
@@ -63,18 +62,15 @@ cp "$here/leanvm-verify/lakefile.toml" "$here/leanvm-verify/VerifyCases.lean" "$
 cp "$statement/lean-toolchain" "$build/lean-toolchain"
 cd "$build"
 
-# Lake takes the revision of every package from the manifest of the statement, and writes them
-# to the manifest of this project, which is checked here.
+# Lake takes the revision of any package from the manifest of the statement, and writes them to
+# the manifest of this project, which is checked here.
 [[ -f lake-manifest.json ]] || lake -q update >/dev/null
-revisions() { grep -o '"rev": "[0-9a-f]*"' "$1" | sort; }
+revisions() { (grep -o '"rev": "[0-9a-f]*"' "$1" || true) | sort; }
 diff <(revisions "$statement/lake-manifest.json") <(revisions lake-manifest.json) >/dev/null ||
   die "the packages aren't at the revisions of the statement's lake-manifest.json"
 
-# Mathlib's cache has what Lean compiled of it, so only VCVio and the packages that it requires
-# are compiled here, the first time.
-lake -q exe cache get >/dev/null
-lake -q build VerifyCases
+lake -q build verify-cases
 
 echo "leanVM's statement at $commit, with $(<lean-toolchain):"
-lake env lean --run VerifyCases.lean "${dirs[@]}" "$vectors/leanxmss_pop.json"
+lake -q exe --no-build verify-cases "${dirs[@]}" "$vectors/leanxmss_pop.json"
 echo "it gives the output of every case and the answer of every signature"

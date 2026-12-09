@@ -2,17 +2,20 @@
 pragma solidity 0.8.38;
 
 /// @title LeanXmss
-/// @notice Verifier for leanXMSS: one tree of height 32 over WOTS+C one-time keys (64 chains of 4
-///         positions, target sum 133), on Keccak-256 truncated to 16 bytes.
+/// @notice Verifier for leanXMSS: one tree of height 32 over WOTS+C one-time keys (72 chains of 4
+///         positions, target sum 147), on Keccak-256 truncated to 18 bytes.
 /// @dev This file is generated: edit `scripts/LeanXmss.sol.template` and run
 ///      `scripts/generate-verifier.py`. `test/helpers/LeanXmssReference.sol` is the same
 ///      verifier written with loops, which is easier to read against the spec.
-///      The spec is leanVM's, at the release `bindings-v0.21.0` (`a40855fd`): the note in
-///      `doc/lean_xmss`, and its statement in `formal/Statement/LeanXmss.lean`.
-///      Public key: root (16) ‖ public parameter P (16). Signature: leaf index (u32 LE) ‖
-///      randomizer (16) ‖ 64 chain values (1024) ‖ 32 siblings (512).
-///      93 KECCAK256 calls.
+///      The spec is leanVM's, at the release `bindings-v0.23.0-beta.2` (`f0e952ad`): the note in
+///      `doc/lean_xmss/main.tex`, and its statement in `formal/Statement/LeanXmss.lean`.
+///      Public key: root (18) ‖ public parameter P (18), 36 bytes. Message: 36 bytes.
+///      Signature: leaf index (u32 LE) ‖ randomizer (18) ‖ 72 chain values (1296) ‖
+///      32 siblings (576), 1894 bytes.
+///      103 KECCAK256 calls.
 library LeanXmss {
+    uint256 internal constant KEY_LENGTH = {{KEY_LENGTH}};
+    uint256 internal constant MESSAGE_LENGTH = {{MESSAGE_LENGTH}};
     uint256 internal constant SIGNATURE_LENGTH = {{SIGNATURE_LENGTH}};
 
     /// @notice Where the memory that `verify` works in ends. It starts at zero.
@@ -35,51 +38,65 @@ library LeanXmss {
     }
 
     /// @notice Verify `signature` over `message` against `publicKey`, at the leaf index the
-    ///         signature carries. False for a signature of the wrong length.
-    /// @dev The hashes are 4.1k of its gas, so the code is written to do little else: the chains
+    ///         signature carries. False for a public key, message, or signature of the wrong
+    ///         length.
+    /// @dev The hashes are 4.8k of its gas, so the code is written to do little else: the chains
     ///      and the path levels are unrolled, and it works at fixed memory addresses.
-    function verify(bytes32 publicKey, bytes32 message, bytes calldata signature)
+    function verify(bytes calldata publicKey, bytes calldata message, bytes calldata signature)
         internal
         pure
         returns (bool ok)
     {
-        if (signature.length != SIGNATURE_LENGTH) return false;
+        if (
+            publicKey.length != KEY_LENGTH || message.length != MESSAGE_LENGTH
+                || signature.length != SIGNATURE_LENGTH
+        ) return false;
         assembly {
-            // A hash input starts with the word `P | A`: the public parameter, then the address
-            // `[lo:4 | hi:3 | t + 32 step:1 | zero:8]`, the fields little-endian. In that word,
-            // `lo` sits at bit 96, the level (the low byte of `hi`) at bit 88, the type at bit 64
-            // and the step at bit 69. A hash value is 16 bytes, kept in the high half of a word.
+            // Every tweakable hash input starts with 40 bytes `P ‖ ADRS^c`:
+            // - Word 0 (`+0x00`, 32 bytes): `P (18) ‖ layer=0 (1) ‖ tree=0 (8) ‖ typ (1) ‖ keypair (4)`,
+            //   so `typ` sits at bit 32 (0 = chain, 1 = leaf, 2 = tree) and `keypair = BE_32(e)` at
+            //   bits 0..31 (0 for tree).
+            // - Word 1 (`+0x20`, first 8 bytes): `BE_32(word2) ‖ BE_32(word3)`:
+            //   - chain step: `BE_32(chain) ‖ BE_32(position)`
+            //   - leaf:       `0 ‖ 0`
+            //   - tree node:  `BE_32(level) ‖ BE_32(e >> level)`
+            // A hash value is 18 bytes, kept in the high 18 bytes of a word.
             //
             // Memory, with every offset a constant:
-            //   {{X}}      X: the input of a chain step that leaves position 2. Also the digest's
-            //          input, and a path node's at an odd level.
-            //   {{Y}}   Y: the input of a step that leaves position 1, and a path node's at an
-            //          even level.
-            //   {{Z}}   Z: the input of a step that leaves position 0.
-            //   {{LEAF}}  The leaf's input: its address word, then the 64 chain ends from {{BODY}}.
-            //   {{BODY}}  The signature after its leaf index, copied once: the randomizer, the chain
-            //          values from {{VALUES}} and the siblings from {{SIBLINGS}}, up to {{END}}.
+            //   {{X}}      X: 122-byte digest input (`0x00..0x7a`, never reaches `0x80`); then the
+            //          58-byte input of a chain step leaving position 2, and a 76-byte path node at
+            //          an odd level.
+            //   {{Y}}   Y: the 58-byte input of a step leaving position 1, and a 76-byte path node
+            //          at an even level.
+            //   {{Z}}   Z: the 58-byte input of a step leaving position 0.
+            //   {{LEAF}}  The 1336-byte leaf input: word 0 at {{LEAF}}, 8 zero bytes at {{LEAF_ZERO}}, then
+            //          the 72 chain ends from {{BODY}}.
+            //   {{BODY}}  The signature after its leaf index, copied once inside `isCodeword`: the
+            //          randomizer, the 72 chain values from {{VALUES}} and the 32 siblings from
+            //          {{SIBLINGS}}, up to {{END}}.
             // Fixed addresses aren't memory-safe as Solidity defines it, so the block isn't marked
-            // as such. It saves what the caller allocated from 0x80 and puts it back, with the free
-            // memory pointer, which the hash inputs at 0 run over.
+            // as such. Before `isCodeword` only `0x00..0x7a` is written; once `isCodeword` passes,
+            // caller memory from `0x80` to {{END}} is saved and restored. `0x40` (free memory
+            // pointer) and `0x60` (Solidity's zero slot) are always restored at the end.
             //
-            // MSTORE writes a hash value with the 16 bytes that follow it in its word, and the
-            // layout is chosen so that those land where they don't matter:
-            // - A step's input is `P | A`, the value and the chain index. The step's address only
-            //   depends on the position, hence one buffer per position, whose `P | A` is written
-            //   once. A step writes the value and then the index over what came with the value.
-            // - A chain's end goes 16 bytes below where its value was, and the chains are done in
-            //   order. What comes with an end then lands on the value that chain just read, and
-            //   the leaf's input ends up where the signature was, without a copy.
-            // - A path node is hashed from one buffer into the other, so its two children can be
-            //   written in either order.
-            // The last sibling is read with the 16 bytes after {{END}}, which no hash takes.
+            // MSTORE writes an 18-byte value with the 14 bytes that follow it in its word, and the
+            // layout is chosen so those land where they don't matter:
+            // - Each chain step buffer holds `P ‖ ADRS^c` with its position fixed once; each step
+            //   writes the chain byte with MSTORE8 at `+0x23` and `v` with MSTORE at `+0x28`,
+            //   whose trailing 14 bytes land past the 58-byte hash length.
+            // - A chain's end goes 18 bytes below where its value was (`BODY + 18*i` vs
+            //   `VALUES + 18*i`), in order. The 32-byte MSTORE stops 4 bytes before chain `i + 1`
+            //   and 4 bytes before {{SIBLINGS}}, so the leaf input ends up in place with no copy.
+            // - A path node hashes from one buffer into the other, writing word 1 at `+0x20`
+            //   (whose spilled bits at `+0x28..+0x2c` are overwritten by the left child), left at
+            //   `+0x28`, and right at `+0x3a`.
+            // The last sibling is read with the 14 bytes after {{END}}, which no hash takes.
 
 {{IS_CODEWORD}}
 
-            /// Writes the 64 chain ends over the signature, from {{BODY}}. `digits` is the digest
-            /// as the big-endian number its bytes read as, so chain `i` has its digit in byte
-            /// `i / 4`, which is at bit `120 - 8 * (i / 4)`, shifted by `2 * (i % 4)`.
+            /// Writes the 72 chain ends over the signature, from {{BODY}}. `digits` holds the
+            /// 18-byte digest in its low 144 bits, big-endian, so chain `i` (MSB-first `base_2b`)
+            /// has its 2-bit digit at bit `142 - 2 * i`.
             ///
             /// A chain starts at its digit and ends at position 3, so it takes 3 minus the digit
             /// steps. The tests go from the most frequent digit to the least: 3, then 2, then 1
@@ -90,74 +107,88 @@ library LeanXmss {
 {{CHAINS}}
             }
 
-            /// The root that `node` and the siblings at {{SIBLINGS}} reach. `tree` is `P | A` with the
-            /// tree type. `index` has the leaf index's four bytes as they are in the signature,
-            /// in the place of `lo`, with ones in the 24 bits below the level.
-            ///
-            /// A level's node has the index shifted right by the level, little-endian. Each of
-            /// its bytes takes the high bits of one byte of the leaf index and the low bits of
-            /// the next, which are two shifts of `index` and a mask on each. A level that is a
-            /// multiple of 8 takes whole bytes, with one shift. From level 25 on only the last
-            /// byte of the leaf index is left, with one shift too, and at level 32 nothing is.
-            /// One of the shifts is to the left by 8 to 24 bits, so it brings the ones over the
-            /// level and its mask writes the level too.
-            ///
-            /// A bit of the leaf index says whether the node is the right child. Bit `j` is bit
-            /// `j % 8` of byte `j / 8`.
-            function pathRoot(tree, index, node) -> root {
+            /// The root that `node` and the siblings at {{SIBLINGS}} reach. `tree` is word 0 of
+            /// `P ‖ ADRS^c` with the tree type (`typ = 2`, `keypair = 0`), constant across all 32
+            /// levels. `e` is the uint32 leaf index.
+            function pathRoot(tree, e, node) -> root {
+                mstore({{X}}, tree)
+                mstore({{Y}}, tree)
+                let idx192 := shl(192, e)
 {{PATH}}
-                root := keccak256({{Y}}, 0x40)
+                root := keccak256({{Y}}, {{NODE_LENGTH}})
             }
 
             /// `pathRoot` for a leaf index of zero, which is the one of a proof of possession:
-            /// every node is a left child with `lo` zero, so only the level changes in `P | A`.
+            /// every node is a left child with `tree_index` zero, so only the level byte changes.
             function pathRootAtZero(tree, node) -> root {
-                mstore(0, tree)
+                mstore({{X}}, tree)
+                mstore({{X_ADDR}}, 0)
                 mstore({{Y}}, tree)
+                mstore({{Y_ADDR}}, 0)
 {{PATH_AT_ZERO}}
-                root := keccak256({{Y}}, 0x40)
+                root := keccak256({{Y}}, {{NODE_LENGTH}})
             }
 
             let free := mload(0x40)
-            let saved := free
-            if gt(free, 0x80) {
-                if lt(saved, {{END}}) { saved := {{END}} }
-                mcopy(saved, 0x80, {{SAVED_LENGTH}})
-            }
-
+            let pk := publicKey.offset
+            let pkRoot := calldataload(pk)
+            // `publicKey[4:36]` puts `P` (bytes 18..36) in the low 18 bytes, so `shl(112, ...)`
+            // left-aligns `P` and clears the low 14 bytes without reading past `publicKey`.
+            let param := shl(112, calldataload(add(pk, 4)))
             let sig := signature.offset
-            let param := shl(128, publicKey)
-            // The leaf index is little-endian in the signature and in `lo`, so its bytes are
-            // never swapped.
-            let index := and(shr(128, calldataload(sig)), {{LO_MASK}})
-            // `P | A` with `lo`, which every address but a path node's has.
-            let pa := or(param, index)
+            let le := shr(224, calldataload(sig))
+            let e :=
+                or(
+                    or(shl(24, and(le, 0xff)), shl(8, and(le, 0xff00))),
+                    or(and(shr(8, le), 0xff00), shr(24, le))
+                )
 
-            calldatacopy({{BODY}}, add(sig, {{INDEX_LENGTH}}), {{BODY_LENGTH}})
-            mstore(0, or(pa, {{DIGEST_TYPE}}))
-            mstore(0x20, message)
-            mstore(0x40, mload({{BODY}}))
-            let digits := shr(128, keccak256(0, 0x50))
+            // 122-byte digest input at `0x00..0x7a`:
+            // `R (18) ‖ P (18) ‖ root (18) ‖ FRAME (28) ‖ M (36) ‖ BE_32(e) (4)`.
+            mstore(0, calldataload(add(sig, {{INDEX_LENGTH}})))
+            mstore(0x12, param)
+            mstore(0x24, pkRoot)
+            mstore(0x36, {{FRAME}})
+            let m := message.offset
+            mstore(0x52, calldataload(m))
+            mstore(0x5a, or(shl(32, calldataload(add(m, 4))), e))
+            let digits := shr(112, keccak256(0, {{DIGEST_LENGTH}}))
+
             if isCodeword(digits) {
-                mstore(0, or(pa, {{STEP2}}))
-                mstore({{Y}}, or(pa, {{STEP1}}))
-                mstore({{Z}}, or(pa, {{STEP0}}))
-                mstore({{LEAF}}, or(pa, {{LEAF_TYPE}}))
+                let saved := free
+                if gt(free, 0x80) {
+                    if lt(saved, {{END}}) { saved := {{END}} }
+                    mcopy(saved, 0x80, {{SAVED_LENGTH}})
+                }
+
+                // Zero `0x140..0x148` before copying the signature body to {{BODY}}.
+                mstore({{LEAF_ZERO}}, 0)
+                calldatacopy({{BODY}}, add(sig, {{INDEX_LENGTH}}), {{BODY_LENGTH}})
+
+                let pChain := or(param, e)
+                mstore({{X}}, pChain)
+                mstore({{X_ADDR}}, {{STEP2}})
+                mstore({{Y}}, pChain)
+                mstore({{Y_ADDR}}, {{STEP1}})
+                mstore({{Z}}, pChain)
+                mstore({{Z_ADDR}}, 0)
+                mstore({{LEAF}}, or(pChain, {{LEAF_TYPE}}))
+
                 chainEnds(digits)
                 let leaf := keccak256({{LEAF}}, {{LEAF_LENGTH}})
 
                 let tree := or(param, {{TREE}})
                 let root
-                switch index
+                switch e
                 case 0 { root := pathRootAtZero(tree, leaf) }
-                default {
-                    root := pathRoot(tree, or(index, {{LEVEL_ONES}}), leaf)
-                }
-                ok := iszero(shr(128, xor(root, publicKey)))
+                default { root := pathRoot(tree, e, leaf) }
+                ok := iszero(shr(112, xor(root, pkRoot)))
+
+                if gt(free, 0x80) { mcopy(0x80, saved, {{SAVED_LENGTH}}) }
             }
 
-            if gt(free, 0x80) { mcopy(0x80, saved, {{SAVED_LENGTH}}) }
             mstore(0x40, free)
+            mstore(0x60, 0)
         }
     }
 }

@@ -76,7 +76,7 @@
       "leaf": 2781052441,
       "key": "full",
       "output": false,
-      "fails": ["root"],
+      "fails": ["codeword", "root"],
       "base": "leanvm/xmss/verify/verify_valid"
     },
     {
@@ -100,7 +100,7 @@
       "base": "leanvm/xmss/verify/verify_valid"
     },
     {
-      "path": "leanvm/xmss/verify/verify_reject_digit_sum_132",
+      "path": "leanvm/xmss/verify/verify_reject_digit_sum_146",
       "suite": "leanvm",
       "family": "digit_sum",
       "leaf": 2781052441,
@@ -110,7 +110,7 @@
       "base": "leanvm/xmss/verify/verify_valid"
     },
     {
-      "path": "leanvm/xmss/verify/verify_reject_digit_sum_134",
+      "path": "leanvm/xmss/verify/verify_reject_digit_sum_148",
       "suite": "leanvm",
       "family": "digit_sum",
       "leaf": 2781052441,
@@ -2178,8 +2178,7 @@
       "leaf": 0,
       "key": "built",
       "output": true,
-      "fails": [],
-      "base": "verify/valid/leaf_00000000"
+      "fails": []
     },
     {
       "path": "verify/valid/siblings_filled_again_leaf_ffffffff",
@@ -2188,8 +2187,7 @@
       "leaf": 4294967295,
       "key": "built",
       "output": true,
-      "fails": [],
-      "base": "verify/valid/leaf_ffffffff"
+      "fails": []
     },
     {
       "path": "verify/valid/siblings_filled_again_leaf_a5c37e19",
@@ -2198,8 +2196,7 @@
       "leaf": 2781052441,
       "key": "built",
       "output": true,
-      "fails": [],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": []
     },
     {
       "path": "verify/leaf_index/bit_00_leaf_00000000",
@@ -3172,7 +3169,7 @@
       "base": "verify/valid/leaf_01020304"
     },
     {
-      "path": "verify/codeword/sum_132_leaf_00000000",
+      "path": "verify/codeword/sum_146_leaf_00000000",
       "suite": "codeword",
       "family": "off_by_one",
       "leaf": 0,
@@ -3181,7 +3178,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_132_leaf_ffffffff",
+      "path": "verify/codeword/sum_146_leaf_ffffffff",
       "suite": "codeword",
       "family": "off_by_one",
       "leaf": 4294967295,
@@ -3190,7 +3187,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_132_leaf_a5c37e19",
+      "path": "verify/codeword/sum_146_leaf_a5c37e19",
       "suite": "codeword",
       "family": "off_by_one",
       "leaf": 2781052441,
@@ -3199,7 +3196,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_134_leaf_00000000",
+      "path": "verify/codeword/sum_148_leaf_00000000",
       "suite": "codeword",
       "family": "off_by_one",
       "leaf": 0,
@@ -3208,7 +3205,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_134_leaf_ffffffff",
+      "path": "verify/codeword/sum_148_leaf_ffffffff",
       "suite": "codeword",
       "family": "off_by_one",
       "leaf": 4294967295,
@@ -3217,7 +3214,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_134_leaf_a5c37e19",
+      "path": "verify/codeword/sum_148_leaf_a5c37e19",
       "suite": "codeword",
       "family": "off_by_one",
       "leaf": 2781052441,
@@ -3226,7 +3223,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_135_leaf_00000000",
+      "path": "verify/codeword/sum_145_leaf_00000000",
       "suite": "codeword",
       "family": "bit_of_sum",
       "leaf": 0,
@@ -3235,7 +3232,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_135_leaf_a5c37e19",
+      "path": "verify/codeword/sum_145_leaf_a5c37e19",
       "suite": "codeword",
       "family": "bit_of_sum",
       "leaf": 2781052441,
@@ -3244,7 +3241,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_129_leaf_00000000",
+      "path": "verify/codeword/sum_151_leaf_00000000",
       "suite": "codeword",
       "family": "bit_of_sum",
       "leaf": 0,
@@ -3253,7 +3250,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_129_leaf_a5c37e19",
+      "path": "verify/codeword/sum_151_leaf_a5c37e19",
       "suite": "codeword",
       "family": "bit_of_sum",
       "leaf": 2781052441,
@@ -3262,7 +3259,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_141_leaf_00000000",
+      "path": "verify/codeword/sum_155_leaf_00000000",
       "suite": "codeword",
       "family": "bit_of_sum",
       "leaf": 0,
@@ -3271,9 +3268,63 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_141_leaf_a5c37e19",
+      "path": "verify/codeword/sum_155_leaf_a5c37e19",
       "suite": "codeword",
       "family": "bit_of_sum",
+      "leaf": 2781052441,
+      "key": "built",
+      "output": false,
+      "fails": ["codeword"]
+    },
+    {
+      "path": "verify/codeword/sum_131_leaf_00000000",
+      "suite": "codeword",
+      "family": "bit_of_sum",
+      "leaf": 0,
+      "key": "built",
+      "output": false,
+      "fails": ["codeword"]
+    },
+    {
+      "path": "verify/codeword/sum_131_leaf_a5c37e19",
+      "suite": "codeword",
+      "family": "bit_of_sum",
+      "leaf": 2781052441,
+      "key": "built",
+      "output": false,
+      "fails": ["codeword"]
+    },
+    {
+      "path": "verify/codeword/sum_083_leaf_00000000",
+      "suite": "codeword",
+      "family": "low_bits_of_sum",
+      "leaf": 0,
+      "key": "built",
+      "output": false,
+      "fails": ["codeword"]
+    },
+    {
+      "path": "verify/codeword/sum_083_leaf_a5c37e19",
+      "suite": "codeword",
+      "family": "low_bits_of_sum",
+      "leaf": 2781052441,
+      "key": "built",
+      "output": false,
+      "fails": ["codeword"]
+    },
+    {
+      "path": "verify/codeword/sum_115_leaf_00000000",
+      "suite": "codeword",
+      "family": "low_bits_of_sum",
+      "leaf": 0,
+      "key": "built",
+      "output": false,
+      "fails": ["codeword"]
+    },
+    {
+      "path": "verify/codeword/sum_115_leaf_a5c37e19",
+      "suite": "codeword",
+      "family": "low_bits_of_sum",
       "leaf": 2781052441,
       "key": "built",
       "output": false,
@@ -3282,7 +3333,7 @@
     {
       "path": "verify/codeword/sum_069_leaf_00000000",
       "suite": "codeword",
-      "family": "low_bits_of_sum",
+      "family": "steps",
       "leaf": 0,
       "key": "built",
       "output": false,
@@ -3291,96 +3342,6 @@
     {
       "path": "verify/codeword/sum_069_leaf_a5c37e19",
       "suite": "codeword",
-      "family": "low_bits_of_sum",
-      "leaf": 2781052441,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword"]
-    },
-    {
-      "path": "verify/codeword/sum_101_leaf_00000000",
-      "suite": "codeword",
-      "family": "low_bits_of_sum",
-      "leaf": 0,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword"]
-    },
-    {
-      "path": "verify/codeword/sum_101_leaf_a5c37e19",
-      "suite": "codeword",
-      "family": "low_bits_of_sum",
-      "leaf": 2781052441,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword"]
-    },
-    {
-      "path": "verify/codeword/sum_117_leaf_00000000",
-      "suite": "codeword",
-      "family": "low_bits_of_sum",
-      "leaf": 0,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword"]
-    },
-    {
-      "path": "verify/codeword/sum_117_leaf_a5c37e19",
-      "suite": "codeword",
-      "family": "low_bits_of_sum",
-      "leaf": 2781052441,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword"]
-    },
-    {
-      "path": "verify/codeword/sum_106_leaf_00000000",
-      "suite": "codeword",
-      "family": "old_target",
-      "leaf": 0,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword"]
-    },
-    {
-      "path": "verify/codeword/sum_106_leaf_a5c37e19",
-      "suite": "codeword",
-      "family": "old_target",
-      "leaf": 2781052441,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword"]
-    },
-    {
-      "path": "verify/codeword/old_codeword_leaf_00000000",
-      "suite": "codeword",
-      "family": "old_target",
-      "leaf": 0,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword"]
-    },
-    {
-      "path": "verify/codeword/old_codeword_leaf_a5c37e19",
-      "suite": "codeword",
-      "family": "old_target",
-      "leaf": 2781052441,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword"]
-    },
-    {
-      "path": "verify/codeword/sum_059_leaf_00000000",
-      "suite": "codeword",
-      "family": "steps",
-      "leaf": 0,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword"]
-    },
-    {
-      "path": "verify/codeword/sum_059_leaf_a5c37e19",
-      "suite": "codeword",
       "family": "steps",
       "leaf": 2781052441,
       "key": "built",
@@ -3388,7 +3349,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_085_leaf_00000000",
+      "path": "verify/codeword/sum_093_leaf_00000000",
       "suite": "codeword",
       "family": "wrong_constant",
       "leaf": 0,
@@ -3397,7 +3358,7 @@
       "fails": ["codeword"]
     },
     {
-      "path": "verify/codeword/sum_085_leaf_a5c37e19",
+      "path": "verify/codeword/sum_093_leaf_a5c37e19",
       "suite": "codeword",
       "family": "wrong_constant",
       "leaf": 2781052441,
@@ -3656,7 +3617,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/tampered/chain_31_first_byte_leaf_00000000",
+      "path": "verify/tampered/chain_03_first_byte_leaf_00000000",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 0,
@@ -3666,7 +3627,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/tampered/chain_31_last_byte_leaf_00000000",
+      "path": "verify/tampered/chain_03_last_byte_leaf_00000000",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 0,
@@ -3676,7 +3637,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/tampered/chain_32_first_byte_leaf_00000000",
+      "path": "verify/tampered/chain_04_first_byte_leaf_00000000",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 0,
@@ -3686,7 +3647,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/tampered/chain_32_last_byte_leaf_00000000",
+      "path": "verify/tampered/chain_04_last_byte_leaf_00000000",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 0,
@@ -3696,7 +3657,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/tampered/chain_57_first_byte_leaf_00000000",
+      "path": "verify/tampered/chain_35_first_byte_leaf_00000000",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 0,
@@ -3706,7 +3667,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/tampered/chain_57_last_byte_leaf_00000000",
+      "path": "verify/tampered/chain_35_last_byte_leaf_00000000",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 0,
@@ -3716,7 +3677,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/tampered/chain_58_first_byte_leaf_00000000",
+      "path": "verify/tampered/chain_36_first_byte_leaf_00000000",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 0,
@@ -3726,87 +3687,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/tampered/chain_58_last_byte_leaf_00000000",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 0,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/tampered/chain_59_first_byte_leaf_00000000",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 0,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/tampered/chain_59_last_byte_leaf_00000000",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 0,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/tampered/chain_60_first_byte_leaf_00000000",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 0,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/tampered/chain_60_last_byte_leaf_00000000",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 0,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/tampered/chain_61_first_byte_leaf_00000000",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 0,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/tampered/chain_61_last_byte_leaf_00000000",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 0,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/tampered/chain_62_first_byte_leaf_00000000",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 0,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/tampered/chain_62_last_byte_leaf_00000000",
+      "path": "verify/tampered/chain_36_last_byte_leaf_00000000",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 0,
@@ -3827,6 +3708,106 @@
     },
     {
       "path": "verify/tampered/chain_63_last_byte_leaf_00000000",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 0,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/tampered/chain_64_first_byte_leaf_00000000",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 0,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/tampered/chain_64_last_byte_leaf_00000000",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 0,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/tampered/chain_67_first_byte_leaf_00000000",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 0,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/tampered/chain_67_last_byte_leaf_00000000",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 0,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/tampered/chain_68_first_byte_leaf_00000000",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 0,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/tampered/chain_68_last_byte_leaf_00000000",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 0,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/tampered/chain_70_first_byte_leaf_00000000",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 0,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/tampered/chain_70_last_byte_leaf_00000000",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 0,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/tampered/chain_71_first_byte_leaf_00000000",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 0,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/tampered/chain_71_last_byte_leaf_00000000",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 0,
@@ -3876,7 +3857,7 @@
       "base": "verify/valid/leaf_ffffffff"
     },
     {
-      "path": "verify/tampered/chain_31_first_byte_leaf_ffffffff",
+      "path": "verify/tampered/chain_03_first_byte_leaf_ffffffff",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 4294967295,
@@ -3886,7 +3867,7 @@
       "base": "verify/valid/leaf_ffffffff"
     },
     {
-      "path": "verify/tampered/chain_31_last_byte_leaf_ffffffff",
+      "path": "verify/tampered/chain_03_last_byte_leaf_ffffffff",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 4294967295,
@@ -3896,7 +3877,7 @@
       "base": "verify/valid/leaf_ffffffff"
     },
     {
-      "path": "verify/tampered/chain_32_first_byte_leaf_ffffffff",
+      "path": "verify/tampered/chain_04_first_byte_leaf_ffffffff",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 4294967295,
@@ -3906,7 +3887,7 @@
       "base": "verify/valid/leaf_ffffffff"
     },
     {
-      "path": "verify/tampered/chain_32_last_byte_leaf_ffffffff",
+      "path": "verify/tampered/chain_04_last_byte_leaf_ffffffff",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 4294967295,
@@ -3916,7 +3897,7 @@
       "base": "verify/valid/leaf_ffffffff"
     },
     {
-      "path": "verify/tampered/chain_57_first_byte_leaf_ffffffff",
+      "path": "verify/tampered/chain_35_first_byte_leaf_ffffffff",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 4294967295,
@@ -3926,7 +3907,7 @@
       "base": "verify/valid/leaf_ffffffff"
     },
     {
-      "path": "verify/tampered/chain_57_last_byte_leaf_ffffffff",
+      "path": "verify/tampered/chain_35_last_byte_leaf_ffffffff",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 4294967295,
@@ -3936,7 +3917,7 @@
       "base": "verify/valid/leaf_ffffffff"
     },
     {
-      "path": "verify/tampered/chain_58_first_byte_leaf_ffffffff",
+      "path": "verify/tampered/chain_36_first_byte_leaf_ffffffff",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 4294967295,
@@ -3946,87 +3927,7 @@
       "base": "verify/valid/leaf_ffffffff"
     },
     {
-      "path": "verify/tampered/chain_58_last_byte_leaf_ffffffff",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 4294967295,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
-    },
-    {
-      "path": "verify/tampered/chain_59_first_byte_leaf_ffffffff",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 4294967295,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
-    },
-    {
-      "path": "verify/tampered/chain_59_last_byte_leaf_ffffffff",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 4294967295,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
-    },
-    {
-      "path": "verify/tampered/chain_60_first_byte_leaf_ffffffff",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 4294967295,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
-    },
-    {
-      "path": "verify/tampered/chain_60_last_byte_leaf_ffffffff",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 4294967295,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
-    },
-    {
-      "path": "verify/tampered/chain_61_first_byte_leaf_ffffffff",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 4294967295,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
-    },
-    {
-      "path": "verify/tampered/chain_61_last_byte_leaf_ffffffff",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 4294967295,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
-    },
-    {
-      "path": "verify/tampered/chain_62_first_byte_leaf_ffffffff",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 4294967295,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
-    },
-    {
-      "path": "verify/tampered/chain_62_last_byte_leaf_ffffffff",
+      "path": "verify/tampered/chain_36_last_byte_leaf_ffffffff",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 4294967295,
@@ -4047,6 +3948,106 @@
     },
     {
       "path": "verify/tampered/chain_63_last_byte_leaf_ffffffff",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 4294967295,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_ffffffff"
+    },
+    {
+      "path": "verify/tampered/chain_64_first_byte_leaf_ffffffff",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 4294967295,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_ffffffff"
+    },
+    {
+      "path": "verify/tampered/chain_64_last_byte_leaf_ffffffff",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 4294967295,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_ffffffff"
+    },
+    {
+      "path": "verify/tampered/chain_67_first_byte_leaf_ffffffff",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 4294967295,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_ffffffff"
+    },
+    {
+      "path": "verify/tampered/chain_67_last_byte_leaf_ffffffff",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 4294967295,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_ffffffff"
+    },
+    {
+      "path": "verify/tampered/chain_68_first_byte_leaf_ffffffff",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 4294967295,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_ffffffff"
+    },
+    {
+      "path": "verify/tampered/chain_68_last_byte_leaf_ffffffff",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 4294967295,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_ffffffff"
+    },
+    {
+      "path": "verify/tampered/chain_70_first_byte_leaf_ffffffff",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 4294967295,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_ffffffff"
+    },
+    {
+      "path": "verify/tampered/chain_70_last_byte_leaf_ffffffff",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 4294967295,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_ffffffff"
+    },
+    {
+      "path": "verify/tampered/chain_71_first_byte_leaf_ffffffff",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 4294967295,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_ffffffff"
+    },
+    {
+      "path": "verify/tampered/chain_71_last_byte_leaf_ffffffff",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 4294967295,
@@ -4096,7 +4097,7 @@
       "base": "verify/valid/leaf_a5c37e19"
     },
     {
-      "path": "verify/tampered/chain_31_first_byte_leaf_a5c37e19",
+      "path": "verify/tampered/chain_03_first_byte_leaf_a5c37e19",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 2781052441,
@@ -4106,7 +4107,7 @@
       "base": "verify/valid/leaf_a5c37e19"
     },
     {
-      "path": "verify/tampered/chain_31_last_byte_leaf_a5c37e19",
+      "path": "verify/tampered/chain_03_last_byte_leaf_a5c37e19",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 2781052441,
@@ -4116,7 +4117,7 @@
       "base": "verify/valid/leaf_a5c37e19"
     },
     {
-      "path": "verify/tampered/chain_32_first_byte_leaf_a5c37e19",
+      "path": "verify/tampered/chain_04_first_byte_leaf_a5c37e19",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 2781052441,
@@ -4126,7 +4127,7 @@
       "base": "verify/valid/leaf_a5c37e19"
     },
     {
-      "path": "verify/tampered/chain_32_last_byte_leaf_a5c37e19",
+      "path": "verify/tampered/chain_04_last_byte_leaf_a5c37e19",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 2781052441,
@@ -4136,7 +4137,7 @@
       "base": "verify/valid/leaf_a5c37e19"
     },
     {
-      "path": "verify/tampered/chain_57_first_byte_leaf_a5c37e19",
+      "path": "verify/tampered/chain_35_first_byte_leaf_a5c37e19",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 2781052441,
@@ -4146,7 +4147,7 @@
       "base": "verify/valid/leaf_a5c37e19"
     },
     {
-      "path": "verify/tampered/chain_57_last_byte_leaf_a5c37e19",
+      "path": "verify/tampered/chain_35_last_byte_leaf_a5c37e19",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 2781052441,
@@ -4156,7 +4157,7 @@
       "base": "verify/valid/leaf_a5c37e19"
     },
     {
-      "path": "verify/tampered/chain_58_first_byte_leaf_a5c37e19",
+      "path": "verify/tampered/chain_36_first_byte_leaf_a5c37e19",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 2781052441,
@@ -4166,87 +4167,7 @@
       "base": "verify/valid/leaf_a5c37e19"
     },
     {
-      "path": "verify/tampered/chain_58_last_byte_leaf_a5c37e19",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 2781052441,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
-    },
-    {
-      "path": "verify/tampered/chain_59_first_byte_leaf_a5c37e19",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 2781052441,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
-    },
-    {
-      "path": "verify/tampered/chain_59_last_byte_leaf_a5c37e19",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 2781052441,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
-    },
-    {
-      "path": "verify/tampered/chain_60_first_byte_leaf_a5c37e19",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 2781052441,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
-    },
-    {
-      "path": "verify/tampered/chain_60_last_byte_leaf_a5c37e19",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 2781052441,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
-    },
-    {
-      "path": "verify/tampered/chain_61_first_byte_leaf_a5c37e19",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 2781052441,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
-    },
-    {
-      "path": "verify/tampered/chain_61_last_byte_leaf_a5c37e19",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 2781052441,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
-    },
-    {
-      "path": "verify/tampered/chain_62_first_byte_leaf_a5c37e19",
-      "suite": "tampered",
-      "family": "chain_value_bit",
-      "leaf": 2781052441,
-      "key": "pruned",
-      "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
-    },
-    {
-      "path": "verify/tampered/chain_62_last_byte_leaf_a5c37e19",
+      "path": "verify/tampered/chain_36_last_byte_leaf_a5c37e19",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 2781052441,
@@ -4267,6 +4188,106 @@
     },
     {
       "path": "verify/tampered/chain_63_last_byte_leaf_a5c37e19",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 2781052441,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_a5c37e19"
+    },
+    {
+      "path": "verify/tampered/chain_64_first_byte_leaf_a5c37e19",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 2781052441,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_a5c37e19"
+    },
+    {
+      "path": "verify/tampered/chain_64_last_byte_leaf_a5c37e19",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 2781052441,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_a5c37e19"
+    },
+    {
+      "path": "verify/tampered/chain_67_first_byte_leaf_a5c37e19",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 2781052441,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_a5c37e19"
+    },
+    {
+      "path": "verify/tampered/chain_67_last_byte_leaf_a5c37e19",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 2781052441,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_a5c37e19"
+    },
+    {
+      "path": "verify/tampered/chain_68_first_byte_leaf_a5c37e19",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 2781052441,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_a5c37e19"
+    },
+    {
+      "path": "verify/tampered/chain_68_last_byte_leaf_a5c37e19",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 2781052441,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_a5c37e19"
+    },
+    {
+      "path": "verify/tampered/chain_70_first_byte_leaf_a5c37e19",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 2781052441,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_a5c37e19"
+    },
+    {
+      "path": "verify/tampered/chain_70_last_byte_leaf_a5c37e19",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 2781052441,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_a5c37e19"
+    },
+    {
+      "path": "verify/tampered/chain_71_first_byte_leaf_a5c37e19",
+      "suite": "tampered",
+      "family": "chain_value_bit",
+      "leaf": 2781052441,
+      "key": "pruned",
+      "output": false,
+      "fails": ["root"],
+      "base": "verify/valid/leaf_a5c37e19"
+    },
+    {
+      "path": "verify/tampered/chain_71_last_byte_leaf_a5c37e19",
       "suite": "tampered",
       "family": "chain_value_bit",
       "leaf": 2781052441,
@@ -5066,7 +5087,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/transplant/chains_00_63_leaf_00000000",
+      "path": "verify/transplant/chains_00_71_leaf_00000000",
       "suite": "transplant",
       "family": "swapped_chain_values",
       "leaf": 0,
@@ -5076,7 +5097,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/transplant/chains_31_32_leaf_00000000",
+      "path": "verify/transplant/chains_35_36_leaf_00000000",
       "suite": "transplant",
       "family": "swapped_chain_values",
       "leaf": 0,
@@ -5096,7 +5117,7 @@
       "base": "verify/valid/leaf_ffffffff"
     },
     {
-      "path": "verify/transplant/chains_00_63_leaf_ffffffff",
+      "path": "verify/transplant/chains_00_71_leaf_ffffffff",
       "suite": "transplant",
       "family": "swapped_chain_values",
       "leaf": 4294967295,
@@ -5106,7 +5127,7 @@
       "base": "verify/valid/leaf_ffffffff"
     },
     {
-      "path": "verify/transplant/chains_31_32_leaf_ffffffff",
+      "path": "verify/transplant/chains_35_36_leaf_ffffffff",
       "suite": "transplant",
       "family": "swapped_chain_values",
       "leaf": 4294967295,
@@ -5126,7 +5147,7 @@
       "base": "verify/valid/leaf_a5c37e19"
     },
     {
-      "path": "verify/transplant/chains_00_63_leaf_a5c37e19",
+      "path": "verify/transplant/chains_00_71_leaf_a5c37e19",
       "suite": "transplant",
       "family": "swapped_chain_values",
       "leaf": 2781052441,
@@ -5136,7 +5157,7 @@
       "base": "verify/valid/leaf_a5c37e19"
     },
     {
-      "path": "verify/transplant/chains_31_32_leaf_a5c37e19",
+      "path": "verify/transplant/chains_35_36_leaf_a5c37e19",
       "suite": "transplant",
       "family": "swapped_chain_values",
       "leaf": 2781052441,
@@ -5402,8 +5423,7 @@
       "leaf": 0,
       "key": "built",
       "output": false,
-      "fails": ["codeword", "root"],
-      "base": "verify/codeword/sum_132_leaf_00000000"
+      "fails": ["codeword", "root"]
     },
     {
       "path": "verify/root/signature_0000_bytes",
@@ -5416,7 +5436,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/root/signature_1555_bytes",
+      "path": "verify/root/signature_1893_bytes",
       "suite": "root",
       "family": "zero_root_early_exit",
       "leaf": 0,
@@ -5426,7 +5446,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/root/signature_1557_bytes",
+      "path": "verify/root/signature_1895_bytes",
       "suite": "root",
       "family": "zero_root_early_exit",
       "leaf": 0,
@@ -5434,45 +5454,33 @@
       "output": null,
       "fails": ["size"],
       "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/root/signature_2404_bytes",
-      "suite": "root",
-      "family": "zero_root_early_exit",
-      "leaf": 0,
-      "key": "built",
-      "output": null,
-      "fails": ["size"]
     },
     {
       "path": "verify/root/zero_root_leaf_00000000",
       "suite": "root",
       "family": "zero_root",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/zero_root_leaf_ffffffff",
       "suite": "root",
       "family": "zero_root",
       "leaf": 4294967295,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/zero_root_leaf_a5c37e19",
       "suite": "root",
       "family": "zero_root",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/zero_key",
@@ -5481,1428 +5489,1303 @@
       "leaf": 0,
       "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/parameter_zeros"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_00_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_01_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_02_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_03_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_04_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_05_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_06_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_07_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_08_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_09_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_10_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_11_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_12_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_13_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_14_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_15_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
+    },
+    {
+      "path": "verify/root/root_byte_16_leaf_00000000",
+      "suite": "root",
+      "family": "changed_bit",
+      "leaf": 0,
+      "key": "built",
+      "output": false,
+      "fails": ["root"]
+    },
+    {
+      "path": "verify/root/root_byte_17_leaf_00000000",
+      "suite": "root",
+      "family": "changed_bit",
+      "leaf": 0,
+      "key": "built",
+      "output": false,
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_first_bit_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_last_bit_leaf_00000000",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_first_bit_leaf_ffffffff",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 4294967295,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_last_bit_leaf_ffffffff",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 4294967295,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_first_bit_leaf_a5c37e19",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_last_bit_leaf_a5c37e19",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_00_leaf_ffffffff",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 4294967295,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
+      "fails": ["root"]
     },
     {
-      "path": "verify/root/root_byte_15_leaf_ffffffff",
+      "path": "verify/root/root_byte_17_leaf_ffffffff",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 4294967295,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_ffffffff"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/root_byte_00_leaf_a5c37e19",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
-      "path": "verify/root/root_byte_15_leaf_a5c37e19",
+      "path": "verify/root/root_byte_17_leaf_a5c37e19",
       "suite": "root",
       "family": "changed_bit",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/same_bit_in_both_halves_leaf_00000000",
       "suite": "root",
       "family": "folded_halves",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/same_bytes_in_both_halves_leaf_00000000",
       "suite": "root",
       "family": "folded_halves",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
-      "path": "verify/root/same_bit_in_four_quarters_leaf_00000000",
+      "path": "verify/root/same_bit_in_six_sixths_leaf_00000000",
       "suite": "root",
       "family": "folded_halves",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
-      "path": "verify/root/same_bytes_in_four_quarters_leaf_00000000",
+      "path": "verify/root/same_bytes_in_six_sixths_leaf_00000000",
       "suite": "root",
       "family": "folded_halves",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/same_bit_in_every_byte_leaf_00000000",
       "suite": "root",
       "family": "folded_halves",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_01_leaf_00000000",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_16_leaf_00000000",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_17_leaf_00000000",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_32_leaf_00000000",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_01_bit_08",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_16_bit_08",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_17_bit_08",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_32_bit_08",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_01_leaf_a5c37e19",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_16_leaf_a5c37e19",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_17_leaf_a5c37e19",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_children_32_leaf_a5c37e19",
       "suite": "root",
       "family": "swapped_children",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/leaf_hash_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_01_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_02_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_03_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_04_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_05_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_06_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_07_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_08_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_09_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_10_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_11_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_12_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_13_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_14_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_15_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_16_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_17_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_18_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_19_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_20_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_21_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_22_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_23_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_24_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_25_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_26_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_27_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_28_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_29_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_30_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_31_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/last_sibling_leaf_00000000",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 0,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/leaf_hash_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_01_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_02_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_03_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_04_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_05_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_06_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_07_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_08_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_09_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_10_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_11_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_12_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_13_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_14_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_15_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_16_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_17_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_18_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_19_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_20_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_21_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_22_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_23_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_24_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_25_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_26_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_27_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_28_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_29_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_30_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_31_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/last_sibling_bit_08",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 256,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/bit_08"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/leaf_hash_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_01_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_02_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_03_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_04_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_05_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_06_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_07_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_08_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_09_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_10_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_11_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_12_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_13_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_14_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_15_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_16_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_17_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_18_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_19_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_20_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_21_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_22_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_23_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_24_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_25_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_26_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_27_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_28_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_29_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_30_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/node_31_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/last_sibling_leaf_a5c37e19",
       "suite": "root",
       "family": "value_on_the_way",
       "leaf": 2781052441,
-      "key": "pruned",
+      "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/swapped_halves_leaf_00000000",
@@ -6941,8 +6824,7 @@
       "leaf": 0,
       "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/siblings_filled_again_leaf_00000000"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/under_old_root_siblings_filled_again_leaf_ffffffff",
@@ -6951,8 +6833,7 @@
       "leaf": 4294967295,
       "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/siblings_filled_again_leaf_ffffffff"
+      "fails": ["root"]
     },
     {
       "path": "verify/root/under_old_root_siblings_filled_again_leaf_a5c37e19",
@@ -6961,8 +6842,7 @@
       "leaf": 2781052441,
       "key": "built",
       "output": false,
-      "fails": ["root"],
-      "base": "verify/valid/siblings_filled_again_leaf_a5c37e19"
+      "fails": ["root"]
     },
     {
       "path": "verify/length/without_last_byte",
@@ -7005,7 +6885,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/length/more_0016_zeros",
+      "path": "verify/length/more_0018_zeros",
       "suite": "length",
       "family": "longer",
       "leaf": 0,
@@ -7015,7 +6895,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/length/more_0016_ones",
+      "path": "verify/length/more_0018_ones",
       "suite": "length",
       "family": "longer",
       "leaf": 0,
@@ -7065,7 +6945,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/length/more_0848_zeros",
+      "path": "verify/length/more_1894_zeros",
       "suite": "length",
       "family": "longer",
       "leaf": 0,
@@ -7075,27 +6955,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/length/more_0848_ones",
-      "suite": "length",
-      "family": "longer",
-      "leaf": 0,
-      "key": "pruned",
-      "output": null,
-      "fails": ["size"],
-      "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/length/more_1556_zeros",
-      "suite": "length",
-      "family": "longer",
-      "leaf": 0,
-      "key": "pruned",
-      "output": null,
-      "fails": ["size"],
-      "base": "verify/valid/leaf_00000000"
-    },
-    {
-      "path": "verify/length/more_1556_ones",
+      "path": "verify/length/more_1894_ones",
       "suite": "length",
       "family": "longer",
       "leaf": 0,
@@ -7115,25 +6975,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/length/two_layer",
-      "suite": "length",
-      "family": "old_size",
-      "leaf": 0,
-      "key": "built",
-      "output": null,
-      "fails": ["size"]
-    },
-    {
-      "path": "verify/length/two_layer_first_1556",
-      "suite": "length",
-      "family": "old_size",
-      "leaf": 0,
-      "key": "built",
-      "output": false,
-      "fails": ["codeword", "root"]
-    },
-    {
-      "path": "verify/length/key_31_bytes",
+      "path": "verify/length/key_35_bytes",
       "suite": "length",
       "family": "key_or_message",
       "leaf": 0,
@@ -7143,7 +6985,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/length/key_33_bytes",
+      "path": "verify/length/key_37_bytes",
       "suite": "length",
       "family": "key_or_message",
       "leaf": 0,
@@ -7153,7 +6995,7 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/length/message_31_bytes",
+      "path": "verify/length/key_32_bytes",
       "suite": "length",
       "family": "key_or_message",
       "leaf": 0,
@@ -7163,7 +7005,27 @@
       "base": "verify/valid/leaf_00000000"
     },
     {
-      "path": "verify/length/message_33_bytes",
+      "path": "verify/length/message_35_bytes",
+      "suite": "length",
+      "family": "key_or_message",
+      "leaf": 0,
+      "key": "pruned",
+      "output": null,
+      "fails": ["size"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/length/message_37_bytes",
+      "suite": "length",
+      "family": "key_or_message",
+      "leaf": 0,
+      "key": "pruned",
+      "output": null,
+      "fails": ["size"],
+      "base": "verify/valid/leaf_00000000"
+    },
+    {
+      "path": "verify/length/message_32_bytes",
       "suite": "length",
       "family": "key_or_message",
       "leaf": 0,

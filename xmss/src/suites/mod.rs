@@ -11,7 +11,9 @@ use std::path::Path;
 use crate::case::{Case, Input, Meant, Vectors};
 use crate::explain::{self, Trace};
 use crate::json::Json;
-use crate::leanvm::{self, Key, LeafIndex, Message, PublicParam, SIGNATURE_SIZE, Signature};
+use crate::leanvm::{
+    self, Digest, Key, LeafIndex, Message, PublicParam, SIGNATURE_SIZE, Signature,
+};
 use crate::pop::{self, ChainId};
 use crate::trace;
 
@@ -58,6 +60,10 @@ impl Signed {
         Input::new(&self.key, &self.message, &self.signature.to_bytes())
     }
 
+    pub fn root(&self) -> Digest {
+        leanvm::root_of(&self.key)
+    }
+
     pub fn param(&self) -> PublicParam {
         leanvm::param_of(&self.key)
     }
@@ -68,7 +74,7 @@ impl Signed {
 
     /// What a verification of the signature computes.
     pub fn trace(&self) -> Trace {
-        explain::walk(&self.param(), &self.message, &self.signature)
+        explain::walk(&self.key, &self.message, &self.signature)
     }
 }
 

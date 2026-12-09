@@ -56,10 +56,10 @@ abstract contract SysAsmMutantReplay is SysAsmBytecode {
 
     /// Runs mutants of the wrapper of the codeword check on digests, as `replay` does on the
     /// cases. The digests are built from their digits, so they have the sums that no signature
-    /// has: every sum from 0 to 192 in eight shapes, each digit at each value in a digest that
-    /// sums to 133, with that digit moved by one, the four digests with equal digits, and 256
+    /// has: every sum from 0 to 216 in eight shapes, each digit at each value in a digest that
+    /// sums to 147, with that digit moved by one, the four digests with equal digits, and 256
     /// drawn ones. Each one is followed by zeros, by `0xff` and by a hash, since the check
-    /// takes a hash of 32 bytes and drops its second half. The last inputs are a codeword in
+    /// takes a hash of 32 bytes and drops its trailing 14 bytes. The last inputs are a codeword in
     /// calldata of other sizes.
     function replayDigests(bytes memory patches, bytes[] memory codes) internal {
         run(sysAsmCode(CODEWORD_BUILD), digests(), patches, codes);
@@ -158,30 +158,30 @@ abstract contract SysAsmMutantReplay is SysAsmBytecode {
 
     /// The inputs that `replayDigests` gives the check, the hashes with a codeword first.
     function digests() private pure returns (Inputs memory inputs) {
-        bytes16[] memory all = new bytes16[](193 * 8 + 64 * 4 * 3 + 4 + 256);
+        bytes18[] memory all = new bytes18[](217 * 8 + 72 * 4 * 3 + 4 + 256);
         uint256 count;
-        for (uint256 sum; sum <= 192; sum++) {
+        for (uint256 sum; sum <= 216; sum++) {
             for (uint256 order; order < 4; order++) {
-                uint8[64] memory filled;
-                uint8[64] memory spread;
+                uint8[72] memory filled;
+                uint8[72] memory spread;
                 for (uint256 k; k < sum; k++) {
                     filled[LeanXmssBuilder.placeOf(order, k / 3)]++;
-                    spread[LeanXmssBuilder.placeOf(order, k % 64)]++;
+                    spread[LeanXmssBuilder.placeOf(order, k % 72)]++;
                 }
                 all[count++] = LeanXmssBuilder.digestOf(filled);
                 all[count++] = LeanXmssBuilder.digestOf(spread);
             }
         }
-        for (uint256 i; i < 64; i++) {
+        for (uint256 i; i < 72; i++) {
             for (uint8 value; value < 4; value++) {
-                // The other digits get what is left of 133, three at a time, from the one
+                // The other digits get what is left of 147, three at a time, from the one
                 // after `i`.
-                uint8[64] memory digits;
+                uint8[72] memory digits;
                 digits[i] = value;
-                uint256 left = 133 - value;
+                uint256 left = 147 - value;
                 for (uint256 k = 1; left > 0; k++) {
                     uint8 take = left >= 3 ? 3 : uint8(left);
-                    digits[(i + k) % 64] = take;
+                    digits[(i + k) % 72] = take;
                     left -= take;
                 }
                 all[count++] = LeanXmssBuilder.digestOf(digits);
@@ -192,35 +192,35 @@ abstract contract SysAsmMutantReplay is SysAsmBytecode {
             }
         }
         for (uint8 value; value < 4; value++) {
-            uint8[64] memory digits;
-            for (uint256 i; i < 64; i++) {
+            uint8[72] memory digits;
+            for (uint256 i; i < 72; i++) {
                 digits[i] = value;
             }
             all[count++] = LeanXmssBuilder.digestOf(digits);
         }
         for (uint256 i; i < 256; i++) {
-            all[count++] = bytes16(keccak256(abi.encode("a digest", i)));
+            all[count++] = bytes18(keccak256(abi.encode("a digest", i)));
         }
         require(count == all.length, "unexpected number of digests");
 
         // The sizes other than 32, from 0 to 64 bytes, and 32 plus 256.
         inputs.data = new bytes[](3 * count + 65);
         uint256 others = inputs.data.length;
-        bytes16 codeword;
+        bytes18 codeword;
         for (uint256 i; i < count; i++) {
-            bytes16 ones = bytes16(type(uint128).max);
-            bytes16 other = bytes16(keccak256(abi.encode(all[i])));
-            bytes16[3] memory halves = [bytes16(0), ones, other];
-            bool sums = sumOf(all[i]) == 133;
+            bytes14 ones = bytes14(type(uint112).max);
+            bytes14 other = bytes14(keccak256(abi.encode(all[i])));
+            bytes14[3] memory tails = [bytes14(0), ones, other];
+            bool sums = sumOf(all[i]) == 147;
             if (sums) codeword = all[i];
             for (uint256 h; h < 3; h++) {
-                bytes memory input = bytes.concat(all[i], halves[h]);
+                bytes memory input = bytes.concat(all[i], tails[h]);
                 if (sums) inputs.data[inputs.accepted++] = input;
                 else inputs.data[--others] = input;
             }
         }
         for (uint256 size; size <= 64; size++) {
-            bytes memory input = bytes.concat(codeword, new bytes(16 + 256));
+            bytes memory input = bytes.concat(codeword, new bytes(14 + 256));
             uint256 length = size == 32 ? 288 : size;
             assembly ("memory-safe") {
                 mstore(input, length)
@@ -230,10 +230,10 @@ abstract contract SysAsmMutantReplay is SysAsmBytecode {
         require(inputs.accepted == others && inputs.accepted > 0, "unexpected digests");
     }
 
-    /// The sum of the 64 digits of a digest, one digit at a time.
-    function sumOf(bytes16 digest) private pure returns (uint256 sum) {
-        for (uint256 i; i < 64; i++) {
-            sum += (uint8(digest[i / 4]) >> (2 * (i % 4))) & 3;
+    /// The sum of the 72 digits of a digest, one digit at a time.
+    function sumOf(bytes18 digest) private pure returns (uint256 sum) {
+        for (uint256 i; i < 72; i++) {
+            sum += (uint8(digest[i / 4]) >> (6 - 2 * (i % 4))) & 3;
         }
     }
 }

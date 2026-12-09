@@ -1,6 +1,6 @@
 # Test format: leanXMSS verification, under a full key
 
-Check a signature of a 32-byte message under a public key.
+Check a signature of a 36-byte message under a public key.
 The cases here are under leanVM's test key, which is a full key: the one that the spec gives for its seed, over the 2^32 leaves.
 
 Building a full key hashes every one of its one-time keys, which takes hours.
@@ -14,9 +14,9 @@ The format of a case and where the cases come from are in [`valid/format.md`](..
 
 ```yaml
 input:
-  public_key: Bytes32 -- leanVM's test key
-  message: Bytes32 -- the message
-  signature: Bytes1556 -- the signature
+  public_key: Bytes36 -- leanVM's test key
+  message: Bytes36 -- the message
+  signature: Bytes1894 -- the signature
 output: bool -- whether the signature verifies
 ```
 
@@ -25,7 +25,7 @@ output: bool -- whether the signature verifies
 The seed of leanVM's test key is public: `S[i] = 37i + 11`, as leanVM's tests build it.
 A signature at a leaf needs two things:
 
-- The one-time key of the leaf. Its chains start from hashes of the seed under the parameter of the key, so the generator computes them.
+- The one-time key of the leaf. Its chains start from SHAKE256 of the seed under the parameter of the key, so the generator computes them.
 - The 32 siblings of the path. They come from the tree, which the generator doesn't have.
 
 The leaves `0xa5c37e18` and `0xa5c37e19` have the same parent.
@@ -55,7 +55,7 @@ Their output is `false`.
 | Part | What the case has | Which check rejects it |
 | --- | --- | --- |
 | `path` | The 32 siblings of the other signature, which differ in the first one | The root |
-| `chain_values` | The 64 chain values of the other signature | The root |
+| `chain_values` | The 72 chain values of the other signature | The root |
 | `randomizer` | The randomizer of the other signature | The codeword check, and the root |
 | `index` | The leaf index of the other signature | The codeword check, and the root |
 

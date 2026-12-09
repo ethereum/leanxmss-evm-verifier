@@ -8,7 +8,7 @@
 # src/common/leanxmss.eas. sys-asm also assembles it behind test wrappers, and this script copies
 # the runtime code of each one to test/sys-asm/<name>/main.hex:
 #
-#     leanxmss_test                 key (32) ‖ message (32) ‖ signature (1556)
+#     leanxmss_test                 key (36) ‖ message (36) ‖ signature (1894)
 #     leanxmss_builder_test         the same with the offsets that the builder contract gives
 #                                   the verifier, in memory full of 0xff
 #     leanxmss_validator_test       the same for the validator contract

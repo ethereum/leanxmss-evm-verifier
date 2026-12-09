@@ -23,61 +23,85 @@ FILES = {
     "test/helpers/LeanXmssParts.sol": "scripts/LeanXmssParts.sol.template",
 }
 
-CHAINS = 64
+N = 18
+CHAINS = 72
 LEVELS = 32
-TARGET_SUM = 133
+TARGET_SUM = 147
+KEY_LENGTH = 2 * N
+MESSAGE_LENGTH = 36
 # A signature is the leaf index and then its body: the randomizer, the chain values and the siblings.
 INDEX_LENGTH = 4
-BODY_LENGTH = 16 + 16 * CHAINS + 16 * LEVELS
+BODY_LENGTH = N + N * CHAINS + N * LEVELS
 SIGNATURE_LENGTH = INDEX_LENGTH + BODY_LENGTH
 
-# The memory layout. X, Y and Z hold the 64-byte input of a chain step that leaves position 2, 1 and 0. A step
-# writes 16 bytes past its input, so Y and Z take 0x50 bytes each, and X's go over the free memory pointer.
+# 28-byte domain frame prefix: BE_8(0) || BE_8(26) || "leanXMSS:n18:h32:w4v72T147", left-aligned in a word.
+FRAME_BYTES = b"\x00\x1aleanXMSS:n18:h32:w4v72T147"
+assert len(FRAME_BYTES) == 28
+FRAME = int.from_bytes(FRAME_BYTES, "big") << 32
+
+# Hash input lengths.
+DIGEST_LENGTH = N + N + N + len(FRAME_BYTES) + MESSAGE_LENGTH + INDEX_LENGTH  # 122 (0x7a)
+STEP_LENGTH = N + 22 + N  # 58 (0x3a)
+LEAF_LENGTH = N + 22 + N * CHAINS  # 1336 (0x538)
+NODE_LENGTH = N + 22 + 2 * N  # 76 (0x4c)
+
+# The memory layout.
+# X, Y and Z hold the 58-byte input of a chain step that leaves position 2, 1 and 0.
+# Each step writes 14 bytes past its 58-byte input (mstore at +0x28 writes +0x28..+0x48), and a path
+# node writes 14 bytes past its 76-byte input (mstore at +0x3a writes +0x3a..+0x5a).
+# So during chainEnds: X writes 0x00..0x48, Y writes 0x80..0xc8, Z writes 0xd0..0x118.
+# During pathRoot (Z is dead): X writes 0x00..0x5a (< 0x60), Y writes 0x80..0xda (< 0x120).
+# LEAF is at 0x120: 32 bytes for `P || ADRS^c[0..14]`, 8 zero bytes at 0x140..0x148, then the 72 chain
+# ends written in place over BODY (0x148..0x658). Each chain i reads VALUES + 18*i (BODY + 18 + 18*i)
+# and writes BODY + 18*i (32 bytes up to BODY + 32 + 18*i), leaving 4 bytes before chain i+1 (and before
+# SIBLINGS at BODY + 1314).
 X, Y, Z = 0x00, 0x80, 0xD0
 LEAF = 0x120
-BODY = LEAF + 0x20
-VALUES = BODY + 16
-SIBLINGS = VALUES + 16 * CHAINS
+LEAF_ZERO = LEAF + 0x20
+BODY = LEAF + 0x28
+VALUES = BODY + N
+SIBLINGS = VALUES + N * CHAINS
 END = BODY + BODY_LENGTH
 
-# The types of an address, in the address word (the type byte is at bit 64). A chain step's also has the position
-# it leaves, times 32.
-STEP = [(1 + 32 * position) << 64 for position in range(3)]
-LEAF_TYPE, TREE_TYPE, DIGEST_TYPE = 2 << 64, 3 << 64, 12 << 64
-# In an address word `lo` is at bits 96 to 127 and the level at bits 88 to 95.
-LO, LEVEL = 96, 88
-# A shift left by 8 to 24 bits moves these ones over the level, so the mask that takes bits of `lo` from the
-# shifted index writes the level too. They are the 24 bits below the level.
-ONES_SHIFTS = range(8, 25)
-LEVEL_ONES = (1 << LEVEL) - (1 << (LEVEL - 24))
-assert all((LEVEL_ONES << shift) >> LEVEL & 0xFF == 0xFF for shift in ONES_SHIFTS)
+# FIPS 205 compressed address types sit at byte 27 of `P || ADRS^c` (bits 32..39 of word 0):
+# chain = 0, leaf (WOTS+ pk) = 1, tree node = 2.
+LEAF_TYPE = 1 << 32
+TREE_TYPE = 2 << 32
+# In word 1 (`+0x20`), bytes 0..4 hold BE_32(chain) and bytes 4..8 hold BE_32(position).
+STEP1 = 1 << 192
+STEP2 = 2 << 192
 
 # The codeword check, which the verifier and the file of its parts both get. The masks take every second pair of
-# bits and every second half of a byte. The product has the sum of the 16 bytes in the top byte of its low half,
-# which is byte 16 of the word.
+# bits and every second half of a byte. The product has the sum of the 18 bytes in byte 14 of the word (256^17).
 IS_CODEWORD = f"""\
-/// Whether the digest, in the low half of `digits`, is a codeword: its {CHAINS} digits of two
+/// Whether the digest, in the low {N} bytes of `digits`, is a codeword: its {CHAINS} digits of two
 /// bits sum to {TARGET_SUM}. The digits are summed in pairs, then per byte, then the bytes by a
-/// product, whose byte 16 has the sum of all of them. No sum depends on the byte order,
-/// and none reaches the next byte: a byte sums to 12 at most, and the 16 bytes to 192.
+/// product, whose byte {32 - N} has the sum of all of them. No sum depends on the byte order,
+/// and none reaches the next byte: a byte sums to 12 at most, 17 bytes to 204, and all {N} to {3 * CHAINS}.
 function isCodeword(digits) -> r {{
     let x :=
         add(
-            and(digits, 0x{"33" * 16}),
-            and(shr(2, digits), 0x{"33" * 16})
+            and(digits, 0x{"33" * N}),
+            and(shr(2, digits), 0x{"33" * N})
         )
     x := add(
-        and(x, 0x{"0f" * 16}),
-        and(shr(4, x), 0x{"0f" * 16})
+        and(x, 0x{"0f" * N}),
+        and(shr(4, x), 0x{"0f" * N})
     )
-    r := eq(byte(16, mul(x, 0x{"01" * 16})), {TARGET_SUM})
+    r := eq(byte({32 - N}, mul(x, 0x{"01" * N})), {TARGET_SUM})
 }}""".split("\n")
 
 
-def word(n):
-    """A 16-byte constant, with its leading zeros."""
-    assert 0 <= n < 1 << 128
-    return f"0x{n:032x}"
+def word18(n):
+    """An 18-byte constant, with its leading zeros."""
+    assert 0 <= n < 1 << (8 * N)
+    return f"0x{n:0{2 * N}x}"
+
+
+def word32(n):
+    """A 32-byte constant, with its leading zeros."""
+    assert 0 <= n < 1 << 256
+    return f"0x{n:064x}"
 
 
 def at(address):
@@ -86,110 +110,79 @@ def at(address):
 
 
 def digit_bit(chain):
-    """Where the low bit of a chain's digit is in the digest, read as a big-endian number.
+    """Where the low bit of a chain's digit is in the 18-byte digest, read as a big-endian number.
 
-    The digest is a little-endian integer and chain `i` has its bits 2i and 2i + 1, so byte `i // 4` of the digest,
-    which the big-endian reading puts at bit `120 - 8 * (i // 4)`.
+    Digits are unpacked MSB-first (FIPS 205 `base_2b`): chain `i` is in byte `i // 4` at bit offset
+    `6 - 2 * (i % 4)` within that byte, so at bit `136 - 8 * (i // 4) + 6 - 2 * (i % 4) = 142 - 2 * i`.
     """
-    return 120 - 8 * (chain // 4) + 2 * (chain % 4)
+    return 8 * N - 2 - 2 * chain
 
 
 def chain_block(i):
     low = 1 << digit_bit(i)
-    index = "0" if i == 0 else f"shl(248, {i})"
 
     def step(buffer, result):
-        return [f"mstore({at(buffer + 0x20)}, v)", f"mstore({at(buffer + 0x30)}, {index})", result]
+        return [
+            f"mstore8({at(buffer + 0x23)}, {i})",
+            f"mstore({at(buffer + 0x28)}, v)",
+            result,
+        ]
 
     return [
         f"// Chain {i}.",
         "{",
-        f"let v := mload({hex(VALUES + 16 * i)})",
-        f"if iszero(and(threes, {word(low)})) {{",
-        f"if iszero(and(digits, {word(2 * low)})) {{",
-        f"if iszero(and(digits, {word(low)})) {{",
-        *step(Z, f"v := keccak256({at(Z)}, 0x40)"),
+        f"let v := mload({hex(VALUES + N * i)})",
+        f"if iszero(and(threes, {word18(low)})) {{",
+        f"if iszero(and(digits, {word18(2 * low)})) {{",
+        f"if iszero(and(digits, {word18(low)})) {{",
+        *step(Z, f"v := keccak256({at(Z)}, {hex(STEP_LENGTH)})"),
         "}",
-        *step(Y, f"v := keccak256({at(Y)}, 0x40)"),
+        *step(Y, f"v := keccak256({at(Y)}, {hex(STEP_LENGTH)})"),
         "}",
-        *step(X, f"v := keccak256({at(X)}, 0x40)"),
+        *step(X, f"v := keccak256({at(X)}, {hex(STEP_LENGTH)})"),
         "}",
-        f"mstore({hex(BODY + 16 * i)}, v)",
+        f"mstore({hex(BODY + N * i)}, v)",
         "}",
     ]
 
 
-def lo_bytes(values):
-    """Four bytes in the place of `lo`, the first one in the highest byte."""
-    assert len(values) == 4
-    return sum(v << (LO + 24 - 8 * j) for j, v in enumerate(values))
+def node_second(level):
+    """The second word of a tree node's prefix: `BE_32(level) || BE_32(e >> level)` in the top 8 bytes.
 
-
-def node_address(level):
-    """The `lo` and the level of a node's address: the statements that the expression needs, and the expression.
-
-    `index` has the leaf index in the place of `lo`, as its little-endian bytes b0 b1 b2 b3, and the 24 ones of
-    `LEVEL_ONES` below them. The `lo` of the node at `level = 8q + r` is the leaf index shifted right by that many
-    bits. So its byte j has two parts, where a byte past b3 is zero:
-    - `b[j+q]` without its low r bits, in the low `8 - r` bits. That is `index` shifted left by `8q - r` bits.
-    - The low r bits of `b[j+q+1]`, in the high r bits. That is `index` shifted left by `8q + 16 - r` bits.
-
-    Each part is that shift and a mask with the bits of the part in every byte that has it. The masks only have
-    bits of `lo`, so no bit of the shifted index stays above it, where the parameter is. And each bit that a mask
-    keeps comes from a bit of the index, so no one of `LEVEL_ONES` gets into `lo`.
-
-    The level goes with a part that is shifted left by 8 to 24 bits. That shift brings ones over the level's byte,
-    and the mask of the part gets the level's bits too. Each level below the last has such a part. At the last
-    level `lo` is zero, and the address is the level alone.
+    `idx192` holds `e << 192` (in bytes 4..8). Shifting right by `level` (`1..31`) puts `e >> level`
+    in bytes 4..8 and spills the dropped low bits into bytes 8..12, which `mstore(here + 0x28, left)`
+    immediately overwrites. At level 32 `e >> 32 == 0`, so the word is `shl(224, 32)` alone.
     """
-    q, r = divmod(level, 8)
-    tag = level << LEVEL
-    kept = [0xFF >> r] * (4 - q) + [0] * q
-    carried = [(0xFF << (8 - r)) & 0xFF] * max(3 - q, 0) + [0] * min(1 + q, 4)
-    parts = [(8 * q - r, lo_bytes(kept)), (8 * q + 16 - r, lo_bytes(carried))]
-    parts = [(shift, mask) for shift, mask in parts if mask]
-    for shift, mask in parts:
-        kept_bits = [bit for bit in range(128) if mask >> bit & 1]
-        assert all(LO <= bit < LO + 32 and LO <= bit - shift < LO + 32 for bit in kept_bits)
-    if not parts:
-        return [], word(tag)
-
-    with_level = next(i for i, (shift, _) in enumerate(parts) if shift in ONES_SHIFTS)
-    terms = []
-    for i, (shift, mask) in enumerate(parts):
-        shifted = f"shl({shift}, index)" if shift > 0 else f"shr({-shift}, index)"
-        terms.append(f"and({shifted}, {word(mask | tag if i == with_level else mask)})")
-    if len(terms) == 1:
-        return [], terms[0]
-    return [f"let high := {terms[0]}", f"let low := {terms[1]}"], "or(high, low)"
+    tag = f"shl(224, {level})"
+    if level == LEVELS:
+        return tag
+    return f"or({tag}, shr({level}, idx192))"
 
 
 def right_child_bit(level):
-    """The bit of `index` that says whether the path's node below `level` is a right child.
-
-    It is bit `level - 1` of the leaf index, which is bit `(level - 1) % 8` of its byte `(level - 1) // 8`.
-    """
-    bit = level - 1
-    return word(1 << (LO + 24 - 8 * (bit // 8) + bit % 8))
+    """The bit of `e` (uint32) that says whether the path's node below `level` is a right child."""
+    return hex(1 << (level - 1))
 
 
 def path_levels(at_zero):
     out = []
     for level in range(1, LEVELS + 1):
-        sibling = f"mload({hex(SIBLINGS + 16 * (level - 1))})"
+        sibling = f"mload({hex(SIBLINGS + N * (level - 1))})"
         # Odd levels are built in X and even ones in Y, so a node is hashed from one buffer into the other.
         here, there = (X, Y) if level % 2 else (Y, X)
-        node = "node" if level == 1 else f"keccak256({at(there)}, 0x40)"
-        left, right = at(here + 0x20), at(here + 0x30)
+        node = "node" if level == 1 else f"keccak256({at(there)}, {hex(NODE_LENGTH)})"
+        left, right = at(here + 0x28), at(here + 0x3A)
         out.append(f"// Level {level}.")
         if at_zero:
-            out += [f"mstore8({at(here + 0x14)}, {level})", f"mstore({left}, {node})", f"mstore({right}, {sibling})"]
+            out += [
+                f"mstore8({at(here + 0x23)}, {level})",
+                f"mstore({left}, {node})",
+                f"mstore({right}, {sibling})",
+            ]
             continue
-        statements, address = node_address(level)
-        store = f"mstore({at(here)}, or(tree, {address}))"
-        out += ["{", *statements, store, "}"] if statements else [store]
         out += [
-            f"switch and(index, {right_child_bit(level)})",
+            f"mstore({at(here + 0x20)}, {node_second(level)})",
+            f"switch and(e, {right_child_bit(level)})",
             "case 0 {",
             f"mstore({left}, {node})",
             f"mstore({right}, {sibling})",
@@ -203,15 +196,13 @@ def path_levels(at_zero):
 
 
 def node_cases():
-    """The cases of a switch on the level, each with the first word of the node's input and its side."""
+    """The cases of a switch on the level, each with the second prefix word of the node and its side."""
     out = []
     for level in range(1, LEVELS + 1):
-        statements, address = node_address(level)
         out += [
             f"case {level} {{",
-            *statements,
-            f"first := or(tree, {address})",
-            f"right := iszero(iszero(and(index, {right_child_bit(level)})))",
+            f"second := {node_second(level)}",
+            f"right := iszero(iszero(and(e, {right_child_bit(level)})))",
             "}",
         ]
     return out
@@ -238,25 +229,30 @@ def render(template):
         "X": at(X),
         "Y": at(Y),
         "Z": at(Z),
+        "X_ADDR": hex(X + 0x20),
+        "Y_ADDR": hex(Y + 0x20),
+        "Z_ADDR": hex(Z + 0x20),
         "LEAF": hex(LEAF),
+        "LEAF_ZERO": hex(LEAF_ZERO),
         "BODY": hex(BODY),
         "VALUES": hex(VALUES),
         "SIBLINGS": hex(SIBLINGS),
         "END": hex(END),
         "SAVED_LENGTH": hex(END - 0x80),
-        "LEAF_LENGTH": str(32 + 16 * CHAINS),
+        "KEY_LENGTH": str(KEY_LENGTH),
+        "MESSAGE_LENGTH": str(MESSAGE_LENGTH),
         "INDEX_LENGTH": str(INDEX_LENGTH),
         "BODY_LENGTH": str(BODY_LENGTH),
         "SIGNATURE_LENGTH": str(SIGNATURE_LENGTH),
+        "DIGEST_LENGTH": hex(DIGEST_LENGTH),
+        "LEAF_LENGTH": hex(LEAF_LENGTH),
+        "NODE_LENGTH": hex(NODE_LENGTH),
         "LEVELS": str(LEVELS),
-        "STEP0": hex(STEP[0]),
-        "STEP1": hex(STEP[1]),
-        "STEP2": hex(STEP[2]),
+        "FRAME": word32(FRAME),
+        "STEP1": word32(STEP1),
+        "STEP2": word32(STEP2),
         "LEAF_TYPE": hex(LEAF_TYPE),
-        "DIGEST_TYPE": hex(DIGEST_TYPE),
         "TREE": hex(TREE_TYPE),
-        "LO_MASK": word(0xFFFFFFFF << LO),
-        "LEVEL_ONES": word(LEVEL_ONES),
     }
     with open(os.path.join(ROOT, template)) as f:
         text = f.read()

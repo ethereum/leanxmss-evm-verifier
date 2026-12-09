@@ -7,35 +7,42 @@ pragma solidity 0.8.38;
 /// @dev This file is generated: edit `scripts/LeanXmssParts.sol.template` and run
 ///      `scripts/generate-verifier.py`, which writes `src/LeanXmss.sol` too. The script gives both
 ///      files the same text for these parts, so a mistake in the verifier is in this file as well.
-///      A digest is a codeword about once in 140,000, and a signature has one leaf index, so
+///      A digest is a codeword about once in 130,000, and a signature has one leaf index, so
 ///      signatures alone reach few of the inputs that these parts take.
 contract LeanXmssParts {
     /// @notice Whether `digest` is a codeword.
-    function isCodeword(bytes16 digest) external pure returns (bool codeword) {
+    function isCodeword(bytes18 digest) external pure returns (bool codeword) {
         assembly ("memory-safe") {
 {{IS_CODEWORD}}
 
-            codeword := isCodeword(shr(128, digest))
+            codeword := isCodeword(shr(112, digest))
         }
     }
 
     /// @notice What the path of the leaf index `leafIndex`, the first four bytes of a signature,
-    ///         has at `level`, from 1 to {{LEVELS}}: the first word of the input of its node there,
-    ///         `P ‖ A`, and whether its node below is a right child. Reverts at any other level.
+    ///         has at `level`, from 1 to {{LEVELS}}: the 40-byte prefix of the input of its node
+    ///         there (`first` ‖ `second` = `P ‖ ADRS^c`), and whether its node below is a right
+    ///         child. Reverts at any other level.
     /// @dev The path of the leaf index zero has code of its own in the verifier, which takes
     ///      nothing but the level. So every signature at leaf 0 runs all of it, and it isn't here.
-    function pathNode(bytes16 parameter, bytes4 leafIndex, uint256 level)
+    function pathNode(bytes18 parameter, bytes4 leafIndex, uint256 level)
         external
         pure
-        returns (bytes32 first, bool right)
+        returns (bytes32 first, bytes8 second, bool right)
     {
         assembly ("memory-safe") {
-            let tree := or(parameter, {{TREE}})
-            let index := and(shr(128, leafIndex), {{LO_MASK}})
-            index := or(index, {{LEVEL_ONES}})
+            let le := shr(224, leafIndex)
+            let e :=
+                or(
+                    or(shl(24, and(le, 0xff)), shl(8, and(le, 0xff00))),
+                    or(and(shr(8, le), 0xff00), shr(24, le))
+                )
+            let idx192 := shl(192, e)
+            first := or(parameter, {{TREE}})
             switch level
 {{NODE_CASES}}
             default { revert(0, 0) }
+            second := shl(192, shr(192, second))
         }
     }
 }

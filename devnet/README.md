@@ -46,27 +46,27 @@ tests.
 Each contract gets every request of that file, each one in a transaction, and one more:
 
 - The four that register: three proofs, and one whose last sibling is zeros. Each one has to
-  log its record, `sender ‖ bls_pubkey ‖ pq_data`, and be in the queue, in the storage slots
-  that the system call will read.
-- The 57 that a contract has to reject, each one built for a mistake that a contract can make.
+  log its record, `sender ‖ bls_pubkey ‖ pq_data` (104 bytes for builders, 136 bytes for
+  validators), and be in the queue, in the storage slots that the system call will read (4 slots
+  for builders, 5 for validators).
+- The 60 that a contract has to reject, each one built for a mistake that a contract can make.
   32 are right in everything but their leaf, which is `2^k` for each bit of the index, and
   3 more are at leaves with several bits. Their signatures verify, so the contract's check of
-  the leaf is what rejects them. 15 sign what a wrong computation of the message gives, like
-  the message without the domain or with the next chain ID. 2 have a digest that isn't a
-  codeword, 3 reach another root than the key's, and 2 are proofs for other chains. The
-  [README of the vectors](../vectors/README.md#proofs-of-possession) has each one.
+  the leaf is what rejects them. 18 sign what a wrong computation of the message gives, like
+  the message without the domain, with a 32-byte XMSS key or with dirty padding bytes. 2 have a
+  digest that isn't a codeword, 3 reach another root than the key's, and 2 are proofs for other
+  chains. The [README of the vectors](../vectors/README.md#proofs-of-possession) has each one.
 - A proof that registers, with one wei less than the fee.
 
 A validator's request has 32 bytes that the proof doesn't sign, and each one is sent with the
-`pqData` of its entry. The file for the devnet leaves out the two-layer proof of the vectors,
-whose message is the one of chain 31337.
+`pqData` of its entry.
 
-The 58 that don't register have to revert. Their transactions are sent with a fixed gas limit,
+The 61 that don't register have to revert. Their transactions are sent with a fixed gas limit,
 so they are in blocks too, and every client executes them. An account sends 16 requests at a
 time and waits for their blocks, since geth and reth give a sender 16 slots in their pool by
 default.
 
-At the end every client must have the blocks of the 124 transactions, with the same hash. A
+At the end every client must have the blocks of the 130 transactions, with the same hash. A
 client whose EVM gave another result for a request would have rejected its block.
 
 ## What it doesn't check

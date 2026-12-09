@@ -1,18 +1,18 @@
 # Test format: leanXMSS verification, signatures that verify
 
-Check a signature of a 32-byte message under a public key.
+Check a signature of a 36-byte message under a public key.
 Every case here verifies.
 
-The cases have the format of leanVM's old `verify` cases and aren't part of leanVM.
+The cases have the format of leanVM's `verify` cases and aren't part of leanVM.
 The suites next to this one have the inputs that a verifier has to reject, and most of those are a change of a case of this suite.
 
 ## Test case format
 
 ```yaml
 input:
-  public_key: Bytes32 -- the public key
-  message: Bytes32 -- the message
-  signature: Bytes1556 -- the signature, which carries its leaf index
+  public_key: Bytes36 -- the public key
+  message: Bytes36 -- the message
+  signature: Bytes1894 -- the signature, which carries its leaf index
 output: bool -- whether the signature verifies, which is true in every case
 ```
 
@@ -38,7 +38,7 @@ The output of a case is what leanVM's Rust `verify` answers for it.
 The `verify` of leanVM's statement in Lean gives the same outputs, with `xmss/leanvm-verify.sh`, and so do the two verifiers in Solidity of `contracts/`, with `forge test`.
 CI runs the three on these files.
 
-Every seed, message and value is the hash of a public label, so no key here is a secret and a run gives the bytes of the run before.
+Every seed, message and value is derived from a public label, so no key here is a secret and a run gives the bytes of the run before.
 
 ## Keys
 
@@ -49,7 +49,7 @@ So the cases have other kinds of key, and `cases.json` says which in `key`:
 | --- | --- |
 | `pruned` | A key that leanVM builds over one leaf, the one of the case. Each such case has a key of its own |
 | `range` | A key that leanVM builds over a range of leaves, which the cases of a family share |
-| `built` | No secret key. The chain values and the siblings are any bytes, and the public key has the root that the signature reaches |
+| `built` | No secret key. Built from explicit chain starts and siblings, whose chain ends and path fix the root before searching for a codeword |
 | `full` | The key of the spec. Only leanVM's test key is one, in [`leanvm/`](../../leanvm/xmss/verify/format.md) and in [`full_key`](../full_key/format.md) |
 
 A verifier sees a root and a parameter of a key and nothing of its tree, so it can't tell them apart.
@@ -60,24 +60,22 @@ A one-time key signs one digest, so each case has a message of its own and no tw
 
 ## Cases
 
-There are 231 cases.
-
-| Family | Cases | Leaves | Key |
-| --- | --- | --- | --- |
-| `bit` | 32 | `2^k`, in `bit_<k>` | `pruned` |
-| `all_but_bit` | 32 | all ones but bit `k`, in `all_but_bit_<k>` | `pruned` |
-| `low_ones` | 29 | `2^k - 1`, in `low_ones_<k>`, for `k` from 2 to 30 | `pruned` |
-| `high_ones` | 29 | `2^32 - 2^k`, in `high_ones_<k>`, for `k` from 2 to 30 | `pruned` |
-| `named` | 16 | the leaf in the name, as `leaf_<8 hex digits>` | `pruned` |
-| `drawn` | 32 | drawn from a hash | `pruned` |
-| `arms_leaf0` | 23 | 0 | `pruned` |
-| `range` | 16 | 16 of the first 2^16, under one key | `range` |
-| `top_split` | 2 | `0x7fffffff` and `0x80000000`, under one key | `range` |
-| `unusual_bytes` | 11 | 0, `0xffffffff` and `0xa5c37e19` | `built` |
-| `zero_in_root` | 2 | 0 | `built` |
-| `digest_byte` | 1 | 0 | `built` |
-| `from_starts` | 3 | 0, `0xffffffff` and `0xa5c37e19` | `built` |
-| `refilled` | 3 | 0, `0xffffffff` and `0xa5c37e19` | `built` |
+| Family | Leaves | Key |
+| --- | --- | --- |
+| `bit` | `2^k`, in `bit_<k>` (32 cases) | `pruned` |
+| `all_but_bit` | all ones but bit `k`, in `all_but_bit_<k>` (32 cases) | `pruned` |
+| `low_ones` | `2^k - 1`, in `low_ones_<k>`, for `k` from 2 to 30 (29 cases) | `pruned` |
+| `high_ones` | `2^32 - 2^k`, in `high_ones_<k>`, for `k` from 2 to 30 (29 cases) | `pruned` |
+| `named` | the leaf in the name, as `leaf_<8 hex digits>` (16 cases) | `pruned` |
+| `drawn` | drawn from a hash (32 cases) | `pruned` |
+| `arms_leaf0` | 0 (enough signatures to cover all 288 arms) | `pruned` |
+| `range` | 16 of the first 2^16, under one key | `range` |
+| `top_split` | `0x7fffffff` and `0x80000000`, under one key | `range` |
+| `unusual_bytes` | 0, `0xffffffff` and `0xa5c37e19` (11 cases) | `built` |
+| `zero_in_root` | 0 (2 cases) | `built` |
+| `digest_byte` | 0 (1 case) | `built` |
+| `from_starts` | 0, `0xffffffff` and `0xa5c37e19` (3 cases) | `built` |
+| `refilled` | 0, `0xffffffff` and `0xa5c37e19` (3 cases) | `built` |
 
 ### One leaf per case
 
@@ -94,16 +92,15 @@ The first six families choose the leaves for that, and a leaf that two of them w
 Every node of the path is a left child at the first and a right child at the second, and the third has both in each byte of its index.
 The third is the leaf of leanVM's test signature, and here it is under a key of ours.
 
-The two-layer scheme split the index in two halves of 16 bits.
-The leaves at the edges of its bottom trees are in these families: `0x00010000` is `bit_16`, `0x0000ffff` is `low_ones_16`, `0x0001ffff` is `low_ones_17`, `0xffff0000` is `high_ones_16` and `0xfffeffff` is `all_but_bit_16`.
+The 16-bit boundary leaves are in these families: `0x00010000` is `bit_16`, `0x0000ffff` is `low_ones_16`, `0x0001ffff` is `low_ones_17`, `0xffff0000` is `high_ones_16` and `0xfffeffff` is `all_but_bit_16`.
 
 ### Leaf 0
 
 A proof of possession is at leaf 0, so that is the only leaf that the registration contracts give their verifier.
 A verifier with its own code for each chain has four arms per chain, one for each digit.
-The `arms_leaf0` cases are at leaf 0, each under a key of its own, and together with `leaf_00000000` they have each of the 64 chains at each of the 4 digits.
+The `arms_leaf0` cases are at leaf 0, each under a key of its own, and together with `leaf_00000000` they have each of the 72 chains at each of the 4 digits (288 arms).
 The generator signs candidates in a fixed order and keeps the ones that take an arm which leaf 0 didn't have yet.
-The cases at the other leaves take the 256 arms too.
+The cases at the other leaves take the 288 arms too.
 
 ### Keys over a range
 
@@ -118,20 +115,22 @@ Their paths have no sibling in common.
 
 ### Built signatures
 
-`unusual_bytes` has the bytes that a signer doesn't give.
+Because the message digest binds `root`, built signatures use explicit chain starts (`OneTimeKey`): the starts and siblings fix `root` first, then the search finds a codeword under that `root`, and each chain opens to its digit.
+
+`unusual_bytes` has bytes that a signer doesn't give.
 They catch a verifier that takes zeros for a missing value, or that reads bytes which it left in memory.
 The cases of zeros are at leaf 0, whose index is zeros too, and the cases of `0xff` at `0xffffffff`.
 
 | Case | What it has |
 | --- | --- |
-| `randomizer_zeros`, `randomizer_ones` | A randomizer of zeros and one of `0xff`. The search for a codeword runs over the second half of the message |
-| `message_zeros`, `message_ones` | A message of zeros and one of `0xff` |
-| `chain_values_zeros` | The 64 chain values at zeros |
+| `randomizer_zeros`, `randomizer_ones` | A randomizer of zeros and one of `0xff`. The search for a codeword runs over the second 18-byte half of the message |
+| `message_zeros`, `message_ones` | A 36-byte message of zeros and one of `0xff` |
+| `chain_values_zeros` | All 72 chain starts at zeros, with chains 0, 71 and every other digit-0 chain carrying 18 zero bytes in the signature |
 | `siblings_zeros` | The 32 siblings at zeros |
-| `last_sibling_zeros` | The last sibling at zeros, so the signature ends with 16 zero bytes. [`length`](../length/format.md) cuts those bytes off |
+| `last_sibling_zeros` | The last sibling at zeros, so the signature ends with 18 zero bytes. [`length`](../length/format.md) cuts those bytes off |
 | `siblings_equal_to_nodes` | Each sibling is the node that it is hashed with, at `0xa5c37e19` |
 | `parameter_zeros`, `parameter_ones` | A public parameter of zeros and one of `0xff` |
-| `all_ones` | Every byte of the signature and the parameter at `0xff`. The message and the root follow from them |
+| `all_ones` | Parameter, leaf index, randomizer, all 32 siblings and all chain starts at `0xff`, with chains 0, 71 and every other digit-0 chain carrying 18 bytes of `0xff` |
 
 No case has every byte at `0xff`: the digest is then fixed, and it isn't a codeword.
 That input is in [`degenerate`](../degenerate/format.md).
@@ -139,16 +138,12 @@ That input is in [`degenerate`](../degenerate/format.md).
 `zero_in_root` has a root whose first byte is zero and one whose last byte is zero, for a verifier that drops zeros at one end of the root.
 The root is a hash, so the generator draws the last sibling again until the root has the byte, about 256 times.
 
-`digest_byte` has a digest with a byte of `0x40`, in `digest_byte_40`: the last of the four digits of that byte is 1 and the other three are 0.
-A verifier that reads the digits of a byte with masks can go wrong on one value of the byte and on no other.
-A test that takes "the bits of the last digit are `01`" for "the byte is above `0x40`" is wrong for this byte alone, and no signed case has it.
-Such a codeword is one digest in 69 million, so the generator searches for it.
+`digest_byte` has a digest with a byte of `0x40`, in `digest_byte_40`: in MSB-first `base_2b`, the first of the four digits of that byte is 1 and the other three are 0.
 
 `from_starts` has signatures built as a signer builds them, from the starts of the chains.
 The chain values below the ones of the signature are then known, and `transplant` needs them.
 
-`refilled` has the signature of each `named` case at a base leaf with its 32 siblings drawn again, under the root that it now reaches.
-[`root`](../root/format.md) has the same signatures under the root of their own key, which rejects them.
+`refilled` has signatures built with drawn siblings under the root that they reach, at the three base leaves, paired with [`root`](../root/format.md)'s `refilled` cases under an older root.
 
 ## What the cases don't cover
 

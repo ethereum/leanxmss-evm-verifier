@@ -11,9 +11,9 @@
 use std::array;
 
 use crate::build::{self, OneTimeKey, Pattern};
-use crate::bytes::labeled;
+use crate::bytes::labeled_message;
 use crate::case::{Case, Kind, Meant, Vectors};
-use crate::leanvm::{LeafIndex, Seed, from_seed};
+use crate::leanvm::{LeafIndex, Message, Randomizer, Seed, from_seed};
 use crate::suites::transplant::two_signatures;
 use crate::suites::{Base, Signed};
 
@@ -32,34 +32,43 @@ fn seed() -> Seed {
 fn one_time_signature(
     known: &Signed,
     leaf: LeafIndex,
-    message: &[u8; 32],
-) -> (OneTimeKey, [u8; 16]) {
-    let (param, seed) = (known.param(), seed());
+    message: &Message,
+) -> (OneTimeKey, Randomizer) {
+    let seed = seed();
+    let (param, sk_prf) = from_seed::full_param(&seed);
+    assert_eq!(param, known.param());
+    let root = known.root();
     let one_time = OneTimeKey {
         param,
         leaf,
         starts: from_seed::chain_starts(&param, &seed, leaf),
     };
-    let first = from_seed::first_randomizer(&param, &seed, leaf, message);
-    let randomizer = build::search_randomizer(&param, leaf, message, &first, Pattern::CODEWORD);
+    let first = from_seed::first_randomizer(&sk_prf, &param, leaf, message);
+    let randomizer =
+        build::search_randomizer(&param, &root, leaf, message, &first, Pattern::CODEWORD);
     (one_time, randomizer)
 }
 
 /// Adds the suite. `known` is leanVM's test signature, as its case under `leanvm/` has it.
 pub fn add(vectors: &mut Vectors, known: &Base) {
     let signed = &known.signed;
-    let param = signed.param();
+    let (param, _) = from_seed::full_param(&seed());
     assert_eq!(
+        signed.param(),
         param,
-        from_seed::full_param(&seed()),
         "the parameter of leanVM's test key is the one of its seed over every leaf"
     );
     assert_eq!(signed.leaf(), LEAF + 1);
 
     // The lines here that stand in for leanVM's signer give leanVM's test signature again: its
-    // randomizer and its 64 chain values.
+    // randomizer and its 72 chain values.
     let (one_time, randomizer) = one_time_signature(signed, signed.leaf(), &signed.message);
-    let again = one_time.sign(&signed.message, &randomizer, &signed.signature.path);
+    let again = one_time.sign_for(
+        &signed.root(),
+        &signed.message,
+        &randomizer,
+        &signed.signature.path,
+    );
     assert_eq!(
         again, signed.signature,
         "leanVM's test signature, signed again"
@@ -67,7 +76,7 @@ pub fn add(vectors: &mut Vectors, known: &Base) {
 
     // The neighbour. Its first sibling is the leaf of leanVM's signature, and the leaf of its
     // own one-time key has to be the first sibling of leanVM's.
-    let message = labeled("full_key leaf_a5c37e18 message");
+    let message = labeled_message("full_key leaf_a5c37e18 message");
     let (one_time, randomizer) = one_time_signature(signed, LEAF, &message);
     assert_eq!(
         one_time.leaf_hash(),
@@ -80,7 +89,7 @@ pub fn add(vectors: &mut Vectors, known: &Base) {
     let neighbour = Signed {
         key: signed.key,
         message,
-        signature: one_time.sign(&message, &randomizer, &path),
+        signature: one_time.sign_for(&signed.root(), &message, &randomizer, &path),
     };
     let name = format!("leaf_{LEAF:08x}");
     let case = Case::new(
