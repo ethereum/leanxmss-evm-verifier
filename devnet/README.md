@@ -25,11 +25,12 @@ Docker has the images. The workflow `devnet registrations` runs it on every pull
 the summary of its job has what was registered.
 
 No release of the genesis generator has the contracts of sys-asm that are tested here yet. The
-pinned `GENESIS_GENERATOR_COMMIT` in `registrations.sh` still points to an earlier commit of
-[ethereum-genesis-generator#351](https://github.com/ethpandaops/ethereum-genesis-generator/pull/351),
-so live devnet verification needs a genesis-generator build with the updated
-`bindings-v0.23.0-beta.2` bytecode from sys-asm (passed via `GENESIS_GENERATOR` or by updating
-`GENESIS_GENERATOR_COMMIT` once merged).
+last one, 6.2.11, has the contracts of the two-layer leanXMSS, which take signatures of 2404
+bytes and reject every proof that is signed here. So the script builds the image of the
+generator itself, from the commit of
+[ethereum-genesis-generator#351](https://github.com/ethpandaops/ethereum-genesis-generator/pull/351)
+that it names. The first run takes a few minutes more for that, and Docker keeps the image for
+the next ones.
 
 ## What it checks
 

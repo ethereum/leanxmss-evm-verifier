@@ -25,11 +25,12 @@ one XMSS tree of height 32, with a public key of 36 bytes, a message of 36 and a
 1894.
 
 The bytecode of sys-asm that is tested here is the one of the commit in
-[`contracts/test/sys-asm/COMMIT`](contracts/test/sys-asm/COMMIT). The genesis generator of the
-devnets still carries an earlier version of the contracts, so [`devnet/registrations.sh`](devnet/registrations.sh)
-will need its pinned `GENESIS_GENERATOR_COMMIT` updated once
-[ethereum-genesis-generator](https://github.com/ethpandaops/ethereum-genesis-generator) picks up
-the new bytecode of sys-asm.
+[`contracts/test/sys-asm/COMMIT`](contracts/test/sys-asm/COMMIT). The last release of the
+genesis generator of the devnets still has the contracts of the scheme before, with two layers
+of trees of height 16 and a signature of 2404 bytes. So the registrations on a devnet build
+the generator from the commit of
+[ethereum-genesis-generator#351](https://github.com/ethpandaops/ethereum-genesis-generator/pull/351)
+that [`devnet/registrations.sh`](devnet/registrations.sh) names, which has the new ones.
 
 | Directory | Contents |
 | --- | --- |
