@@ -179,7 +179,7 @@ Every object with a signature has the same fields:
 | `name` | In `wrongMessage`, `notCodeword` and `wrongRoot`, what the entry is |
 | `chainId` | In `otherChain`, the chain that the proof is for |
 | `blsPubkey`, `xmssPubkey` | The two keys of the request |
-| `pqData` | The 32 bytes that a validator's request has between the keys and the proof. The proof doesn't sign them |
+| `pqData` | The 36 bytes that a validator's request has between the keys and the proof. The proof doesn't sign them |
 | `message` | The message that the signature was made for. It is `M` for the two keys on the chain of the file, but in `wrongMessage` and in `otherChain` |
 | `leafIndex` | The leaf index, which the signature starts with |
 | `signature` | The signature |

@@ -20,7 +20,7 @@ import {VerifierConformance} from "./VerifierConformance.sol";
 ///   `SysAsmValidatorOffsetsTest`  `leanxmss_validator_test`
 ///
 /// A contract doesn't run the verifier as the first build does. It has the key at offset 48 of
-/// its calldata and the signature at 84 or 116, and it runs the verifier after other code wrote
+/// its calldata and the signature at 84 or 120, and it runs the verifier after other code wrote
 /// memory. It also only gives it leaf 0. So the other two builds have the offsets of each
 /// contract, and they run the verifier at every leaf in memory full of `0xff`. They revert with
 /// data if the verifier touches memory past the end that it declares, whether it accepts the
@@ -250,7 +250,7 @@ contract SysAsmWrapperTest is SysAsmBuildConformance {
 ///   message (36) ‖ 12 bytes ‖ key (36) ‖ filler ‖ signature (1894)
 ///
 /// and they read neither the 12 bytes nor the filler. In a request those are the end of the BLS
-/// key and, for a validator, the 32 bytes that the proof doesn't sign. Here they are a hash of
+/// key and, for a validator, the 36 bytes that the proof doesn't sign. Here they are a hash of
 /// the three fields, so they change with every call.
 abstract contract SysAsmOffsetsConformance is SysAsmBuildConformance {
     /// The ones of the first build and NOT, MLOAD and MSIZE, which fill memory with `0xff` and
@@ -326,7 +326,7 @@ contract SysAsmBuilderOffsetsTest is SysAsmOffsetsConformance {
     }
 }
 
-/// The build with the offsets of the validator contract, where 32 bytes are between the key and
+/// The build with the offsets of the validator contract, where 36 bytes are between the key and
 /// the signature.
 contract SysAsmValidatorOffsetsTest is SysAsmOffsetsConformance {
     function build() internal pure override returns (string memory) {

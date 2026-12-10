@@ -9,7 +9,7 @@
 
 # The SHA-256 of the main.hex of each runtime that the list is for.
 [sha256]
-pq_validator_registrations = "6f065266b7d9de21ce63ffa3dc18eb9789947bbe92c06eec38c8b0b0302668b7"
+pq_validator_registrations = "2c06f111c62701926db7ccd2cb27ff14289820a5867411a34791274d67562685"
 pq_builder_registrations = "f29709e2242d536f730030dbc77fc0de2d1ce5823656e470a0c162a06088686b"
 
 # Why the survivors have the end that they have.
@@ -153,8 +153,8 @@ reason = "longer_copy"
 [[survivor]]
 at = "03fc"
 builds = ["pq_validator_registrations"]
-around = "shl push0 mstore [push1 0x74] push0 push1 0x14 calldatacopy"
-changes = ["push1 bits 0-1", "push1 bit 3", "push1 bit 7"]
+around = "shl push0 mstore [push1 0x78] push0 push1 0x14 calldatacopy"
+changes = ["push1 bits 0-2", "push1 bit 7"]
 end = "same"
 reason = "longer_copy"
 
@@ -233,7 +233,7 @@ reason = "system_call"
 [[survivor]]
 at = "0504"
 builds = ["pq_validator_registrations"]
-around = "jumpdest push0 sstore [push0] push1 0x01 sstore push1 0x88"
+around = "jumpdest push0 sstore [push0] push1 0x01 sstore push1 0x8c"
 changes = ["push0 as callvalue"]
 end = "same"
 reason = "system_call"
@@ -241,7 +241,7 @@ reason = "system_call"
 [[survivor]]
 at = "050b"
 builds = ["pq_validator_registrations"]
-around = "sstore push1 0x88 mul [push0] return jumpdest push0"
+around = "sstore push1 0x8c mul [push0] return jumpdest push0"
 changes = ["push0 as callvalue"]
 end = "same"
 reason = "system_call"

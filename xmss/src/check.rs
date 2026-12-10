@@ -933,7 +933,7 @@ mod tests {
             (
                 &["zeroLastSibling", "pqData"],
                 Json::string("0x00"),
-                "the pqData of zeroLastSibling isn't 32 bytes",
+                "the pqData of zeroLastSibling isn't 36 bytes",
             ),
             (
                 &["chainId"],

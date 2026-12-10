@@ -30,14 +30,14 @@
 //!
 //! Every object has `verifies`, which is what leanVM's `verify` answers for its key, its message
 //! and its signature, and `registers`, which says whether a contract on the chain of the file
-//! has to accept the request. It also has `pqData`, the 32 bytes (VRF root) that a validator's
+//! has to accept the request. It also has `pqData`, the 36 bytes (VRF root) that a validator's
 //! request carries after the keys, which the proof doesn't sign.
 //!
 //! Every entry has keys of its own. A proof doesn't depend on the role: one that registers an
 //! XMSS key for a BLS key works in both the validator and the builder contract.
 
 use crate::build::{self, OneTimeKey, Pattern};
-use crate::bytes::labeled;
+use crate::bytes::{labeled, labeled_bytes};
 use crate::check;
 use crate::json::Json;
 use crate::leanvm::{
@@ -52,8 +52,8 @@ pub const LEAF: LeafIndex = 0;
 
 pub type BlsPubkey = [u8; 48];
 
-/// The 32 bytes that a validator's request has between the keys and the proof.
-pub type PqData = [u8; 32];
+/// The 36 bytes that a validator's request has between the keys and the proof.
+pub type PqData = [u8; 36];
 
 /// A chain ID, which the EVM has as a word of 32 bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,10 +264,10 @@ pub fn bls_pubkey(label: &str) -> BlsPubkey {
     pubkey
 }
 
-/// The 32 bytes of `pq_data` of an entry, drawn from its label. No byte of them is zero or
+/// The 36 bytes of `pq_data` of an entry, drawn from its label. No byte of them is zero or
 /// `0xff` by design, and the tests of the contracts send other values too.
 pub fn pq_data(label: &str) -> PqData {
-    labeled(&format!("pq data {label}"))
+    labeled_bytes(&format!("pq data {label}"))
 }
 
 /// What an entry signs.
@@ -764,7 +764,7 @@ mod tests {
         assert_eq!(entry.get("verifies"), Some(&Json::Bool(true)));
         assert_eq!(entry.get("registers"), Some(&Json::Bool(registers)));
         assert_eq!(agrees(&key, &signed, &signature).fails, []);
-        assert_eq!(bytes(entry, "pqData").len(), 32);
+        assert_eq!(bytes(entry, "pqData").len(), 36);
         if registers {
             assert_eq!((signed, leaf), (right.to_vec(), LEAF));
         }

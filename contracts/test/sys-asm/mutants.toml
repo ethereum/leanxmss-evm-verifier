@@ -10,7 +10,7 @@
 [sha256]
 leanxmss_test = "86685c432ef3b4821567849bde46e8c9b69d9c2646ecf747cebac29320687ac4"
 leanxmss_builder_test = "563a13b89a0bab29513727edddf1870e03c3cdcb57b2d27b42db2e42baf90942"
-leanxmss_validator_test = "c9f8521c3cef4f9d9c4f2c54d44cbf9f5847c43a95e1e28d008ea7d06bece3b4"
+leanxmss_validator_test = "26a78aaff9e0b17b637f04019d5b82d1633c73d8f8dcf42a860476ff434d706d"
 leanxmss_codeword_test = "bc44ec59fbbb8213b8e4c393c46216d09fa4bab22e9fda15c3a57b6735779a99"
 
 # Why the survivors have the end that they have.
@@ -715,7 +715,7 @@ reason = "offset_of_no_bytes"
 [[survivor]]
 at = "0004"
 builds = ["leanxmss_validator_test"]
-around = "calldatasize push2 0x07da [xor] push2 0x02ff jumpi push0"
+around = "calldatasize push2 0x07de [xor] push2 0x02ff jumpi push0"
 changes = ["xor as sub"]
 end = "same"
 reason = "not_zero"
@@ -723,7 +723,7 @@ reason = "not_zero"
 [[survivor]]
 at = "0170"
 builds = ["leanxmss_validator_test"]
-around = "add mstore push1 0x01 [add] dup4 push1 0x9c add"
+around = "add mstore push1 0x01 [add] dup4 push1 0xa0 add"
 changes = ["add as or", "add as xor"]
 end = "same"
 reason = "even_chain_index"
@@ -731,7 +731,7 @@ reason = "even_chain_index"
 [[survivor]]
 at = "0208"
 builds = ["leanxmss_validator_test"]
-around = "add mstore push1 0x01 [add] dup4 push1 0xc0 add"
+around = "add mstore push1 0x01 [add] dup4 push1 0xc4 add"
 changes = ["add as or", "add as xor"]
 end = "same"
 reason = "even_chain_index"

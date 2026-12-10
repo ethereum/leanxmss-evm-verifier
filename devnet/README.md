@@ -28,7 +28,7 @@ No release of the genesis generator has the contracts of sys-asm that are tested
 last one, 6.2.11, has the contracts of the two-layer leanXMSS, which take signatures of 2404
 bytes and reject every proof that is signed here. So the script builds the image of the
 generator itself, from the commit of
-[ethereum-genesis-generator#351](https://github.com/ethpandaops/ethereum-genesis-generator/pull/351)
+[ethereum-genesis-generator#353](https://github.com/ethpandaops/ethereum-genesis-generator/pull/353)
 that it names. The first run takes a few minutes more for that, and Docker keeps the image for
 the next ones.
 
@@ -46,7 +46,7 @@ tests.
 Each contract gets every request of that file, each one in a transaction, and one more:
 
 - The four that register: three proofs, and one whose last sibling is zeros. Each one has to
-  log its record, `sender ‖ bls_pubkey ‖ pq_data` (104 bytes for builders, 136 bytes for
+  log its record, `sender ‖ bls_pubkey ‖ pq_data` (104 bytes for builders, 140 bytes for
   validators), and be in the queue, in the storage slots that the system call will read (4 slots
   for builders, 5 for validators).
 - The 60 that a contract has to reject, each one built for a mistake that a contract can make.
@@ -58,7 +58,7 @@ Each contract gets every request of that file, each one in a transaction, and on
   chains. The [README of the vectors](../vectors/README.md#proofs-of-possession) has each one.
 - A proof that registers, with one wei less than the fee.
 
-A validator's request has 32 bytes that the proof doesn't sign, and each one is sent with the
+A validator's request has 36 bytes that the proof doesn't sign, and each one is sent with the
 `pqData` of its entry.
 
 The 61 that don't register have to revert. Their transactions are sent with a fixed gas limit,

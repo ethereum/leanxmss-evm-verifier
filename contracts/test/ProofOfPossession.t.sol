@@ -145,7 +145,7 @@ contract ProofOfPossessionTest is Test {
         Entry memory e = entry(pop, key);
         assertEq(e.blsPubkey.length, 48, key);
         assertEq(e.xmssPubkey.length, KEY_LENGTH, key);
-        assertEq(e.pqData.length, 32, key);
+        assertEq(e.pqData.length, 36, key);
         assertEq(e.message.length, MESSAGE_LENGTH, key);
         assertEq(e.signature.length, SIGNATURE_LENGTH, key);
         assertEq(LeanXmssBuilder.leafOf(e.signature), e.leafIndex, key);

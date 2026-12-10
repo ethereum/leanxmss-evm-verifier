@@ -29,7 +29,7 @@ The bytecode of sys-asm that is tested here is the one of the commit in
 genesis generator of the devnets still has the contracts of the scheme before, with two layers
 of trees of height 16 and a signature of 2404 bytes. So the registrations on a devnet build
 the generator from the commit of
-[ethereum-genesis-generator#351](https://github.com/ethpandaops/ethereum-genesis-generator/pull/351)
+[ethereum-genesis-generator#353](https://github.com/ethpandaops/ethereum-genesis-generator/pull/353)
 that [`devnet/registrations.sh`](devnet/registrations.sh) names, which has the new ones.
 
 | Directory | Contents |

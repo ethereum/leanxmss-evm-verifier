@@ -1,6 +1,6 @@
 //! Bytes as hex text, and bytes drawn from a label.
 
-use crate::leanvm::{self, MESSAGE_SIZE, Message, hash};
+use crate::leanvm::{self, Message, hash};
 
 /// The bytes as a `0x` hex string, in lower case.
 pub fn hex(bytes: &[u8]) -> String {
@@ -45,10 +45,9 @@ pub fn labeled(label: &str) -> [u8; 32] {
     hash(format!("leanxmss-evm-verifier {label}").as_bytes())
 }
 
-/// 36 bytes drawn from a label, for a message: SHAKE256 of the label after the name of this
-/// repository.
-pub fn labeled_message(label: &str) -> Message {
-    let mut out = [0; MESSAGE_SIZE];
+/// `K` bytes drawn from a label: SHAKE256 of the label after the name of this repository.
+pub fn labeled_bytes<const K: usize>(label: &str) -> [u8; K] {
+    let mut out = [0; K];
     leanvm::shake256(
         &[format!("leanxmss-evm-verifier {label}").as_bytes()],
         &mut out,
@@ -56,9 +55,16 @@ pub fn labeled_message(label: &str) -> Message {
     out
 }
 
+/// 36 bytes drawn from a label, for a message: SHAKE256 of the label after the name of this
+/// repository.
+pub fn labeled_message(label: &str) -> Message {
+    labeled_bytes(label)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::leanvm::MESSAGE_SIZE;
 
     #[test]
     fn hex_and_back() {
