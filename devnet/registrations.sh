@@ -245,7 +245,7 @@ field() { # <entry> <field>
 }
 
 # The input of the request of an entry, which is what a contract logs and queues after the
-# sender: bls_pubkey (48) ‖ pq_data. For a builder pq_data is the XMSS key. A validator has 32
+# sender: bls_pubkey (48) ‖ pq_data. For a builder pq_data is the XMSS key. A validator has 36
 # more bytes after it, which the proof doesn't sign: the `pqData` of the entry.
 input() { # <role> <entry>
   local more=""

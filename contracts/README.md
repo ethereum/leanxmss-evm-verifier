@@ -31,8 +31,8 @@ one chain. leanXMSS is specified in leanVM, in the note of
 [`xmss/`](../xmss/) has the release this repository follows and the proof-of-possession format.
 
 A builder request is `bls_pubkey (48) ‖ xmss_pubkey (36) ‖ signature (1894)`, which is 1978
-bytes. A validator request has 32 more bytes of `pq_data` before the signature, which the proof
-doesn't sign, for 2010 bytes total.
+bytes. A validator request has 36 more bytes of `pq_data` before the signature, which the proof
+doesn't sign, for 2014 bytes total.
 
 [`vectors/leanxmss_pop.json`](../vectors/leanxmss_pop.json) has 64 requests: proofs that a
 contract has to accept, and requests that it has to reject, each one for a mistake that a
@@ -280,12 +280,12 @@ sys-asm assembles the verifier behind a test wrapper, in three builds, and
 | --- | --- | --- |
 | `leanxmss_test` | `key (36) ‖ message (36) ‖ signature (1894)` | In new memory |
 | `leanxmss_builder_test` | `message (36) ‖ 12 bytes ‖ key (36) ‖ signature (1894)` | With the offsets that the builder contract gives it, in memory full of `0xff` |
-| `leanxmss_validator_test` | `message (36) ‖ 12 bytes ‖ key (36) ‖ 32 bytes ‖ signature (1894)` | The same for the validator contract |
+| `leanxmss_validator_test` | `message (36) ‖ 12 bytes ‖ key (36) ‖ 36 bytes ‖ signature (1894)` | The same for the validator contract |
 
 A build returns the word 1 for a signature that verifies, and reverts with no data for anything
 else. A contract runs the verifier after other code wrote memory, with the key at offset 48 of
 its calldata, and only at leaf 0. The last two builds run it as a contract does, at every
-leaf. They don't read the 12 bytes or the 32, and they revert with data if the verifier touches
+leaf. They don't read the 12 bytes or the 36, and they revert with data if the verifier touches
 memory past the end that it declares, which fails every test here.
 
 The script also copies `leanxmss_codeword_test`, which wraps the codeword check alone, and the
