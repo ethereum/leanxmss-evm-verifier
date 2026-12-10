@@ -7,7 +7,7 @@ pragma solidity 0.8.38;
 /// @dev This file is generated: edit `scripts/LeanXmss.sol.template` and run
 ///      `scripts/generate-verifier.py`. `test/helpers/LeanXmssReference.sol` is the same
 ///      verifier written with loops, which is easier to read against the spec.
-///      The spec is leanVM's, at the release `bindings-v0.23.0-beta.2` (`f0e952ad`): the note in
+///      The spec is leanVM's, at the release `bindings-v0.23.0-beta.3` (`c61a17c4`): the note in
 ///      `doc/lean_xmss/main.tex`, and its statement in `formal/Statement/LeanXmss.lean`.
 ///      Public key: root (18) ‖ public parameter P (18), 36 bytes. Message: 36 bytes.
 ///      Signature: leaf index (u32 LE) ‖ randomizer (18) ‖ 72 chain values (1296) ‖

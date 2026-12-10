@@ -5,7 +5,7 @@ pragma solidity 0.8.38;
 /// @notice The leanXMSS verifier written with loops: one tree of height 32 over WOTS+C one-time
 ///         keys. `src/LeanXmss.sol` does the same with its loops unrolled, and the tests check
 ///         that the two agree.
-/// @dev It follows the spec of leanVM at the release `bindings-v0.23.0-beta.2` (`f0e952ad`), and
+/// @dev It follows the spec of leanVM at the release `bindings-v0.23.0-beta.3` (`c61a17c4`), and
 ///      it was read against it line by line: the note in `doc/lean_xmss/main.tex`, and
 ///      `Verification.verify` in `formal/Statement/LeanXmss.lean`. The functions have the names
 ///      and the order of the note, and each hash has its formula from the note above it.
