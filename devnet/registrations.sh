@@ -46,10 +46,10 @@ shopt -s inherit_errexit
 ETHEREUM_PACKAGE=${ETHEREUM_PACKAGE:-github.com/ethpandaops/ethereum-package@8cd8b0fbb7a55cfef098b12b48439bb9eb2b333d}
 # Nor has ethereum-genesis-generator one with the contracts of sys-asm that are tested here:
 # 6.2.11 has the ones of the two-layer leanXMSS. So this is a commit too, the one of
-# ethpandaops/ethereum-genesis-generator#351. There is no image of it to pull, so the script
+# ethpandaops/ethereum-genesis-generator#353. There is no image of it to pull, so the script
 # builds it, unless GENESIS_GENERATOR names an image.
 GENESIS_GENERATOR_REPO=https://github.com/ethpandaops/ethereum-genesis-generator
-GENESIS_GENERATOR_COMMIT=febefaf93c40bc4e79a9a1528db6a5ab22e2fc81
+GENESIS_GENERATOR_COMMIT=1b2ec4a590aee918de7fff0040537d8b346811b8
 GENESIS_GENERATOR=${GENESIS_GENERATOR:-}
 EL_CLIENTS=${EL_CLIENTS:-geth nethermind besu reth erigon}
 CL_CLIENT=lighthouse
