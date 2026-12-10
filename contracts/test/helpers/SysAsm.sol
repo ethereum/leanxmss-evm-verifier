@@ -14,7 +14,7 @@ abstract contract SysAsmBytecode is Test {
     ///
     ///   message (36) ‖ 12 bytes ‖ key (36) ‖ filler ‖ signature (1894)
     ///
-    /// with a filler of 32 bytes for the validator contract and none for the builder contract.
+    /// with a filler of 36 bytes for the validator contract and none for the builder contract.
     /// They read neither the 12 bytes nor the filler.
     string internal constant WRAPPER_BUILD = "leanxmss_test";
     string internal constant BUILDER_BUILD = "leanxmss_builder_test";
@@ -31,7 +31,7 @@ abstract contract SysAsmBytecode is Test {
     function fillerLength(string memory build) internal pure returns (uint256) {
         if (same(build, BUILDER_BUILD)) return 0;
         require(same(build, VALIDATOR_BUILD), "not a build with offsets");
-        return 32;
+        return 36;
     }
 
     /// The calldata of a build for a key, a message and a signature, of any sizes. The bytes
@@ -45,7 +45,9 @@ abstract contract SysAsmBytecode is Test {
     ) internal pure returns (bytes memory) {
         if (!hasOffsets(build)) return bytes.concat(key, message, signature);
         bytes32 unread = keccak256(abi.encode(key, message, signature));
-        bytes memory filler = bytes.concat(keccak256(abi.encode(unread)));
+        bytes memory filler = bytes.concat(
+            keccak256(abi.encode(unread)), bytes4(keccak256(abi.encode(unread, uint256(1))))
+        );
         uint256 length = fillerLength(build);
         assembly ("memory-safe") {
             mstore(filler, length)
