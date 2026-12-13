@@ -228,7 +228,7 @@ python3 scripts/contract-mutants.py <path to sys-asm>
 
 The judge is the test contract that sys-asm has for each contract, at the commit of
 `test/sys-asm/COMMIT`, which takes the runtime under test from an environment variable. The
-script runs forge for each of 6,111 mutants: first on a few tests that most mutants fail, and
+script runs forge for each of 6,045 mutants: first on a few tests that most mutants fail, and
 last on the fuzz tests for 5,000 runs. That takes about 23 minutes on 16 cores, so it isn't part
 of `ci`. The workflow `contract mutants` runs it when the copied bytecode, the script or the list
 of survivors changes, in a job for each contract. `--only validator` or `--only builder` runs
