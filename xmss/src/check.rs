@@ -12,9 +12,7 @@ use std::path::{Path, PathBuf};
 use crate::case::{Input, Openings, opened_by_leanvm};
 use crate::explain::{Check, Explained, explain};
 use crate::json::Json;
-use crate::leanvm::{
-    self, Answer, HEIGHT, KEY_SIZE, Key, LeafIndex, Message, N, RANDOMIZER_AT, TARGET_SUM,
-};
+use crate::leanvm::{self, Answer, KEY_SIZE, Key, LeafIndex, Message, N, TARGET_SUM};
 use crate::pop::{self, BlsPubkey, ChainId, PqData};
 
 /// Checks each path, and returns how many answers are other than expected. It prints each one.
@@ -326,15 +324,14 @@ impl<'a> Proof<'a> {
     }
 
     /// What holds for every object: `verifies` is leanVM's answer, and `registers` says whether
-    /// a contract on `chain_id` has to accept the request. A contract accepts a signature at
-    /// leaf 0 that verifies for the message of the request's two keys on its chain.
+    /// a contract on `chain_id` has to accept the request. A contract accepts a signature at any
+    /// leaf that verifies for the message of the request's two keys on its chain.
     fn common(&self, chain_id: &ChainId) -> Result<(), String> {
         let answer = leanvm::verify(&self.xmss_pubkey, &self.message, &self.signature);
         if self.verifies != (answer == Answer::True) {
             return self.fail("has another verifies than leanVM's answer");
         }
-        let registers =
-            self.verifies && self.leaf() == Some(pop::LEAF) && self.signs_message_of(chain_id);
+        let registers = self.verifies && self.signs_message_of(chain_id);
         if self.registers != registers {
             return self.fail("has another registers than what a contract does");
         }
@@ -345,17 +342,6 @@ impl<'a> Proof<'a> {
     fn signs_message_of(&self, chain_id: &ChainId) -> bool {
         self.message == pop::message(chain_id, &self.bls_pubkey, &self.xmss_pubkey)
     }
-
-    /// Fails unless the request is right in everything but its leaf, which is `leaf`.
-    fn right_but_for_its_leaf(&self, chain_id: &ChainId, leaf: LeafIndex) -> Result<(), String> {
-        if self.leaf() != Some(leaf) {
-            return self.fail(&format!("isn't at leaf {leaf:#010x}"));
-        }
-        if !self.verifies || !self.signs_message_of(chain_id) {
-            return self.fail("isn't a signature of the message of its keys");
-        }
-        Ok(())
-    }
 }
 
 /// Checks a file of proofs of possession: each entry is the request that its field and its name
@@ -363,18 +349,15 @@ impl<'a> Proof<'a> {
 ///
 /// `verifies` alone doesn't say that. Junk has `verifies` false too, and a contract rejects it
 /// with or without the check that an entry is there for. So an entry that has to fail one check
-/// is shown to pass the others: the message is the one of its keys, the leaf is 0, the digits
-/// sum to what the name says, the chains reach the root or miss it in the half that the name
-/// says.
+/// is shown to pass the others: the message is the one of its keys, the digits sum to what the
+/// name says, the chains reach the root or miss it in the half that the name says.
 pub fn proofs(file: &Json) -> Result<(), String> {
     let Json::Object(fields) = file else {
         return Err("the file isn't an object".to_string());
     };
-    const GROUPS: [&str; 8] = [
+    const GROUPS: [&str; 6] = [
         "proofs",
         "zeroLastSibling",
-        "leafPowersOfTwo",
-        "leafSeveralBits",
         "wrongMessage",
         "notCodeword",
         "wrongRoot",
@@ -429,21 +412,17 @@ pub fn proofs(file: &Json) -> Result<(), String> {
     };
 
     let registering = list("proofs")?;
-    let Some(first) = registering.first() else {
+    if registering.is_empty() {
         return Err("no proofs".to_string());
-    };
-    if first
-        .signature
-        .get(RANDOMIZER_AT)
-        .is_none_or(|byte| byte & 0x80 == 0)
-    {
-        return first.fail("doesn't have the high bit of its randomizer's first byte set");
     }
     for proof in &registering {
         proof.common(&chain_id)?;
         if !proof.registers {
             return proof.fail("doesn't register");
         }
+    }
+    if registering.len() >= 2 && registering.iter().all(|proof| proof.leaf() == Some(0)) {
+        return Err("proofs has no non-zero leaf".to_string());
     }
 
     let Some(zero_end) = one("zeroLastSibling")? else {
@@ -452,23 +431,6 @@ pub fn proofs(file: &Json) -> Result<(), String> {
     zero_end.common(&chain_id)?;
     if !zero_end.registers || !zero_end.signature.ends_with(&[0; N]) {
         return zero_end.fail("isn't a proof that registers and ends with 18 zero bytes");
-    }
-
-    let powers = list("leafPowersOfTwo")?;
-    if powers.len() != HEIGHT {
-        return Err("leafPowersOfTwo doesn't have an entry for each of the 32 bits".to_string());
-    }
-    for (bit, proof) in powers.iter().enumerate() {
-        proof.common(&chain_id)?;
-        proof.right_but_for_its_leaf(&chain_id, 1 << bit)?;
-    }
-    let several = list("leafSeveralBits")?;
-    if several.len() != pop::SEVERAL_BITS.len() {
-        return Err("leafSeveralBits doesn't have its 3 entries".to_string());
-    }
-    for (proof, leaf) in several.iter().zip(pop::SEVERAL_BITS) {
-        proof.common(&chain_id)?;
-        proof.right_but_for_its_leaf(&chain_id, leaf)?;
     }
 
     // A wrong message is left out on a chain where it is the right one. The name says how it
@@ -492,8 +454,8 @@ pub fn proofs(file: &Json) -> Result<(), String> {
         if proof.signs_message_of(&chain_id) {
             return proof.fail("has the right message");
         }
-        if !proof.verifies || proof.leaf() != Some(pop::LEAF) {
-            return proof.fail("isn't a signature of its message at leaf 0");
+        if !proof.verifies {
+            return proof.fail("isn't a signature of its message");
         }
         let right = pop::message(&chain_id, &proof.bls_pubkey, &proof.xmss_pubkey);
         if leanvm::verify(&proof.xmss_pubkey, &right, &proof.signature) == Answer::True {
@@ -519,7 +481,7 @@ pub fn proofs(file: &Json) -> Result<(), String> {
         pop::WRONG_MESSAGES.map(str::to_string).to_vec(),
     )?;
 
-    // The right message at leaf 0, a digest that isn't a codeword, and the root of the key.
+    // The right message, a digest that isn't a codeword, and the root of the key.
     let not_codeword = list("notCodeword")?;
     let sums = [("sum146", TARGET_SUM - 1), ("sum148", TARGET_SUM + 1)];
     if not_codeword.len() != sums.len() {
@@ -535,12 +497,12 @@ pub fn proofs(file: &Json) -> Result<(), String> {
         if explained.fails != [Check::Codeword] {
             return proof.fail("fails another check than the codeword");
         }
-        if proof.leaf() != Some(pop::LEAF) || !proof.signs_message_of(&chain_id) {
-            return proof.fail("isn't at leaf 0 for the message of its keys");
+        if !proof.signs_message_of(&chain_id) {
+            return proof.fail("isn't for the message of its keys");
         }
     }
 
-    // The right message at leaf 0, a codeword, and a root that misses the key's in one half.
+    // The right message, a codeword, and a root that misses the key's in one half.
     let wrong_root = list("wrongRoot")?;
     let halves = ["firstHalf", "lastHalf", "zeroKey"];
     if wrong_root.len() != halves.len() {
@@ -552,8 +514,8 @@ pub fn proofs(file: &Json) -> Result<(), String> {
         if proof.name()? != name || explained.fails != [Check::Root] {
             return proof.fail(&format!("isn't {name}, which fails the root alone"));
         }
-        if proof.leaf() != Some(pop::LEAF) || !proof.signs_message_of(&chain_id) {
-            return proof.fail("isn't at leaf 0 for the message of its keys");
+        if !proof.signs_message_of(&chain_id) {
+            return proof.fail("isn't for the message of its keys");
         }
         let reached = explained.trace.unwrap().reached();
         let root = leanvm::root_of(&proof.xmss_pubkey);
@@ -578,8 +540,8 @@ pub fn proofs(file: &Json) -> Result<(), String> {
         let id = id.ok_or(format!("{} has no chainId", proof.at))?;
         ids.push(id.to_string());
         let other = ChainId::parse(id)?;
-        if other == chain_id || !proof.verifies || proof.leaf() != Some(pop::LEAF) {
-            return proof.fail("isn't a proof at leaf 0 for another chain");
+        if other == chain_id || !proof.verifies {
+            return proof.fail("isn't a proof for another chain");
         }
         if !proof.signs_message_of(&other) {
             return proof.fail("doesn't sign the message of its keys on its chain");
@@ -777,22 +739,6 @@ mod tests {
     /// of another one is refused, whatever the two say of themselves.
     #[test]
     fn an_entry_in_the_place_of_another_is_refused() {
-        // Two leaves in each other's place, and a leaf of one bit among the ones of several.
-        let error = refused(|file| swap(file, "leafPowersOfTwo", 3, 4));
-        assert_eq!(error, "leafPowersOfTwo[3] isn't at leaf 0x00000008");
-        let error = refused(|file| {
-            let entry = at(file, &["leafPowersOfTwo", "0"]).clone();
-            *at(file, &["leafSeveralBits", "1"]) = entry;
-        });
-        assert_eq!(error, "leafSeveralBits[1] isn't at leaf 0x00010001");
-
-        // A proof that registers among the requests that are wrong in their leaf.
-        let error = refused(|file| {
-            let entry = at(file, &["proofs", "1"]).clone();
-            *at(file, &["leafPowersOfTwo", "0"]) = entry;
-        });
-        assert_eq!(error, "leafPowersOfTwo[0] isn't at leaf 0x00000001");
-
         // The two digit sums, and the two halves of the root, under each other's name.
         let error = refused(|file| swap(file, "notCodeword", 0, 1));
         assert!(error.starts_with("notCodeword[0] isn't sum146"), "{error}");
@@ -847,8 +793,8 @@ mod tests {
         });
         assert!(error.contains("wrongMessage[0]"), "{error}");
 
-        // A proof that doesn't end with zeros where the one that does goes, and a first proof
-        // without the high bit of its randomizer.
+        // A proof that doesn't end with zeros where the one that does goes, and proofs that are
+        // all at leaf 0.
         let error = refused(|file| {
             let entry = at(file, &["proofs", "1"]).clone();
             *at(file, &["zeroLastSibling"]) = entry;
@@ -857,17 +803,11 @@ mod tests {
             error.starts_with("zeroLastSibling isn't a proof"),
             "{error}"
         );
-        let mut file = proofs_file();
-        let clear = (1..6).find(|i| {
-            let signature = at(&mut file, &["proofs", &i.to_string(), "signature"]);
-            signature.as_bytes().unwrap()[RANDOMIZER_AT] & 0x80 == 0
+        let error = refused(|file| {
+            let zero = at(file, &["proofs", "0"]).clone();
+            *at(file, &["proofs"]) = Json::Array(vec![zero.clone(), zero]);
         });
-        let clear = clear.expect("a proof with the bit clear");
-        let error = refused(|file| swap(file, "proofs", 0, clear));
-        assert!(
-            error.starts_with("proofs[0] doesn't have the high bit"),
-            "{error}"
-        );
+        assert_eq!(error, "proofs has no non-zero leaf");
 
         // A proof for this chain among the ones for other chains, and one under another
         // chain ID than its own.
@@ -901,11 +841,6 @@ mod tests {
                 "proofs[2] has another registers than what a contract does",
             ),
             (
-                &["leafPowersOfTwo", "31", "registers"],
-                Json::Bool(true),
-                "leafPowersOfTwo[31] has another registers than what a contract does",
-            ),
-            (
                 &["wrongMessage", "14", "registers"],
                 Json::Bool(true),
                 "wrongMessage[14] has another registers than what a contract does",
@@ -921,14 +856,14 @@ mod tests {
                 "notCodeword[1] has another verifies than leanVM's answer",
             ),
             (
-                &["leafSeveralBits", "0", "verifies"],
+                &["proofs", "1", "verifies"],
                 Json::Bool(false),
-                "leafSeveralBits[0] has another verifies than leanVM's answer",
+                "proofs[1] has another verifies than leanVM's answer",
             ),
             (
-                &["leafPowersOfTwo", "8", "leafIndex"],
+                &["proofs", "1", "leafIndex"],
                 Json::Number(0),
-                "leafPowersOfTwo[8] has another leafIndex than its signature starts with",
+                "proofs[1] has another leafIndex than its signature starts with",
             ),
             (
                 &["zeroLastSibling", "pqData"],
@@ -976,12 +911,6 @@ mod tests {
         );
         let error = refused(pop("otherChain"));
         assert!(error.starts_with("otherChain has no 0x1020304"), "{error}");
-        let error = refused(pop("leafPowersOfTwo"));
-        assert!(
-            error.starts_with("leafPowersOfTwo doesn't have an entry for each"),
-            "{error}"
-        );
-        assert!(refused(pop("leafSeveralBits")).starts_with("leafSeveralBits doesn't"));
         assert!(refused(pop("notCodeword")).starts_with("notCodeword doesn't"));
         assert!(refused(pop("wrongRoot")).starts_with("wrongRoot doesn't"));
         assert_eq!(
@@ -1039,13 +968,10 @@ mod tests {
         assert_eq!(checked(&path), Ok(0));
 
         let mut file = proofs_file();
-        swap(&mut file, "leafPowersOfTwo", 0, 1);
+        swap(&mut file, "notCodeword", 0, 1);
         fs::write(&path, file.to_text()).unwrap();
         let error = checked(&path).unwrap_err();
-        assert!(
-            error.ends_with("leafPowersOfTwo[0] isn't at leaf 0x00000001"),
-            "{error}"
-        );
+        assert!(error.contains("notCodeword[0] isn't sum146"), "{error}");
 
         let mut file = proofs_file();
         *at(&mut file, &["wrongRoot", "0", "verifies"]) = Json::Bool(true);

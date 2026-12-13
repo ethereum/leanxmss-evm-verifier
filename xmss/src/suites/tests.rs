@@ -201,7 +201,6 @@ const FAMILIES: [(&str, &[&str]); 10] = [
             "high_ones",
             "named",
             "drawn",
-            "arms_leaf0",
             "range",
             "top_split",
             "unusual_bytes",
@@ -263,8 +262,7 @@ const FAMILIES: [(&str, &[&str]); 10] = [
     ("full_key", &["next_leaf", "two_signatures"]),
 ];
 
-/// The names of the cases of each family of ours, which say what must exist. The families of
-/// `valid` whose names don't follow from a rule are in the tests of that suite.
+/// The names of the cases of each family of ours, which say what must exist.
 fn expected_names() -> BTreeMap<(&'static str, &'static str), Vec<String>> {
     let mut names: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
     let mut add =
@@ -554,12 +552,6 @@ fn the_suites_have_their_families_and_their_cases() {
         .collect();
     assert_eq!(found, expected);
 
-    // The cases at leaf 0 that take the arms are as many as the digests need.
-    let arms = names.remove(&("valid", "arms_leaf0")).unwrap();
-    let numbered: Vec<String> = (0..arms.len())
-        .map(|i| format!("arms_leaf0_{i:02}"))
-        .collect();
-    assert_eq!(arms, numbered);
     for (family, mut expected) in expected_names() {
         let mut found = names.remove(&family).unwrap_or_default();
         found.sort();
@@ -611,7 +603,6 @@ fn the_leaves_of_the_valid_families() {
                 let leaf_name = name(case).rsplit('_').next().unwrap();
                 assert_eq!(format!("{leaf:08x}"), leaf_name, "{}", case.path);
             }
-            "arms_leaf0" => assert_eq!(leaf, 0),
             _ => {}
         }
         if [
@@ -702,30 +693,14 @@ fn the_keys_over_a_range() {
     assert_eq!(top[1].signature.path[31], top[0].trace().nodes[30]);
 }
 
-/// Each of the 72 chains is at each of the 4 digits (288 arms) in a case that verifies at
-/// leaf 0, and in one at another leaf. Each `arms_leaf0` case takes an arm that leaf 0 didn't
-/// have before it.
+/// Each of the 72 chains is at each of the 4 digits (288 arms) in a case that verifies.
 #[test]
-fn the_288_arms_are_taken_at_leaf_0_and_elsewhere() {
-    let (mut at_zero, mut elsewhere) = (Arms::default(), Arms::default());
-    let mut pruned_at_zero = Arms::default();
-    pruned_at_zero.take(&signed(valid("leaf_00000000")).trace().digits);
+fn the_288_arms_are_taken() {
+    let mut taken = Arms::default();
     for case in shared().cases().iter().filter(|case| case.suite == "valid") {
-        let signed = signed(case);
-        let digits = signed.trace().digits;
-        match signed.leaf() {
-            0 => at_zero.take(&digits),
-            _ => elsewhere.take(&digits),
-        };
-        if case.family == "arms_leaf0" {
-            assert!(
-                pruned_at_zero.take(&digits) > 0,
-                "{} takes no new arm",
-                case.path
-            );
-        }
+        taken.take(&signed(case).trace().digits);
     }
-    assert!(at_zero.all() && elsewhere.all() && pruned_at_zero.all());
+    assert!(taken.all());
 }
 
 /// The built cases of `valid` have the bytes that their name says, at their leaf.

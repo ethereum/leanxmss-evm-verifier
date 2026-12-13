@@ -228,13 +228,13 @@ mapfile -t entries < <(jq -er '
   def list($key): .[$key] // [] | to_entries[]
     | [".\($key)[\(.key)]", "\($key) \(.value.name // .key)", .value.registers];
   def one($key): if has($key) then [".\($key)", $key, .[$key].registers] else empty end;
-  list("proofs"), one("zeroLastSibling"), list("leafPowersOfTwo"), list("leafSeveralBits"),
+  list("proofs"), one("zeroLastSibling"),
     list("wrongMessage"), list("notCodeword"), list("wrongRoot"), list("otherChain")
   | @tsv' "$vectors")
 left_out=$(jq -er '.leftOut | join(", ")' "$vectors")
 # The valid proofs and the one whose last sibling is zeros register, and nothing else does.
 registering=$(printf '%s\n' "${entries[@]}" | grep -c $'\ttrue$')
-[[ $registering -eq $((VALID_PROOFS + 1)) && ${#entries[@]} -ge 55 ]] ||
+[[ $registering -eq $((VALID_PROOFS + 1)) && ${#entries[@]} -ge 25 ]] ||
   die "the file of proofs has ${#entries[@]} requests, of which $registering register"
 
 # A field of an entry of the file, without its 0x.

@@ -23,8 +23,6 @@ contract LeanXmssParts {
     ///         has at `level`, from 1 to {{LEVELS}}: the 40-byte prefix of the input of its node
     ///         there (`first` ‖ `second` = `P ‖ ADRS^c`), and whether its node below is a right
     ///         child. Reverts at any other level.
-    /// @dev The path of the leaf index zero has code of its own in the verifier, which takes
-    ///      nothing but the level. So every signature at leaf 0 runs all of it, and it isn't here.
     function pathNode(bytes18 parameter, bytes4 leafIndex, uint256 level)
         external
         pure

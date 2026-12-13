@@ -290,33 +290,6 @@ pub fn add(vectors: &mut Vectors) -> Valid {
         add(vectors, &mut valid, family, name, Kind::Pruned, signed);
     }
 
-    // Leaf 0, where a proof of possession is, until each of the 72 chains was at each of the 4
-    // digits there. A candidate that takes no new arm isn't kept.
-    let mut taken = Arms::default();
-    taken.take(&valid.get(&leaf_name(0)).signed.trace().digits);
-    let (mut kept, mut candidate) = (0, 0);
-    while !taken.all() {
-        let candidates: Vec<usize> = (candidate..candidate + 16).collect();
-        candidate += candidates.len();
-        let signed = parallel(&candidates, |candidate| {
-            pruned(&format!("arms_leaf0 candidate {candidate}"), 0)
-        });
-        for signed in signed {
-            if taken.take(&signed.trace().digits) > 0 {
-                let name = format!("arms_leaf0_{kept:02}");
-                add(
-                    vectors,
-                    &mut valid,
-                    "arms_leaf0",
-                    &name,
-                    Kind::Pruned,
-                    signed,
-                );
-                kept += 1;
-            }
-        }
-    }
-
     // One key over the first 2^16 leaves. The 16 lowest siblings of its signatures are real
     // nodes, and its first two leaves are next to each other.
     let secret = range_key.join().unwrap();
@@ -518,14 +491,11 @@ pub fn add(vectors: &mut Vectors) -> Valid {
         add(vectors, &mut valid, "refilled", &name, Kind::Built, signed);
     }
 
-    // Every arm is also taken at the other leaves.
-    let mut elsewhere = Arms::default();
-    for base in valid.cases.values().filter(|base| base.signed.leaf() != 0) {
-        elsewhere.take(&base.signed.trace().digits);
+    // Every one of the 72 chains is taken at each of the 4 digits across the valid cases.
+    let mut taken = Arms::default();
+    for base in valid.cases.values() {
+        taken.take(&base.signed.trace().digits);
     }
-    assert!(
-        elsewhere.all(),
-        "an arm isn't taken at the leaves other than 0"
-    );
+    assert!(taken.all(), "an arm isn't taken by the valid cases");
     valid
 }

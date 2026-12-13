@@ -5,18 +5,17 @@
         [--show <regex>]
 
 The contracts are what gets deployed, and the wrappers that test/SysAsmWrapper.t.sol runs are
-other programs around the same verifier. A contract only gives the verifier leaf 0, so no
-request can show what its copy of the verifier does at another leaf, and the proofs of the
-vectors are too few to take every chain at every digit. So the two are judged apart:
+other programs around the same verifier. The proofs of the vectors are too few to take every
+chain at every digit or every leaf bit, so the two are judged apart:
 
   - The instructions of the verifier are judged in the build of the wrapper with the offsets of
     the contract, by scripts/bytecode-mutants.py. This script finds them in the contract by
     matching the two programs, and fails unless they are the whole verifier of the build: the
     same instructions, with jumps that go as far, but for the ones that leave the verifier
     when it rejects, which go to the label of its caller.
-  - Every other instruction of the contract gets mutants here: the size of a request, the check
-    of the leaf, the message of a proof, the offsets that the verifier gets, the fee and the
-    queue. scripts/evm_mutants.py makes them, and its header says what a mutant is.
+  - Every other instruction of the contract gets mutants here: the size of a request, the
+    message of a proof, the offsets that the verifier gets, the fee and the queue.
+    scripts/evm_mutants.py makes them, and its header says what a mutant is.
 
 So an instruction of a contract is either matched or mutated, and none is left out by hand.
 

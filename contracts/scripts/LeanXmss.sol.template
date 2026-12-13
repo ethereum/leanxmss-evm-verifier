@@ -118,17 +118,6 @@ library LeanXmss {
                 root := keccak256({{Y}}, {{NODE_LENGTH}})
             }
 
-            /// `pathRoot` for a leaf index of zero, which is the one of a proof of possession:
-            /// every node is a left child with `tree_index` zero, so only the level byte changes.
-            function pathRootAtZero(tree, node) -> root {
-                mstore({{X}}, tree)
-                mstore({{X_ADDR}}, 0)
-                mstore({{Y}}, tree)
-                mstore({{Y_ADDR}}, 0)
-{{PATH_AT_ZERO}}
-                root := keccak256({{Y}}, {{NODE_LENGTH}})
-            }
-
             let free := mload(0x40)
             let pk := publicKey.offset
             let pkRoot := calldataload(pk)
@@ -177,11 +166,7 @@ library LeanXmss {
                 chainEnds(digits)
                 let leaf := keccak256({{LEAF}}, {{LEAF_LENGTH}})
 
-                let tree := or(param, {{TREE}})
-                let root
-                switch e
-                case 0 { root := pathRootAtZero(tree, leaf) }
-                default { root := pathRoot(tree, e, leaf) }
+                let root := pathRoot(or(param, {{TREE}}), e, leaf)
                 ok := iszero(shr(112, xor(root, pkRoot)))
 
                 if gt(free, 0x80) { mcopy(0x80, saved, {{SAVED_LENGTH}}) }

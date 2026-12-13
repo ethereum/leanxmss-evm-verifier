@@ -23,7 +23,7 @@ library LeanXmssVectors {
     string internal constant POP = "../vectors/leanxmss_pop.json";
 
     /// How many of the cases verify.
-    uint256 internal constant VALID = 233;
+    uint256 internal constant VALID = 210;
 
     /// The checks of a verification, as bits of `Case.fails`: the size of the three fields, that
     /// the digest is a codeword, and that the path reaches the root of the key.

@@ -17,18 +17,16 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
     // new memory. `scripts/gas-model.py` finds these numbers again after a change of the
     // verifier.
 
-    /// What a signature that verifies costs at leaf 0, where the path has code of its own, and at
-    /// another leaf before what its right children add. Both are with every chain at digit 2 or
-    /// 3.
-    uint256 internal constant GAS_AT_LEAF_ZERO = 13_569;
-    uint256 internal constant GAS_AT_ANOTHER_LEAF = 15_079;
+    /// What a signature that verifies costs at leaf 0 (every path node is a left child), with
+    /// every chain at digit 2 or 3.
+    uint256 internal constant GAS_AT_LEAF_ZERO = 15_031;
     /// What a node of the path that is a right child adds, which is a bit of the leaf index.
     uint256 internal constant GAS_OF_A_RIGHT_CHILD = 10;
 
     /// The most that a signature costs, which `test_GasBoundIsTheMostOfTheModel` works out from
     /// the numbers above and `chainGas`. A signature that doesn't verify costs no more: it does
     /// the same or it stops before. Every verification of these tests is checked against it.
-    uint256 internal constant GAS_BOUND = 15_433;
+    uint256 internal constant GAS_BOUND = 15_385;
 
     /// The gasUsed of a transaction that calls `verify` with a signature that verifies: the
     /// floor of its calldata, which is more than its intrinsic gas and its execution.
@@ -75,11 +73,9 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
         return [int256(-21), 1, 0, 0][digit];
     }
 
-    /// Leaf 0 has code of its own for the path. At another leaf each node that is a right
-    /// child, which is a bit of the index, adds the same.
+    /// Each node of the path that is a right child, which is a bit of the index, adds the same.
     function leafGas(uint32 leaf) internal pure override returns (uint256 gas) {
-        if (leaf == 0) return GAS_AT_LEAF_ZERO;
-        gas = GAS_AT_ANOTHER_LEAF;
+        gas = GAS_AT_LEAF_ZERO;
         for (uint256 level; level < 32; level++) {
             if ((leaf >> level) & 1 == 1) gas += GAS_OF_A_RIGHT_CHILD;
         }
@@ -92,14 +88,12 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
         // Zero for the first chain at digit 3, and one for each of 34 chains at digit 1 (with one
         // chain at digit 2).
         assertEq(most, 34);
-        assertEq(GAS_AT_ANOTHER_LEAF + 32 * GAS_OF_A_RIGHT_CHILD + uint256(most), GAS_BOUND);
-        assertGt(GAS_AT_ANOTHER_LEAF, GAS_AT_LEAF_ZERO);
+        assertEq(GAS_AT_LEAF_ZERO + 32 * GAS_OF_A_RIGHT_CHILD + uint256(most), GAS_BOUND);
     }
 
     /// The numbers of the README, for three signatures that verify: the cases of the `valid`
-    /// suite at leaf 0, where a proof of possession is, and at the last leaf, and leanVM's test
-    /// signature. Every node of the path is a left child at leaf 0 and a right child at the last
-    /// leaf, and leanVM's leaf has both.
+    /// suite at leaf 0 and at the last leaf, and leanVM's test signature. Every node of the path
+    /// is a left child at leaf 0 and a right child at the last leaf, and leanVM's leaf has both.
     ///
     /// Each one has the gas of the execution of `verify`, which the model gives too, and the
     /// gasUsed of a transaction that calls it, which has its intrinsic gas or the floor of its
@@ -114,7 +108,7 @@ contract UnrolledVerifierTest is SolidityVerifierConformance, GasModelConformanc
             "verify/valid/leaf_ffffffff",
             "leanvm/xmss/verify/verify_valid"
         ];
-        uint256[3] memory execution = [uint256(13_412), 15_216, 15_071];
+        uint256[3] memory execution = [uint256(14_874), 15_168, 15_023];
         for (uint256 i; i < paths.length; i++) {
             (uint256 gas,,) = this.gasOfCase(paths[i]);
             assertEq(gas, execution[i], paths[i]);
