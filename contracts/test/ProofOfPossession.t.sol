@@ -8,9 +8,9 @@ import {LeanXmssVectors} from "./helpers/LeanXmssVectors.sol";
 
 /// Tests that the requests of `vectors/leanxmss_pop.json` are what the file says. They come from
 /// the generator in `xmss/`, and the registration contracts of ethereum/sys-asm are tested with
-/// them. A proof of possession is a signature at leaf 0, by the XMSS key, of
+/// them. A proof of possession is a signature at any leaf, by the XMSS key, of
 /// `M = keccak256(POP_DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey) ‖ 0x00000000` (36 bytes). A
-/// contract accepts a request when its signature verifies for `M` and is at leaf 0.
+/// contract accepts a request when its signature verifies for `M`.
 ///
 /// The file has the requests that a contract must accept and many that it must reject, each one
 /// built for one mistake of a contract. Whether a signature verifies doesn't say that an entry
@@ -49,17 +49,9 @@ contract ProofOfPossessionTest is Test {
     // --- The file ------------------------------------------------------------------------------
 
     /// The lists of the file and how many entries each one has. `zeroLastSibling` is one entry.
-    function lists() internal pure returns (string[7] memory names, uint8[7] memory sizes) {
-        names = [
-            "proofs",
-            "leafPowersOfTwo",
-            "leafSeveralBits",
-            "wrongMessage",
-            "notCodeword",
-            "wrongRoot",
-            "otherChain"
-        ];
-        sizes = [3, 32, 3, 18, 2, 3, 2];
+    function lists() internal pure returns (string[5] memory names, uint8[5] memory sizes) {
+        names = ["proofs", "wrongMessage", "notCodeword", "wrongRoot", "otherChain"];
+        sizes = [3, 18, 2, 3, 2];
     }
 
     /// The file, which is for the chain that the tests run on. A test reads it once and keeps it
@@ -139,8 +131,8 @@ contract ProofOfPossessionTest is Test {
 
     /// Checks what holds for every entry. Its `leafIndex` is the one of its signature. Its
     /// `verifies` is what the two verifiers answer for the message next to it. And its
-    /// `registers` is that the signature verifies, that this message is `M` on the chain of the
-    /// file, and that the leaf is 0.
+    /// `registers` is that the signature verifies and this message is `M` on the chain of the
+    /// file.
     function checkEntry(string memory pop, string memory key) internal view {
         Entry memory e = entry(pop, key);
         assertEq(e.blsPubkey.length, 48, key);
@@ -150,8 +142,7 @@ contract ProofOfPossessionTest is Test {
         assertEq(e.signature.length, SIGNATURE_LENGTH, key);
         assertEq(LeanXmssBuilder.leafOf(e.signature), e.leafIndex, key);
         assertEq(verifies(e, e.message), e.verifies, key);
-        bool proof =
-            e.verifies && keccak256(e.message) == keccak256(popMessage(e)) && e.leafIndex == 0;
+        bool proof = e.verifies && keccak256(e.message) == keccak256(popMessage(e));
         assertEq(e.registers, proof, key);
     }
 
@@ -159,7 +150,7 @@ contract ProofOfPossessionTest is Test {
     /// and nothing left out. Every entry is consistent, as `checkEntry` has it.
     function test_EveryEntryIsConsistent() public view {
         string memory pop = file();
-        (string[7] memory names, uint8[7] memory sizes) = lists();
+        (string[5] memory names, uint8[5] memory sizes) = lists();
         uint256 signatures;
         for (uint256 l; l < names.length; l++) {
             assertFalse(vm.keyExistsJson(pop, item(names[l], sizes[l])), names[l]);
@@ -169,7 +160,7 @@ contract ProofOfPossessionTest is Test {
             }
         }
         checkEntry(pop, ".zeroLastSibling");
-        assertEq(signatures + 1, 64);
+        assertEq(signatures + 1, 29);
         assertEq(vm.parseJsonStringArray(pop, ".leftOut").length, 0);
         // The keys of the file: the chain, the domain, the lists, `zeroLastSibling` and `leftOut`.
         assertEq(vm.parseJsonKeys(pop, "$").length, 2 + names.length + 1 + 1);
@@ -177,20 +168,19 @@ contract ProofOfPossessionTest is Test {
 
     // --- The requests that register ------------------------------------------------------------
 
-    /// The three proofs sign `M` at leaf 0 and register. The first one has the high bit of the
-    /// first byte of its randomizer set. That byte is right after the index, so a contract that
-    /// reads one bit too many as the index rejects this proof.
-    function test_ProofsSignTheMessageAtLeafZero() public view {
+    /// The three proofs sign `M` at distinct leaves (leaf 0, a mixed leaf and the last leaf) and
+    /// register.
+    function test_ProofsSignTheMessageAtVariousLeaves() public view {
         string memory pop = file();
-        for (uint256 i; i < 3; i++) {
+        uint32[3] memory leaves = [uint32(0), 0xa5c37e19, 0xffffffff];
+        for (uint256 i; i < leaves.length; i++) {
             Entry memory e = entry(pop, item("proofs", i));
             assertEq(e.message, popMessage(e));
-            assertEq(e.leafIndex, 0);
+            assertEq(e.leafIndex, leaves[i]);
             assertEq(e.signature.length, SIGNATURE_LENGTH);
-            assertEq(harness.signatureIndex(e.signature), 0);
+            assertEq(harness.signatureIndex(e.signature), leaves[i]);
             assertTrue(verifies(e, e.message));
             assertTrue(e.registers);
-            if (i == 0) assertEq(e.signature[LeanXmssBuilder.RANDOMIZER] & 0x80, bytes1(0x80));
         }
     }
 
@@ -201,7 +191,7 @@ contract ProofOfPossessionTest is Test {
         string memory pop = file();
         Entry memory e = entry(pop, ".zeroLastSibling");
         assertEq(e.message, popMessage(e));
-        assertTrue(e.registers && e.leafIndex == 0);
+        assertTrue(e.registers);
         assertTrue(verifies(e, e.message));
         bytes memory signature = e.signature;
         for (uint256 i = SIGNATURE_LENGTH - N; i < SIGNATURE_LENGTH; i++) {
@@ -219,16 +209,14 @@ contract ProofOfPossessionTest is Test {
         }
     }
 
-    /// One changed bit of a proof reaches each of the three checks that a registration contract
-    /// makes on it, in the order that it makes them: the leaf index, the codeword and the root.
+    /// One changed bit of a proof reaches each check of the verifier: the codeword and the root.
     /// The tests of sys-asm send one request for each, which changes bit 0 of these bytes of the
     /// signature:
-    /// - Byte 3, of the leaf index. The signature is no longer at leaf 0.
-    /// - Byte 4, of the randomizer. The digest isn't a codeword.
-    /// - Byte 22, of the first chain value, and byte 1318, of the first sibling. The digest is
-    ///   the same codeword and the path reaches another root.
-    /// A changed digest is a codeword about once in 130,000, so byte 4 is checked on these
-    /// proofs and says nothing about other ones.
+    /// - Byte 3 (leaf index) and byte 4 (randomizer): the digest changes and isn't a codeword.
+    /// - Byte 22 (first chain value) and byte 1318 (first sibling): the digest is the same
+    ///   codeword and the path reaches another root.
+    /// A changed digest is a codeword about once in 130,000, so bytes 3 and 4 are checked on
+    /// these proofs and say nothing about other ones.
     function test_ChangedBitReachesEachCheck() public view {
         string memory pop = file();
         for (uint256 i; i < 3; i++) {
@@ -237,16 +225,16 @@ contract ProofOfPossessionTest is Test {
             (bool codeword,, bytes18 reached) = checks(e);
             assertTrue(codeword && reached == root);
 
-            e.signature[3] ^= 0x01;
-            assertEq(harness.signatureIndex(e.signature), 1 << 24);
-            assertFalse(verifies(e, e.message));
-            e.signature[3] ^= 0x01;
-
-            e.signature[LeanXmssBuilder.RANDOMIZER] ^= 0x01;
-            (codeword,,) = checks(e);
-            assertFalse(codeword);
-            assertFalse(verifies(e, e.message));
-            e.signature[LeanXmssBuilder.RANDOMIZER] ^= 0x01;
+            uint256[2] memory digestOffsets = [uint256(3), LeanXmssBuilder.RANDOMIZER];
+            for (uint256 k; k < digestOffsets.length; k++) {
+                e.signature[digestOffsets[k]] ^= 0x01;
+                e.leafIndex = LeanXmssBuilder.leafOf(e.signature);
+                (codeword,,) = checks(e);
+                assertFalse(codeword);
+                assertFalse(verifies(e, e.message));
+                e.signature[digestOffsets[k]] ^= 0x01;
+                e.leafIndex = LeanXmssBuilder.leafOf(e.signature);
+            }
 
             uint256[2] memory offsets = [LeanXmssBuilder.VALUES, LeanXmssBuilder.SIBLINGS];
             for (uint256 k; k < offsets.length; k++) {
@@ -257,33 +245,6 @@ contract ProofOfPossessionTest is Test {
                 e.signature[offsets[k]] ^= 0x01;
             }
             assertTrue(verifies(e, e.message));
-        }
-    }
-
-    // --- The requests at another leaf ----------------------------------------------------------
-
-    /// `leafPowersOfTwo` has a request at each leaf `2^k`, at position `k`, and
-    /// `leafSeveralBits` at three leaves with more bits: all of them, one in each half and one in
-    /// each byte. Each request has a key of its own and is right in everything but its leaf: its
-    /// signature verifies for the `M` of its keys. So a contract's check of leaf 0 is all that
-    /// rejects it, and each bit of that check has a request. A check that folds the bytes of
-    /// the index together rejects every single bit and accepts the others.
-    function test_OtherLeavesVerifyForTheMessageOfTheirKey() public view {
-        string memory pop = file();
-        bytes32[35] memory keyHashes;
-        uint32[3] memory several = [0xffffffff, 0x00010001, 0x01010101];
-        for (uint256 i; i < keyHashes.length; i++) {
-            Entry memory e =
-                entry(pop, i < 32 ? item("leafPowersOfTwo", i) : item("leafSeveralBits", i - 32));
-            assertEq(e.leafIndex, i < 32 ? 1 << i : several[i - 32]);
-            assertEq(harness.signatureIndex(e.signature), e.leafIndex);
-            assertEq(e.message, popMessage(e));
-            assertTrue(verifies(e, e.message));
-            assertFalse(e.registers);
-            keyHashes[i] = keccak256(e.xmssPubkey);
-            for (uint256 j; j < i; j++) {
-                assertTrue(keyHashes[i] != keyHashes[j]);
-            }
         }
     }
 
@@ -362,9 +323,9 @@ contract ProofOfPossessionTest is Test {
         return LeanXmssVectors.eq(a, b);
     }
 
-    /// Each entry of `wrongMessage` is a signature at leaf 0 of what a wrong computation of `M`
-    /// gives for its keys, which isn't `M`. It verifies for that message and not for `M`, so a
-    /// contract that computes `M` in that way accepts it.
+    /// Each entry of `wrongMessage` is a signature of what a wrong computation of `M` gives for
+    /// its keys, which isn't `M`. It verifies for that message and not for `M`, so a contract
+    /// that computes `M` in that way accepts it.
     function test_WrongMessagesAreTheWrongComputations() public view {
         string memory pop = file();
         string[18] memory names = [
@@ -392,7 +353,6 @@ contract ProofOfPossessionTest is Test {
             Entry memory e = entry(pop, item("wrongMessage", i));
             assertEq(e.message, wrongMessage(names[i], e), names[i]);
             assertTrue(keccak256(e.message) != keccak256(popMessage(e)), names[i]);
-            assertEq(e.leafIndex, 0, names[i]);
             assertTrue(verifies(e, e.message), names[i]);
             assertFalse(verifies(e, popMessage(e)), names[i]);
             assertFalse(e.registers, names[i]);
@@ -402,8 +362,8 @@ contract ProofOfPossessionTest is Test {
     // --- The requests that one check of the signature rejects ----------------------------------
 
     /// The two entries of `notCodeword` are right in everything but the codeword: the message is
-    /// `M`, the leaf is 0, and the chains reach the root of the key, for a digest whose digits
-    /// sum to 146 and to 148. Nothing else runs the codeword check of a contract alone.
+    /// `M` and the chains reach the root of the key, for a digest whose digits sum to 146 and to
+    /// 148. Nothing else runs the codeword check of a contract alone.
     function test_NotCodewordOnlyFailsTheCodeword() public view {
         string memory pop = file();
         string[2] memory names = ["sum146", "sum148"];
@@ -412,7 +372,6 @@ contract ProofOfPossessionTest is Test {
             assertEq(name(pop, "notCodeword", i), names[i]);
             Entry memory e = entry(pop, item("notCodeword", i));
             assertEq(e.message, popMessage(e), names[i]);
-            assertEq(e.leafIndex, 0, names[i]);
             (bool codeword, uint256 sum, bytes18 reached) = checks(e);
             assertFalse(codeword, names[i]);
             assertEq(sum, sums[i], names[i]);
@@ -421,10 +380,10 @@ contract ProofOfPossessionTest is Test {
         }
     }
 
-    /// The three entries of `wrongRoot` are right in everything but the root: the message is `M`,
-    /// the leaf is 0 and the digest is a codeword. The root that the chains reach differs from
-    /// the key's in every byte of its first 9-byte half and in no other, in every byte of its
-    /// second 9-byte half and in no other, and for the third entry the key is 36 zero bytes.
+    /// The three entries of `wrongRoot` are right in everything but the root: the message is `M`
+    /// and the digest is a codeword. The root that the chains reach differs from the key's in
+    /// every byte of its first 9-byte half and in no other, in every byte of its second 9-byte
+    /// half and in no other, and for the third entry the key is 36 zero bytes.
     function test_WrongRootOnlyFailsTheRoot() public view {
         string memory pop = file();
         string[3] memory names = ["firstHalf", "lastHalf", "zeroKey"];
@@ -432,7 +391,6 @@ contract ProofOfPossessionTest is Test {
             assertEq(name(pop, "wrongRoot", i), names[i]);
             Entry memory e = entry(pop, item("wrongRoot", i));
             assertEq(e.message, popMessage(e), names[i]);
-            assertEq(e.leafIndex, 0, names[i]);
             (bool codeword, uint256 sum, bytes18 reached) = checks(e);
             assertTrue(codeword, names[i]);
             assertEq(sum, LeanXmssBuilder.TARGET_SUM, names[i]);
@@ -451,8 +409,8 @@ contract ProofOfPossessionTest is Test {
         }
     }
 
-    /// The two entries of `otherChain` are proofs for other chains: each signs, at leaf 0, the
-    /// `M` of its keys on the chain whose ID it has, which isn't `M` on the chain of the file.
+    /// The two entries of `otherChain` are proofs for other chains: each signs the `M` of its
+    /// keys on the chain whose ID it has, which isn't `M` on the chain of the file.
     /// The first ID has its high bit set in 8 bytes, for a contract that reads the chain ID on
     /// fewer bytes or as a signed number. The second is the first with 24 more bytes above it,
     /// for a contract that reads 8 bytes of it.
@@ -467,7 +425,6 @@ contract ProofOfPossessionTest is Test {
             Entry memory e = entry(pop, key);
             assertEq(e.message, popMessage(e, chains[i]));
             assertTrue(keccak256(e.message) != keccak256(popMessage(e)));
-            assertEq(e.leafIndex, 0);
             assertTrue(verifies(e, e.message));
             assertFalse(verifies(e, popMessage(e)));
             assertFalse(e.registers);

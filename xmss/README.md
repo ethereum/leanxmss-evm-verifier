@@ -25,9 +25,10 @@ Solidity verifier (`contracts/src/LeanXmss.sol`) must match the spec at that com
 
 ## Registration proof of possession
 
-leanVM doesn't define this part, so it is specified here.
+leanVM doesn't define this part, so it is specified here and in
+[EIP-8483](https://eips.ethereum.org/EIPS/eip-8483).
 
-A proof of possession is a signature at leaf index 0 of
+A proof of possession is a signature at any leaf index of
 
 ```
 M = K(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (36)) ‖ 0x00000000
@@ -36,20 +37,15 @@ M = K(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (36)) ‖ 0x0
 with `K` Keccak-256, `DOMAIN = K("leanXMSS registration proof of possession v1")` and the chain
 ID a big-endian word. The 32-byte hash is right-padded with four zero bytes to reach the 36-byte
 message size of the scheme. A leanXMSS signature carries its leaf index, and the registration
-contracts reject a proof at any other leaf than 0. They check the leaf themselves, since the
-verifier that they include takes a signature at any leaf.
-
-Leaf 0 is [EIP-8450](https://eips.ethereum.org/EIPS/eip-8450)'s `PQ_POSSESSION_XMSS_INDEX`,
-the leaf it reserves for proofs of possession. EIP-8450 signs an SSZ signing root instead of `M`,
-under a domain derived from the network's genesis, and leaf 0 can't sign both, so `M` is
-proposed as EIP-8450's possession message. A contract can compute `M` with one Keccak call and
-reads the chain ID at runtime, so one bytecode serves every network.
+contracts accept a proof at any leaf of the key. A contract computes `M` with one Keccak call
+and reads the chain ID at runtime, so one bytecode serves every network.
 
 A leaf is a one-time key: once it signs two different messages, anyone can forge a signature at
-it (issue #2). Leaf 0 MUST sign only the key's proof of possession, so a key is registered for one
-BLS key on one chain. Registering it again there signs the same `M`, which is safe. `M` binds
-neither the role nor a contract address: a validator and a builder that share a BLS key sign the
-same message, as in EIP-8450, and one proof registers the key for both.
+it (issue #2). Tooling must track spent leaves and never reuse a leaf across proofs of
+possession or consensus signing. If a tool needs to rebuild a registration transaction, it can
+reuse the original signature, sign deterministically at the same leaf, or sign at a fresh unused
+leaf. `M` binds neither the role nor a contract address: a validator and a builder that share a
+BLS key sign the same message, and one proof registers the key for both.
 
 ## The generator
 
@@ -124,7 +120,7 @@ cargo run --release -- pop --chain-id 1 --proofs 17 --out <file>
 ```
 
 `--chain-id` takes a number in decimal or in hex, of up to 32 bytes, and `--proofs` sets the
-number of proofs that register. Leaf 0 of a key signs for one chain only, so the keys of a file
+number of proofs that register. A one-time leaf signs for one chain only, so the keys of a file
 have the chain ID in their seed.
 
 `sweep` signs at each leaf of a window of consecutive leaves, under one key:

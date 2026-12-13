@@ -164,7 +164,7 @@ def right_child_bit(level):
     return hex(1 << (level - 1))
 
 
-def path_levels(at_zero):
+def path_levels():
     out = []
     for level in range(1, LEVELS + 1):
         sibling = f"mload({hex(SIBLINGS + N * (level - 1))})"
@@ -172,15 +172,8 @@ def path_levels(at_zero):
         here, there = (X, Y) if level % 2 else (Y, X)
         node = "node" if level == 1 else f"keccak256({at(there)}, {hex(NODE_LENGTH)})"
         left, right = at(here + 0x28), at(here + 0x3A)
-        out.append(f"// Level {level}.")
-        if at_zero:
-            out += [
-                f"mstore8({at(here + 0x23)}, {level})",
-                f"mstore({left}, {node})",
-                f"mstore({right}, {sibling})",
-            ]
-            continue
         out += [
+            f"// Level {level}.",
             f"mstore({at(here + 0x20)}, {node_second(level)})",
             f"switch and(e, {right_child_bit(level)})",
             "case 0 {",
@@ -223,8 +216,7 @@ def render(template):
     values = {
         "IS_CODEWORD": "\n".join("    " * 3 + line for line in IS_CODEWORD),
         "CHAINS": indent(sum((chain_block(i) for i in range(CHAINS)), []), 4),
-        "PATH": indent(path_levels(False), 4),
-        "PATH_AT_ZERO": indent(path_levels(True), 4),
+        "PATH": indent(path_levels(), 4),
         "NODE_CASES": indent(node_cases(), 3),
         "X": at(X),
         "Y": at(Y),

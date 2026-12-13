@@ -1,26 +1,18 @@
 //! Proofs of possession, and requests that a registration contract has to reject.
 //!
-//! A proof of possession is a signature at leaf 0, by the XMSS key, of
+//! A proof of possession is a signature at any leaf, by the XMSS key, of
 //! `M = keccak256(DOMAIN ‖ chain_id (32) ‖ bls_pubkey (48) ‖ xmss_pubkey (36)) ‖ 0x00000000`
 //! (32-byte Keccak-256 hash over 148 bytes, right-padded with 4 zero bytes to 36 bytes). The
-//! registration contracts of sys-asm accept a proof at leaf 0 and at no other leaf, and they
-//! check the leaf themselves: the verifier that they include takes a signature at any leaf.
+//! registration contracts of sys-asm accept a proof at any leaf.
 //!
 //! The file of a chain has what a contract on that chain has to accept and to reject. sys-asm
 //! has no signer, so its tests take every request from here.
 //!
-//!  - `proofs`: proofs that register. The first one has the high bit of the first byte of its
-//!    randomizer set. That byte is right after the index, so a contract that reads one bit too
-//!    many into the leaf rejects it.
+//!  - `proofs`: proofs that register, at distinct leaves (`0`, `0xa5c37e19`, `0xffffffff`, then
+//!    drawn leaves if more are requested).
 //!  - `zeroLastSibling`: a proof that registers and whose last 18 bytes are zeros. A contract
 //!    with no size check also accepts it without those bytes.
-//!  - `leafPowersOfTwo`: for each bit `k` of the leaf index, a request that is right in
-//!    everything but its leaf, which is `2^k`. The verifier accepts each one, so the contract's
-//!    check of the leaf is what rejects it.
-//!  - `leafSeveralBits`: the same at leaves with several bits set, which a check of the leaf
-//!    that folds its bytes or its halves together takes for leaf 0.
-//!  - `wrongMessage`: signatures at leaf 0 of what a wrong computation of `M` gives. Each one
-//!    has a name.
+//!  - `wrongMessage`: signatures of what a wrong computation of `M` gives. Each one has a name.
 //!  - `notCodeword`: requests whose digest isn't a codeword, with digits that sum to 146 and to
 //!    148, and that reach the root of their key.
 //!  - `wrongRoot`: requests whose digest is a codeword and that reach a root that differs from
@@ -42,13 +34,22 @@ use crate::check;
 use crate::json::Json;
 use crate::leanvm::{
     self, Answer, HEIGHT, KEY_SIZE, Key, LeafIndex, MESSAGE_SIZE, Message, N, PublicParam,
-    RANDOMIZER_AT, SecretKey, TARGET_SUM,
+    SecretKey, TARGET_SUM,
 };
 use crate::threads::parallel;
 
-/// A proof of possession is at leaf index 0, which EIP-8483 reserves for it
-/// (`PQ_POSSESSION_XMSS_INDEX`).
-pub const LEAF: LeafIndex = 0;
+/// The leaves of the first three registering proofs: leaf 0 (every path node is a left child),
+/// `0xa5c37e19` (mixed bits in every byte), and the last leaf `0xffffffff` (every path node is a
+/// right child).
+pub const PROOF_LEAVES: [LeafIndex; 3] = [0, 0xa5c3_7e19, 0xffff_ffff];
+
+/// The leaf index of registering proof `index`.
+pub fn proof_leaf(index: usize) -> LeafIndex {
+    PROOF_LEAVES.get(index).copied().unwrap_or_else(|| {
+        let bytes = labeled(&format!("pop proof leaf {index}"));
+        LeafIndex::from_le_bytes(bytes[..4].try_into().unwrap())
+    })
+}
 
 pub type BlsPubkey = [u8; 48];
 
@@ -142,9 +143,6 @@ pub fn other_chains() -> [ChainId; 2] {
     }
     [first, ChainId(word)]
 }
-
-/// The leaves of `leafSeveralBits`: every bit, one bit in each half, and one bit in each byte.
-pub const SEVERAL_BITS: [LeafIndex; 3] = [0xffff_ffff, 0x0001_0001, 0x0101_0101];
 
 /// The name of the message, which `DOMAIN` is the hash of.
 pub const DOMAIN_NAME: &[u8] = b"leanXMSS registration proof of possession v1";
@@ -300,7 +298,7 @@ struct Entry {
     signature: Vec<u8>,
 }
 
-/// The seed of the keys of an entry. Leaf 0 of a key signs for one chain only, so the seed has
+/// The seed of the keys of an entry. A one-time leaf signs for one chain only, so the seed has
 /// the chain ID in its label, and two files for two chains never share a key.
 fn seed_label(chain_id: &ChainId, label: &str) -> String {
     format!("pop chain {} {label}", chain_id.to_hex())
@@ -342,9 +340,9 @@ impl Request {
     }
 }
 
-/// A request at leaf 0 with no secret key, built from chain starts. The root that its chains
-/// reach is known before the message, which has the key in it, so the request can be made to
-/// fail one check and no other.
+/// A request with no secret key, built from chain starts. The root that its chains reach is
+/// known before the message, which has the key in it, so the request can be made to fail one
+/// check and no other.
 struct Built<'a> {
     name: &'a str,
     /// What the digits of the digest sum to: 147 for a codeword.
@@ -363,7 +361,7 @@ impl Built<'_> {
         let param = self
             .param
             .unwrap_or_else(|| build::drawn(&format!("{seed} parameter")));
-        let one_time = OneTimeKey::drawn(&seed, &param, LEAF);
+        let one_time = OneTimeKey::drawn(&seed, &param, 0);
         let mut path = build::drawn_path(&seed);
         if self.zero_last_sibling {
             path[HEIGHT - 1] = [0; N];
@@ -379,7 +377,7 @@ impl Built<'_> {
         let message = message(chain_id, &bls_pubkey, &xmss_pubkey);
         let first = build::drawn(&format!("{seed} randomizer"));
         let pattern = Pattern::sum(self.sum);
-        let randomizer = build::search_randomizer(&param, &root, LEAF, &message, &first, pattern);
+        let randomizer = build::search_randomizer(&param, &root, 0, &message, &first, pattern);
         let signature = one_time.sign_for(&root, &message, &randomizer, &path);
         Entry {
             name: Some(self.name.to_string()).filter(|name| !name.is_empty()),
@@ -409,9 +407,8 @@ impl Entry {
         let verifies =
             leanvm::verify(&self.xmss_pubkey, &self.message, &self.signature) == Answer::True;
         let leaf = LeafIndex::from_le_bytes(self.signature[..4].try_into().unwrap());
-        let registers = verifies
-            && leaf == LEAF
-            && self.message == message(chain_id, &self.bls_pubkey, &self.xmss_pubkey);
+        let registers =
+            verifies && self.message == message(chain_id, &self.bls_pubkey, &self.xmss_pubkey);
         let mut fields = Vec::new();
         if let Some(name) = &self.name {
             fields.push(("name", Json::string(name)));
@@ -438,19 +435,6 @@ impl Entry {
     }
 }
 
-/// The first proof of a file: the first of its labels whose signature has the high bit of the
-/// first byte of its randomizer set, which half of them have.
-fn first_proof(chain_id: &ChainId) -> Entry {
-    (0..)
-        .map(|attempt| match attempt {
-            0 => "proof 0".to_string(),
-            attempt => format!("proof 0 attempt {attempt}"),
-        })
-        .map(|label| Request::new(&label, chain_id, LEAF, Signs::Message).sign())
-        .find(|entry| entry.signature[RANDOMIZER_AT] & 0x80 != 0)
-        .unwrap()
-}
-
 /// The file of `chain_id`, with `proofs` proofs that register.
 ///
 /// An entry that would be right on this chain is left out, and `leftOut` names it: the wrong
@@ -462,20 +446,15 @@ pub fn file(chain_id: &ChainId, proofs: usize) -> String {
 
     // What leanVM signs, each under a key of its own, on every core.
     let request = |label: String, leaf, signs| Request::new(&label, chain_id, leaf, signs);
-    let mut requests: Vec<Request> = (1..proofs)
-        .map(|i| request(format!("proof {i}"), LEAF, Signs::Message))
+    let mut requests: Vec<Request> = (0..proofs)
+        .map(|i| request(format!("proof {i}"), proof_leaf(i), Signs::Message))
         .collect();
-    requests.extend((0..HEIGHT).map(|k| request(format!("leaf 2^{k}"), 1 << k, Signs::Message)));
-    requests.extend(
-        SEVERAL_BITS.map(|leaf| request(format!("leaf {leaf:#010x}"), leaf, Signs::Message)),
-    );
-    let several_bits_end = requests.len();
     for name in WRONG_MESSAGES {
         // The keys of the entry are known before its message, so whether the wrong message is
         // the right one on this chain is known before anything is signed.
-        let entry = request(format!("wrong message {name}"), LEAF, Signs::Wrong(name));
+        let entry = request(format!("wrong message {name}"), 0, Signs::Wrong(name));
         let seed = labeled(&seed_label(chain_id, &entry.label));
-        let xmss = SecretKey::over(&seed, LEAF..=LEAF).public_key();
+        let xmss = SecretKey::over(&seed, 0..=0).public_key();
         let (bls, pq) = (bls_pubkey(&entry.label), pq_data(&entry.label));
         if wrong_message(name, chain_id, &bls, &xmss, &pq) == Some(message(chain_id, &bls, &xmss)) {
             left_out.push(format!("wrongMessage.{name}"));
@@ -490,7 +469,7 @@ pub fn file(chain_id: &ChainId, proofs: usize) -> String {
             left_out.push(format!("otherChain.{}", other.to_hex()));
         } else {
             let label = format!("other chain proof {i}");
-            requests.push(Request::new(&label, &other, LEAF, Signs::Message));
+            requests.push(Request::new(&label, &other, 0, Signs::Message));
             others.push(other);
         }
     }
@@ -500,11 +479,8 @@ pub fn file(chain_id: &ChainId, proofs: usize) -> String {
     for (entry, other) in other_chain.iter_mut().zip(others) {
         entry.chain_id = Some(other);
     }
-    let wrong_message = signed.split_off(several_bits_end);
-    let several_bits = signed.split_off(proofs - 1 + HEIGHT);
-    let powers_of_two = signed.split_off(proofs - 1);
-    let mut registering = vec![first_proof(chain_id)];
-    registering.extend(signed);
+    let wrong_message = signed.split_off(proofs);
+    let registering = signed;
 
     // What no signer gives, built from chain starts.
     let built = |name, sum| Built {
@@ -546,8 +522,6 @@ pub fn file(chain_id: &ChainId, proofs: usize) -> String {
         ("popDomain", Json::hex(&domain())),
         ("proofs", list(&registering)),
         ("zeroLastSibling", zero_last_sibling.json(chain_id)),
-        ("leafPowersOfTwo", list(&powers_of_two)),
-        ("leafSeveralBits", list(&several_bits)),
         ("wrongMessage", list(&wrong_message)),
         ("notCodeword", list(&not_codeword)),
         ("wrongRoot", list(&wrong_root)),
@@ -755,8 +729,7 @@ mod tests {
     }
 
     /// Checks an entry whose signature verifies, from its bytes: its leaf, the message that it
-    /// signs, which is `M` on `chain_id` unless `signed` gives another, and what it says of
-    /// itself.
+    /// signs, and what it says of itself.
     fn check(chain_id: &ChainId, entry: &Json, leaf: LeafIndex, registers: bool) {
         let (key, signed, signature, right) = request(chain_id, entry);
         assert_eq!(entry.get("leafIndex"), Some(&Json::Number(leaf.into())));
@@ -766,7 +739,7 @@ mod tests {
         assert_eq!(agrees(&key, &signed, &signature).fails, []);
         assert_eq!(bytes(entry, "pqData").len(), 36);
         if registers {
-            assert_eq!((signed, leaf), (right.to_vec(), LEAF));
+            assert_eq!(signed, right.to_vec());
         }
     }
 
@@ -791,8 +764,6 @@ mod tests {
                 "popDomain",
                 "proofs",
                 "zeroLastSibling",
-                "leafPowersOfTwo",
-                "leafSeveralBits",
                 "wrongMessage",
                 "notCodeword",
                 "wrongRoot",
@@ -803,13 +774,12 @@ mod tests {
 
         let proofs = entries(&json, "proofs");
         assert_eq!(proofs.len(), 3);
-        proofs
-            .iter()
-            .for_each(|proof| check(&chain_id, proof, LEAF, true));
-        assert!(bytes(&proofs[0], "signature")[4] & 0x80 != 0);
+        for (proof, leaf) in proofs.iter().zip(PROOF_LEAVES) {
+            check(&chain_id, proof, leaf, true);
+        }
 
         let zero_end = json.get("zeroLastSibling").unwrap();
-        check(&chain_id, zero_end, LEAF, true);
+        check(&chain_id, zero_end, 0, true);
         let signature = bytes(zero_end, "signature");
         assert_eq!(signature[signature.len() - N..], [0; N]);
         assert_ne!(
@@ -817,27 +787,12 @@ mod tests {
             [0; N]
         );
 
-        let powers = entries(&json, "leafPowersOfTwo");
-        assert_eq!(powers.len(), 32);
-        for (k, entry) in powers.iter().enumerate() {
-            check(&chain_id, entry, 1 << k, false);
-            let (_, signed, _, right) = request(&chain_id, entry);
-            assert_eq!(signed, right);
-        }
-        let several = entries(&json, "leafSeveralBits");
-        assert_eq!(several.len(), 3);
-        for (entry, leaf) in several.iter().zip(SEVERAL_BITS) {
-            check(&chain_id, entry, leaf, false);
-            let (_, signed, _, right) = request(&chain_id, entry);
-            assert_eq!(signed, right);
-        }
-
         // Each wrong message is the one of its name for the keys of its entry, and the
         // signature is of that message and not of `M`.
         let wrong = entries(&json, "wrongMessage");
         assert_eq!(names(wrong), WRONG_MESSAGES);
         for entry in wrong {
-            check(&chain_id, entry, LEAF, false);
+            check(&chain_id, entry, 0, false);
             let (key, signed, signature, right) = request(&chain_id, entry);
             let bls: BlsPubkey = bytes(entry, "blsPubkey").try_into().unwrap();
             let pq: PqData = bytes(entry, "pqData").try_into().unwrap();
@@ -895,7 +850,7 @@ mod tests {
                 entry.get("chainId"),
                 Some(&Json::string(&other_id.to_hex()))
             );
-            check(&chain_id, entry, LEAF, false);
+            check(&chain_id, entry, 0, false);
             let (_, signed, _, right) = request(&other_id, entry);
             assert_eq!(signed, right);
         }
@@ -907,7 +862,7 @@ mod tests {
                 objects.push(value);
             }
         });
-        assert_eq!(objects.len(), 3 + 1 + 32 + 3 + 18 + 2 + 3 + 2);
+        assert_eq!(objects.len(), 3 + 1 + 18 + 2 + 3 + 2);
         for name in ["xmssPubkey", "blsPubkey", "pqData"] {
             let mut values: Vec<_> = objects.iter().map(|entry| bytes(entry, name)).collect();
             values.sort();
@@ -916,32 +871,32 @@ mod tests {
         }
     }
 
-    /// The first proofs of a file don't depend on how many proofs it has. Another chain has
-    /// other keys, and its file says which chain it is for, also above 64 bits.
+    /// The first proofs of a file don't depend on how many proofs it has, and extra proofs use
+    /// drawn leaves. Another chain has other keys, and its file says which chain it is for, also
+    /// above 64 bits.
     #[test]
     fn files_of_other_chains() {
         let one = Json::parse(&file(&ChainId::FORGE, 1)).unwrap();
-        let two = Json::parse(&file(&ChainId::FORGE, 2)).unwrap();
-        assert_eq!(entries(&one, "proofs")[0], entries(&two, "proofs")[0]);
-        for name in ["leafPowersOfTwo", "wrongMessage", "wrongRoot", "otherChain"] {
-            assert_eq!(one.get(name), two.get(name), "{name}");
+        let four = Json::parse(&file(&ChainId::FORGE, 4)).unwrap();
+        assert_eq!(entries(&one, "proofs")[0], entries(&four, "proofs")[0]);
+        for (i, proof) in entries(&four, "proofs").iter().enumerate() {
+            check(&ChainId::FORGE, proof, proof_leaf(i), true);
+        }
+        assert_ne!(proof_leaf(3), 0);
+        for name in ["wrongMessage", "wrongRoot", "otherChain"] {
+            assert_eq!(one.get(name), four.get(name), "{name}");
         }
 
         let wide = ChainId::parse("0x0102030405060708090a0b0c0d0e0f101112131415161718").unwrap();
-        let other = Json::parse(&file(&wide, 1)).unwrap();
+        let other = Json::parse(&file(&wide, 3)).unwrap();
         assert_eq!(other.get("chainId"), Some(&Json::string(&wide.to_hex())));
         let proof = &entries(&other, "proofs")[0];
-        check(&wide, proof, LEAF, true);
+        check(&wide, proof, PROOF_LEAVES[0], true);
         assert_ne!(
             bytes(proof, "xmssPubkey"),
             bytes(&entries(&one, "proofs")[0], "xmssPubkey")
         );
-        check(
-            &wide,
-            &entries(&other, "leafPowersOfTwo")[31],
-            1 << 31,
-            false,
-        );
+        check(&wide, &entries(&other, "proofs")[2], PROOF_LEAVES[2], true);
         assert_ne!(
             bytes(other.get("zeroLastSibling").unwrap(), "xmssPubkey"),
             bytes(one.get("zeroLastSibling").unwrap(), "xmssPubkey")
@@ -989,6 +944,6 @@ mod tests {
         );
         // A contract that reads the chain ID on 8 bytes takes the two chains for one. The
         // proof for the second is rejected on the first, and it has the first's low 8 bytes.
-        check(&first, &other[0], LEAF, false);
+        check(&first, &other[0], 0, false);
     }
 }

@@ -2,18 +2,18 @@
 """Finds the numbers of the gas model of a verifier, which its tests have as constants.
 
 The gas of a signature that verifies only depends on its leaf and on the digits of its digest. The model has
-eight numbers: the gas at leaf 0 and at another leaf, what a right child of the path adds, and what a chain adds
-at digits 0 and 1, with three more for the first chain, which the compiler lays out in another way. The digits of
-a codeword sum to 147, so every such signature has the same 69 chain steps. So what a chain adds is counted
-against a chain that takes the same steps at digits 2 and 3, which add nothing.
+seven numbers: the gas at leaf 0, what a right child of the path adds, and what a chain adds at digits 0 and 1,
+with three more for the first chain, which the compiler lays out in another way. The digits of a codeword sum to
+147, so every such signature has the same 69 chain steps. So what a chain adds is counted against a chain that
+takes the same steps at digits 2 and 3, which add nothing.
 
 The model and its test are in test/GasModelConformance.sol, and each test contract gives its numbers. The builds
-of the verifier of sys-asm have theirs in test/SysAsmWrapper.t.sol. Their path is one loop, so for them the two
-leaves cost the same, a right child adds nothing and the first chain is as the others.
+of the verifier of sys-asm have theirs in test/SysAsmWrapper.t.sol. Their path is one loop, so for them a right
+child adds nothing and the first chain is as the others.
 
 `test_GasOfAValidCaseIsWhatTheModelGives` checks the numbers on every case that verifies. After a change of the
 verifier it fails, and this script gives the new numbers: it runs that test with LEANXMSS_PRINT_GAS, which makes
-it print the gas, the leaf and the digits of each case, and solves for the eight. It fails unless they are whole
+it print the gas, the leaf and the digits of each case, and solves for the seven. It fails unless they are whole
 numbers that give the gas of every case.
 
     python3 contracts/scripts/gas-model.py [<test contract>]
@@ -31,7 +31,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEST = "test_GasOfAValidCaseIsWhatTheModelGives"
 NAMES = [
     "at leaf 0",
-    "at another leaf",
     "a right child",
     "a chain at digit 0",
     "a chain at digit 1",
@@ -45,7 +44,7 @@ def row(leaf, digits):
     """What each number of the model is multiplied by for a case."""
     rest = digits[1:]
     first = [int(digits[0] == digit) for digit in range(3)]
-    return [int(leaf == 0), int(leaf != 0), bin(leaf).count("1"), rest.count(0), rest.count(1), *first]
+    return [1, bin(leaf).count("1"), rest.count(0), rest.count(1), *first]
 
 
 def solve(rows, gas):
@@ -89,17 +88,17 @@ def main():
 
     # The most that the chains add, over the digits with 69 steps: the first chain at each digit, and each
     # number of the other 71 chains at digits 0 and 1, with the rest of the steps at digit 2.
-    zero, one = model[3], model[4]
+    zero, one = model[2], model[3]
     most = max(
-        [*model[5:], 0][first] + zeros * zero + ones * one
+        [*model[4:], 0][first] + zeros * zero + ones * one
         for first in range(4)
         for zeros in range(24)
         for ones in range(35)
         if 0 <= 69 - (3 - first) - 3 * zeros - 2 * ones <= 71 - zeros - ones
     )
-    # Every node of the path a right child, or one of them if a right child costs less than a left one.
-    path = (32 if model[2] > 0 else 1) * model[2]
-    print(f"the bound: {model[1] + path + most}, with {most} for the chains")
+    # Every node of the path a right child, or all left children if a right child costs less.
+    path = max(0, 32 * model[1])
+    print(f"the bound: {model[0] + path + most}, with {most} for the chains")
 
 
 if __name__ == "__main__":

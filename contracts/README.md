@@ -6,13 +6,13 @@ Run all commands from this directory.
 `src/` has one file, `LeanXmss.sol`. It is the leanXMSS verifier, a library with internal
 functions only, so a contract that uses it inlines it. It is [generated](#the-verifier).
 
-[EIP-8483](https://github.com/ethereum/EIPs/pull/12609)'s two request contracts are in
+[EIP-8483](https://eips.ethereum.org/EIPS/eip-8483)'s two request contracts are in
 [ethereum/sys-asm](https://github.com/ethereum/sys-asm), written in geas:
 `src/pq_validator_registrations` for validators and `src/pq_builder_registrations` for builders.
 A request carries a leanXMSS proof of possession of the XMSS key it registers, so an invalid one
 reverts and never reaches the consensus layer. The contracts check the proof themselves: both
-include `src/common/leanxmss.eas`, a verifier written in geas. A proof has to be at leaf 0, and
-each contract checks that itself, before it runs the verifier, which takes any leaf.
+include `src/common/leanxmss.eas`, a verifier written in geas, and accept a proof at any leaf of
+the key.
 
 sys-asm tests that verifier and its contracts with the vectors of [`vectors/`](../vectors/),
 which it copies. In the other direction, `scripts/copy-wrapper.sh` copies the bytecode of that
@@ -21,11 +21,11 @@ that the two verifiers in Solidity pass. [The tests](#the-tests) has more on the
 
 ## The proof of possession
 
-The proof is a signature at leaf 0 of
+The proof is a signature at any leaf of
 `M = keccak256(DOMAIN ‖ chain_id ‖ bls_pubkey ‖ xmss_pubkey) ‖ 0x00000000`, which binds the XMSS
-key to one BLS key on one chain. Leaf 0 is the one EIP-8450 reserves for proofs of possession,
-and a leaf must not sign two different messages (issue #2), so a key goes with one BLS key on
-one chain. leanXMSS is specified in leanVM, in the note of
+key to one BLS key on one chain. Each leaf is a one-time key and must not sign two different
+messages (issue #2), so tooling must track spent leaves and never reuse a leaf across proofs of
+possession or consensus signing. leanXMSS is specified in leanVM, in the note of
 [`doc/lean_xmss`](https://github.com/leanEthereum/leanVM/tree/main/doc/lean_xmss) and its statement
 [`formal/Statement/LeanXmss.lean`](https://github.com/leanEthereum/leanVM/blob/main/formal/Statement/LeanXmss.lean);
 [`xmss/`](../xmss/) has the release this repository follows and the proof-of-possession format.
@@ -34,7 +34,7 @@ A builder request is `bls_pubkey (48) ‖ xmss_pubkey (36) ‖ signature (1894)`
 bytes. A validator request has 36 more bytes of `pq_data` before the signature, which the proof
 doesn't sign, for 2014 bytes total.
 
-[`vectors/leanxmss_pop.json`](../vectors/leanxmss_pop.json) has 64 requests: proofs that a
+[`vectors/leanxmss_pop.json`](../vectors/leanxmss_pop.json) has 29 requests: proofs that a
 contract has to accept, and requests that it has to reject, each one for a mistake that a
 contract can make. `test/ProofOfPossession.t.sol` checks that they are what the file says, on
 both Solidity verifiers. Whether a signature verifies doesn't say that an entry is the request
@@ -54,14 +54,12 @@ python3 scripts/generate-verifier.py
 ```
 
 A verification runs 103 Keccak calls: one for the digest, 69 chain steps, one for the leaf and
-32 nodes of the path. They cost 4.8k gas, and the generated verifier spends 8.8k more at leaf 0:
+32 nodes of the path. They cost 4.8k gas, and the generated verifier spends about 10.2k more:
 
 - The chains and the levels of the path are unrolled, one block each, so every offset and mask
   is a constant.
 - It works at fixed memory addresses, and copies the signature to one of them, once. If the
   caller has allocated memory there, it saves it and puts it back.
-- A path at index zero, which the one of a proof of possession is, has its own code: every node
-  is a left child, and only the level changes in its address.
 
 `test/helpers/LeanXmssReference.sol` is the verifier with loops. It is written to be read next
 to leanVM's note: plain Solidity with no assembly, with the names and the order of the note,
@@ -82,7 +80,7 @@ verifier under test behind one function. A contract for each verifier runs it:
 
 The five run the same tests:
 
-- The 756 cases of [`vectors/`](../vectors/), one test per suite, as
+- The 733 cases of [`vectors/`](../vectors/), one test per suite, as
   [`cases.json`](../vectors/README.md#casesjson) lists them. A verifier has to give the output
   of each one. The tests of the generator say which cases the list has to have.
 - A signature of any size from 0 to 2100 bytes but 1894 is rejected, and so is one with 256
@@ -117,7 +115,7 @@ The other test files:
 
 | File | What it tests |
 | --- | --- |
-| `test/Vectors.t.sol` | `cases.json`, the list that the tests of the verifiers take the cases from, has the number of cases of each suite, and the directories of `vectors/` are those cases and no other. So no test passes on a list that was cut short. The outputs of the list follow from the checks that it says a case fails. And the cases that verify take each of the 72 chains at each of its four digits, over the cases at leaf 0 and again over the ones at the other leaves, so every branch of an unrolled verifier runs on a signature that it accepts |
+| `test/Vectors.t.sol` | `cases.json`, the list that the tests of the verifiers take the cases from, has the number of cases of each suite, and the directories of `vectors/` are those cases and no other. So no test passes on a list that was cut short. The outputs of the list follow from the checks that it says a case fails. And the cases that verify take each of the 72 chains at each of its four digits, so every branch of an unrolled verifier runs on a signature that it accepts |
 | `test/LeanXmssParts.t.sol` | The codeword check and the address of a node of the path, on any input. Neither has a hash in it, and signatures only reach a few of the digests that the check takes. The script that writes the verifier writes the two alone too, in `test/helpers/LeanXmssParts.sol`, from the same text. `SysAsmCodewordCheckTest`, in `test/SysAsmWrapper.t.sol`, runs the tests of the codeword check on the one of sys-asm, which sys-asm assembles alone behind a wrapper |
 | `test/SignatureIndex.t.sol` | `signatureIndex`, which reads the leaf index of a signature without verifying it |
 | `test/ProofOfPossession.t.sol` | [The requests](#the-proof-of-possession) of `leanxmss_pop.json` |
@@ -135,8 +133,8 @@ FOUNDRY_PROFILE=deep forge test --fuzz-seed <seed>
 ```
 
 On the unrolled verifier and on each build it changes every bit and swaps every two parts of
-each of the 233 cases that verify. On the one with loops it does that for those three cases,
-and the shorter test for the 233. The fuzz tests run up to 10,000 times, where they run up to
+each of the 210 cases that verify. On the one with loops it does that for those three cases,
+and the shorter test for the 210. The fuzz tests run up to 10,000 times, where they run up to
 256. It takes about 15 minutes on 16 threads. The workflow `nightly` runs it each
 night with a new seed, which it prints, in a job for the verifiers in Solidity and one for each
 build of the wrapper. A night that fails opens an issue with the seed, and
@@ -179,7 +177,7 @@ the bytes. `scripts/bytecode-mutants.py` takes each build of the wrapper and cha
 - a `JUMPI`, which never jumps or always does.
 
 That is 3,190 mutants of the first build and 3,424 of each of the other two. A mutant runs on
-the 756 cases, the ones that verify first, and it is caught when it answers one otherwise than
+the 733 cases, the ones that verify first, and it is caught when it answers one otherwise than
 the build: it returns the word 1 where the build reverts, or the other way, or it takes all
 its gas, or reverts with data. The wrapper of the codeword check has 668 more, which run on
 digests of every sum.
@@ -216,14 +214,13 @@ the build.
 ### The mutants of the two contracts
 
 The contracts are what gets deployed, and the wrappers are other programs around the same
-verifier. A contract only gives the verifier leaf 0, so no request can show what its copy of
-the verifier does at another leaf. `scripts/contract-mutants.py` finds the verifier in each
-contract by matching its instructions with the ones of the build of the wrapper for that
-contract. It fails unless they are the whole verifier of the build: the same instructions,
-with jumps that go as far. The jumps that leave the verifier when it rejects go to the label
-of its caller, which is another one in a contract. Then the mutants of the bytecode are what
-judges them. Every other instruction of a contract gets mutants here: the size of a request,
-the check of the leaf, the message of a proof, the fee and the queue.
+verifier. The proofs of the vectors are too few to take every chain at every digit or every leaf
+bit, so `scripts/contract-mutants.py` finds the verifier in each contract by matching its
+instructions with the ones of the build of the wrapper for that contract. It fails unless they
+are the whole verifier of the build: the same instructions, with jumps that go as far. The jumps
+that leave the verifier when it rejects go to the label of its caller, which is another one in a
+contract. Then the mutants of the bytecode are what judges them. Every other instruction of a
+contract gets mutants here: the size of a request, the message of a proof, the fee and the queue.
 
 ```sh
 python3 scripts/contract-mutants.py <path to sys-asm>
@@ -231,7 +228,7 @@ python3 scripts/contract-mutants.py <path to sys-asm>
 
 The judge is the test contract that sys-asm has for each contract, at the commit of
 `test/sys-asm/COMMIT`, which takes the runtime under test from an environment variable. The
-script runs forge for each of 6,111 mutants: first on a few tests that most mutants fail, and
+script runs forge for each of 6,045 mutants: first on a few tests that most mutants fail, and
 last on the fuzz tests for 5,000 runs. That takes about 23 minutes on 16 cores, so it isn't part
 of `ci`. The workflow `contract mutants` runs it when the copied bytecode, the script or the list
 of survivors changes, in a job for each contract. `--only validator` or `--only builder` runs
@@ -284,9 +281,9 @@ sys-asm assembles the verifier behind a test wrapper, in three builds, and
 
 A build returns the word 1 for a signature that verifies, and reverts with no data for anything
 else. A contract runs the verifier after other code wrote memory, with the key at offset 48 of
-its calldata, and only at leaf 0. The last two builds run it as a contract does, at every
-leaf. They don't read the 12 bytes or the 36, and they revert with data if the verifier touches
-memory past the end that it declares, which fails every test here.
+its calldata. The last two builds run it as a contract does, at every leaf. They don't read the
+12 bytes or the 36, and they revert with data if the verifier touches memory past the end that it
+declares, which fails every test here.
 
 The script also copies `leanxmss_codeword_test`, which wraps the codeword check alone, and the
 runtime of the two contracts, `pq_builder_registrations` and `pq_validator_registrations`,
@@ -314,16 +311,15 @@ the floor of its calldata.
 | --- | --- | --- |
 | Signature | 2404 bytes | 1894 bytes |
 | Keccak calls | 172, for 7.6k gas | 103, for 4.8k gas |
-| `verify` at leaf 0 | 20,447 gas | 13,412 gas |
-| `verify` at the other two | 22,682 to 22,865 gas | 15,071 and 15,216 gas |
+| `verify` at leaf 0 | 20,447 gas | 14,874 gas |
+| `verify` at the other two | 22,682 to 22,865 gas | 15,023 and 15,168 gas |
 
 The gas of a signature that verifies depends on its leaf and on the digits of its digest, and
 on nothing else. `test/GasModelConformance.sol` has a model of it, and a test that the model
-gives the gas of each of the 233 cases that verify, to the unit. The numbers of the unrolled
+gives the gas of each of the 210 cases that verify, to the unit. The numbers of the unrolled
 verifier are in `test/UnrolledVerifier.t.sol`:
 
-- 13,569 gas at leaf 0, where a proof of possession is, and 15,079 at another leaf, whose path
-  takes the code for any index.
+- 15,031 gas at leaf 0, where every node of the path is a left child.
 - 10 more for each node of the path that is a right child, which is a bit of the leaf index.
 - The digits of a codeword sum to 147, so every signature that verifies has the same 69 chain
   steps. What differs is the tests that a chain makes to find its digit. Counted against a
@@ -331,10 +327,9 @@ verifier are in `test/UnrolledVerifier.t.sol`:
   The first chain saves 1 more gas per step by using `PUSH0` for chain index 0 (`-24`, `-1`,
   `-1`, `0`).
 
-So a proof of possession verifies in 13,083 to 13,603 gas, and a signature at another leaf in
-up to 15,433. That is the bound that every verification of the tests is checked against, and a
-signature that doesn't verify costs no more. `scripts/gas-model.py` finds the numbers of the
-model again after a change of the verifier.
+So a signature verifies in 14,545 to 15,385 gas. That is the bound that every verification of
+the tests is checked against, and a signature that doesn't verify costs no more.
+`scripts/gas-model.py` finds the numbers of the model again after a change of the verifier.
 
 Those numbers are for a call in new memory. When its caller has allocated memory, `verify`
 copies what it writes over and puts it back, which adds up to 666 gas for 4 kB.
@@ -352,10 +347,10 @@ tests:
 A chain at digit 0 takes 21 gas off and one at digit 1 adds 1, so the bound is with 34 chains
 at digit 1. The builds with offsets pay 2,054 gas more for the fill of their memory and the
 check of it. Over the 24,576 signatures of the sweep the first build takes 17,785 to 18,120
-gas, at every leaf alike, and the unrolled verifier 13,365 to 15,390.
+gas, at every leaf alike.
 
 A contract has the same verifier, so a proof of possession costs it about 18k gas to verify,
-where the unrolled verifier takes 13.4k at leaf 0. The geas is 674 bytes of a contract, and it
+where the unrolled verifier takes 14.5k to 15.4k. The geas is 674 bytes of a contract, and it
 has no code that only leaf 0 runs.
 
 A registration also pays the calldata of the signature. Its 1894 bytes cost up to 30,304 gas,

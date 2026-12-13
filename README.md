@@ -5,12 +5,12 @@ verification.
 
 A request to register a post-quantum key carries a leanXMSS signature, as a proof of possession
 of the key. The registration contracts of validators and builders, which implement
-[EIP-8483](https://github.com/ethereum/EIPs/pull/12609) in
+[EIP-8483](https://eips.ethereum.org/EIPS/eip-8483) in
 [ethereum/sys-asm](https://github.com/ethereum/sys-asm), verify it themselves. Both include
-`src/common/leanxmss.eas`, a verifier written in geas, and accept a proof at leaf 0 of the key
-and at no other. This repository has what that verifier and those contracts are tested with:
+`src/common/leanxmss.eas`, a verifier written in geas, and accept a proof at any leaf of the key.
+This repository has what that verifier and those contracts are tested with:
 
-- The test vectors that sys-asm copies: leanVM's 12 cases, 744 more that are written here, and
+- The test vectors that sys-asm copies: leanVM's 12 cases, 721 more that are written here, and
   proofs of possession.
 - `LeanXmss`, a Solidity verifier, and the verifier with loops that it is checked against. Both
   give the output of every case.

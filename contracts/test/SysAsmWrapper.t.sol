@@ -21,10 +21,10 @@ import {VerifierConformance} from "./VerifierConformance.sol";
 ///
 /// A contract doesn't run the verifier as the first build does. It has the key at offset 48 of
 /// its calldata and the signature at 84 or 120, and it runs the verifier after other code wrote
-/// memory. It also only gives it leaf 0. So the other two builds have the offsets of each
-/// contract, and they run the verifier at every leaf in memory full of `0xff`. They revert with
-/// data if the verifier touches memory past the end that it declares, whether it accepts the
-/// signature or not, which fails every test here.
+/// memory. So the other two builds have the offsets of each contract, and they run the verifier
+/// at every leaf in memory full of `0xff`. They revert with data if the verifier touches memory
+/// past the end that it declares, whether it accepts the signature or not, which fails every test
+/// here.
 ///
 /// A build returns the word 1 for a signature that verifies, and reverts with no data for
 /// anything else.

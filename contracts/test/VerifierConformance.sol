@@ -488,8 +488,7 @@ abstract contract VerifierConformance is Test {
         assertFalse(verifiesWithChangedBit(key, message, signature, bit));
     }
 
-    /// The leaf of a run, from a random one. One run in eight is at leaf 0, where a proof of
-    /// possession is and the unrolled verifier has other code for the path. The other shapes are
+    /// The leaf of a run, from a random one. One run in eight is at leaf 0. The other shapes are
     /// one bit set, one bit clear, a run of ones from the low end, few bits set, most bits set,
     /// and two in eight are any leaf.
     function leafOfRun(uint32 leaf, uint8 shape) internal pure returns (uint32) {
